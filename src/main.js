@@ -208,7 +208,8 @@ function categories() {
       ['m:req', '개선 요청', '💬', '매뉴얼에 대한 의견을 남겨요.']
     ], admin: [
       ['m:new', '새 매뉴얼 페이지', '✏️', '새 페이지를 직접 써요.', can.editManual],
-      ['m:admin', '목차·가져오기', '🗂️', '목차 순서를 바꾸고 매뉴얼 파일을 가져와요.', can.editManual]
+      ['m:admin', '목차·가져오기', '🗂️', '목차 순서를 바꾸고 매뉴얼 파일을 가져와요.', can.editManual],
+      ['m:gloss', '용어 설명', '📚', '기본기구·레진카처럼 묶음 이름을 누르면 구성품이 보이게 해요.', can.editManual]
     ] }
   ].filter((c) => !c.show || c.show())
    .map((c) => ({ ...c, items: f(c.items), admin: f(c.admin) }));
@@ -2386,7 +2387,8 @@ async function loadManual(force = false) {
   // 편집한 직후(force)에는 '마지막 수정' 표시를 새로 남겨서 다른 기기가 새 내용을 받아 가게 함
   let stampV = 0;
   if (force && can.editManual()) { stampV = Date.now(); await setDoc(doc(db, 'manualMeta', 'stamp'), { v: stampV, updatedAt: serverTimestamp(), by: me.name }); }
-  const [st, tr] = await Promise.all([stampV ? null : getDoc(doc(db, 'manualMeta', 'stamp')), getDoc(doc(db, 'manualMeta', 'tree'))]);
+  const [st, tr, gl] = await Promise.all([stampV ? null : getDoc(doc(db, 'manualMeta', 'stamp')), getDoc(doc(db, 'manualMeta', 'tree')), getDoc(doc(db, 'manualMeta', 'glossary')).catch(() => null)]);
+  glossItems = gl?.exists() ? (gl.data().items || []) : GLOSS_DEFAULT;
   if (!stampV) stampV = st?.exists() ? num(st.data().v) : 0;
   let rows = null;
   if (stampV && !force) { const c = await idb.get('manual'); if (c && c.v === stampV && Array.isArray(c.rows)) rows = tsIn(c.rows); }
@@ -2526,6 +2528,7 @@ async function renderManual() {
   if (t === 'log') return renderMLog();
   if (t === 'req') return renderReqs();
   if (t === 'admin' && can.editManual()) return renderMAdmin();
+  if (t === 'gloss' && can.editManual()) return renderGloss();
   return renderManualPage('_home');
 }
 
@@ -2554,6 +2557,7 @@ async function renderManualPage(id) {
   const n = bindChecks(root, id);
   if (n) { const pr = document.querySelector('.chkProg'); pr.textContent = ` · 체크 ${root.querySelectorAll('ul.check > li.on').length} / ${n} 완료`; root.classList.add('hasChk'); }
   hydrateImages(root);
+  glossify(root);
   document.getElementById('edit')?.addEventListener('click', () => go('manual', { edit: id }));
   document.getElementById('note')?.addEventListener('click', () => go('manual', { tab: 'notes', write: id }));
   document.getElementById('req')?.addEventListener('click', () => go('manual', { tab: 'req', write: id }));
@@ -3135,6 +3139,87 @@ async function renderMAdmin() {
         for (const l of d.log || []) await addMLog({ pageId: '', ...l });
         toast('가져왔어요'); await loadManual(true); go('manual');
       } catch (er) { console.error(er); alert('가져오는 중 문제가 생겼어요: ' + (er.code || er.message)); }
+    };
+  };
+  draw();
+}
+
+// ---------- 용어 설명: 매뉴얼 속 묶음 이름(기본기구 등)을 누르면 구성품이 말풍선으로 보임 ----------
+// 처음 목록은 원내 자료(기존 매뉴얼 준비물, 진료팀 임상 지식 허브)에서 가져옴. 관리자가 '용어 설명'에서 고침
+const GLOSS_DEFAULT = [
+  { term: '기본기구', aliases: ['기본 기구'], desc: '미러\n익스플로러\n핀셋\n치주낭 탐침\n타액흡인기 · 고용량 흡인기(HVE)\n3-way 팁\n소공포 · 종이컵' },
+  { term: '레진카', aliases: [], desc: '에천트\n본딩 + 마이크로브러시\n레진\n필요 시: matrix band, mylar strip, shade guide\n필요 시: 러버댐 세트 + 클램프, 폴리싱 버 키트' },
+  { term: '엔도카', aliases: [], desc: '엔도엔진\nRoot ZX + hook\n러버댐 세트 + 클램프\n필요 시 수산화칼슘\ncotton pellet (구치부 2개, 전치부 작은 것 1개)\nCaviton · stopper\n직전 WLD + 확대 파일 적은 종이' },
+  { term: '러버댐 세트', aliases: ['러버댐 기구 세트', '러버댐 set', '러버댐 기구'], desc: '러버댐 시트 · 프레임\n펀치 · 악궁 템플릿 · 마커\n클램프 · 클램프 포셉\n회수용 치실\n필요 시 고정 코드 · 수용성 윤활제' },
+];
+let glossItems = GLOSS_DEFAULT;
+function glossify(root) {
+  const items = (glossItems || []).filter((g) => g.term && g.desc);
+  if (!items.length || !root) return;
+  const map = new Map(); items.forEach((g, i) => [g.term, ...(g.aliases || [])].filter(Boolean).forEach((t) => map.set(t.trim().toLowerCase(), i)));
+  const terms = [...map.keys()].sort((a, b) => b.length - a.length).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*'));
+  const re = new RegExp(terms.join('|'), 'gi');
+  const skip = 'h1,h2,h3,h4,a,button,code,.gl,input,textarea,select';
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.nodeValue.trim() && !n.parentElement.closest(skip) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+  const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach((n) => {
+    const t = n.nodeValue; re.lastIndex = 0; if (!re.test(t)) return; re.lastIndex = 0;
+    const frag = document.createDocumentFragment(); let last = 0, m;
+    while ((m = re.exec(t))) {
+      const key = m[0].replace(/\s+/g, ' ').toLowerCase(); let gi = map.get(key);
+      if (gi === undefined) gi = [...map.entries()].find(([k]) => k.replace(/\s+/g, '') === key.replace(/\s+/g, ''))?.[1];
+      if (gi === undefined) continue;
+      frag.append(t.slice(last, m.index));
+      const sp = document.createElement('span'); sp.className = 'gl'; sp.tabIndex = 0; sp.dataset.gi = gi; sp.textContent = m[0]; frag.append(sp); last = m.index + m[0].length;
+    }
+    frag.append(t.slice(last)); n.replaceWith(frag);
+  });
+  let pop = document.getElementById('glPop');
+  if (!pop) { pop = document.createElement('div'); pop.id = 'glPop'; pop.className = 'glPop'; document.body.append(pop); }
+  let cur = null;
+  const hide = () => { pop.classList.remove('on'); cur = null; };
+  const show = (el) => {
+    const g = items[+el.dataset.gi]; if (!g) return; cur = el;
+    pop.innerHTML = `<b>${esc(g.term)}</b><ul>${g.desc.split(/\n/).map((x) => x.trim()).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    pop.classList.add('on');
+    const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    let x = r.left + r.width / 2 - w / 2; x = Math.max(8, Math.min(innerWidth - w - 8, x));
+    let y = r.bottom + 8; if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 8);
+    pop.style.left = `${x}px`; pop.style.top = `${y}px`;
+  };
+  const hoverable = matchMedia('(hover: hover)').matches;
+  root.querySelectorAll('.gl').forEach((el) => {
+    el.addEventListener('click', (e) => { e.stopPropagation(); cur === el ? hide() : show(el); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(el); } });
+    if (hoverable) { el.addEventListener('mouseenter', () => show(el)); el.addEventListener('mouseleave', hide); }
+  });
+  if (!window.__glBound) {
+    window.__glBound = true;
+    document.addEventListener('click', (e) => { if (!e.target.closest('.gl,#glPop')) document.getElementById('glPop')?.classList.remove('on'); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.getElementById('glPop')?.classList.remove('on'); });
+    addEventListener('scroll', () => document.getElementById('glPop')?.classList.remove('on'), { passive: true });
+  }
+}
+async function renderGloss() {
+  const rows = (glossItems || []).map((g) => ({ term: g.term, aliases: (g.aliases || []).join(', '), desc: g.desc }));
+  const draw = () => {
+    shell(`
+      <div class="crumb">원내매뉴얼 / 관리자</div>
+      <h1>📚 용어 설명</h1>
+      <p class="muted">매뉴얼에 이 이름이 나오면 <span class="gl">점선 밑줄</span>이 생기고, 누르면(PC는 마우스를 대면) 구성품이 말풍선으로 보여요. 여기서 한 번 고치면 모든 페이지에 반영돼요.</p>
+      ${rows.map((r, i) => `<section class="card glRow">
+        <div class="row"><label>이름<input data-f="term" data-i="${i}" value="${esc(r.term)}" placeholder="예: 기본기구"></label>
+          <label>같은 뜻으로 쓰는 다른 이름 <small class="muted">(쉼표로)</small><input data-f="aliases" data-i="${i}" value="${esc(r.aliases)}" placeholder="예: 기본 기구, basic set"></label>
+          <button class="ghost sm danger" data-x="${i}">삭제</button></div>
+        <label>구성품 <small class="muted">(한 줄에 하나)</small><textarea data-f="desc" data-i="${i}" rows="${Math.max(3, (r.desc || '').split('\n').length + 1)}">${esc(r.desc)}</textarea></label></section>`).join('')}
+      <div class="row"><button id="gAdd">+ 용어 추가</button><button class="primary" id="gSave">저장</button></div>`);
+    $app.querySelectorAll('[data-f]').forEach((el) => el.oninput = () => { rows[+el.dataset.i][el.dataset.f] = el.value; });
+    $app.querySelectorAll('[data-x]').forEach((b) => b.onclick = () => { if (confirm(`"${rows[+b.dataset.x].term}"을(를) 지울까요?`)) { rows.splice(+b.dataset.x, 1); draw(); } });
+    document.getElementById('gAdd').onclick = () => { rows.push({ term: '', aliases: '', desc: '' }); draw(); $app.querySelector('.glRow:last-of-type input')?.focus(); };
+    document.getElementById('gSave').onclick = async () => {
+      const items = rows.filter((r) => r.term.trim()).map((r) => ({ term: r.term.trim(), aliases: r.aliases.split(',').map((x) => x.trim()).filter(Boolean), desc: r.desc.trim() }));
+      try { await setDoc(doc(db, 'manualMeta', 'glossary'), { items, updatedAt: serverTimestamp(), by: me.name }); glossItems = items; toast('저장했어요. 매뉴얼에 바로 반영돼요'); draw(); }
+      catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
     };
   };
   draw();
