@@ -919,7 +919,7 @@ async function renderEduProg() {
       <td class="nowrap"><span class="lvDots">${[1, 2, 3, 4].map((i) => `<i class="${i <= lv ? 'on' : ''}"></i>`).join('')}</span> <small>${LEVELS[lv]}</small></td>
       <td class="nowrap">${s && s.status !== '수강 완료' ? `<span class="stTag ${stCls[s.status]}">${esc(s.status)}</span>${s.schedule ? `<br><small>${esc(s.schedule)}</small>` : ''}${mine && ['신청', '확인 요청'].includes(s.status) ? ` <button class="ghost sm" data-cancel="${s.id}">취소</button>` : ''}`
         : s ? '' : mine ? `<button class="primary sm" data-req="${p.id}">신청하기</button>` : '-'}</td>
-      <td class="nowrap">${s?.status === '수강 완료' ? `<b class="accent">✅ 이수</b><br><small class="muted">${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>`
+      <td class="nowrap">${s?.status === '수강 완료' ? `<b class="accent">✅ 이수</b><br><small class="muted">${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>${mentor && (!mine || admin) ? `<br><button class="ghost sm" data-uncert="${s.id}">↩ 이수 취소</button>` : ''}`
         : `${p.type === '실습' ? `<small>통과 ${pass}${p.target ? '/' + p.target : ''}회</small><br>` : ''}${mentor && !mine ? `<button class="sm" data-cert="${p.id}">이수 인정</button>` : mine && !s ? `<button class="ghost sm" data-ask="${p.id}">${p.type === '실습' ? '이수 확인 요청' : '들었어요'}</button>` : ''}`}</td>
       <td class="nowrap">${p.type === '실습' ? `<button class="ghost sm" data-prac="${p.id}">📷 기록 ${r.length ? `(${r.length})` : ''}</button>` : ''} ${link}${admin && !p.virtual ? ` <button class="ghost sm" data-pe="${p.id}">✏️</button>` : ''}</td></tr>`;
   };
@@ -949,6 +949,10 @@ async function renderEduProg() {
   const certify = async (pid, uid, name, title) => { if (!confirm(`${name}님의 "${title}"을(를) 이수 인정할까요?`)) return false;
     await setDoc(statusRef(pid, uid), { progId: pid, uid, name, title, status: '수강 완료', doneDate: today(), doneBy: me.name }, { merge: true }); toast('이수 인정했어요'); return true; };
   $app.querySelectorAll('[data-certs]').forEach((b) => b.onclick = async () => { const x = st.find((y) => y.id === b.dataset.certs); if (await certify(x.progId, x.uid, x.name, x.title)) go('eduprog', { who }); });
+  // 잘못 누른 이수 인정 되돌리기: 이수 기록만 지우고 실습 기록·사진은 그대로 둠
+  $app.querySelectorAll('[data-uncert]').forEach((b) => b.onclick = async () => { const x = st.find((y) => y.id === b.dataset.uncert);
+    if (!confirm(`${x?.name || ''}님의 "${x?.title || ''}" 이수를 취소할까요?\n(실습 기록과 사진은 그대로 남아요)`)) return;
+    await deleteDoc(doc(db, 'eduStatus', b.dataset.uncert)); toast('이수를 취소했어요'); go('eduprog', { who }); });
   $app.querySelectorAll('[data-cert]').forEach((b) => b.onclick = async () => { const p = progs.find((y) => y.id === b.dataset.cert); if (await certify(p.id, who, whoName, p.title)) go('eduprog', { who }); });
   const edit = (p) => {
     const w = document.createElement('div'); w.className = 'modal';
@@ -1012,7 +1016,7 @@ async function renderPractice() {
   const scoreSel = (rid, c, v) => `<select class="sc" data-r="${rid}" data-c="${esc(c)}"><option value="">-</option>${['상', '중', '하'].map((x) => `<option ${v === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
   shell(`
     <div class="row between"><div><p class="eyebrow">PRACTICE LOG</p><h1>${esc(p.title)} <small class="muted">${esc(whoName)}</small></h1></div>
-      <div class="row"><button class="ghost" id="back">← 교육 목록</button>${mentor && !mine && status?.status !== '수강 완료' ? '<button class="primary" id="cert">✅ 이수 인정</button>' : ''}</div></div>
+      <div class="row"><button class="ghost" id="back">← 교육 목록</button>${mentor && !mine && status?.status !== '수강 완료' ? '<button class="primary" id="cert">✅ 이수 인정</button>' : ''}${mentor && (!mine || me.role === 'admin') && status?.status === '수강 완료' ? '<button class="ghost" id="uncert">↩ 이수 취소</button>' : ''}</div></div>
     <div class="kpis"><div class="kpi"><span>기록</span><b>${all.length}회</b></div><div class="kpi"><span>통과</span><b class="accent">${all.filter((r) => r.mentor?.result === '통과').length}${p.target ? ' / ' + p.target : ''}회</b></div>
       <div class="kpi"><span>이수</span><b>${status?.status === '수강 완료' ? `✅ ${esc(status.doneDate || '')}` : '아직'}</b></div></div>
     ${unitPicker ? `<section class="card"><div class="row between"><h3>${p.unit === 'tooth' ? '🦷 치아별 기록' : '📍 부위별 기록'}</h3>${unitSel ? `<button class="ghost sm" data-unit="">전체 보기</button>` : ''}</div>${unitPicker}
@@ -1042,6 +1046,10 @@ async function renderPractice() {
     if (!confirm(`${whoName}님의 "${p.title}"을(를) 이수 인정할까요?`)) return;
     await setDoc(doc(db, 'eduStatus', `${pid}__${who}`), { progId: pid, uid: who, name: whoName, title: p.title, status: '수강 완료', doneDate: today(), doneBy: me.name }, { merge: true });
     toast('이수 인정했어요'); go('prac', { pid, uid: who });
+  });
+  document.getElementById('uncert')?.addEventListener('click', async () => {
+    if (!confirm(`${whoName}님의 "${p.title}" 이수를 취소할까요?\n(실습 기록과 사진은 그대로 남아요)`)) return;
+    await deleteDoc(doc(db, 'eduStatus', `${pid}__${who}`)); toast('이수를 취소했어요'); go('prac', { pid, uid: who });
   });
   const photos = {};
   $app.querySelectorAll('[data-slot]').forEach((inp) => inp.onchange = async () => {
