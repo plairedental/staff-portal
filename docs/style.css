@@ -882,3 +882,16 @@ button.kpi.tm { text-align: left; font: inherit; color: inherit; cursor: pointer
 .glPop ul { margin: 0; padding-left: 1.1rem; }
 .glRow label { flex: 1; }
 @media print { .gl { border-bottom: 0; } .glPop { display: none; } }
+/* 면담 기록 */
+.clickRow { cursor: pointer; } .clickRow:hover td { background: #f5f8ff; }
+.pill { display: inline-block; padding: .1rem .5rem; border-radius: 999px; background: #f1f5f9; font-size: .8rem; margin: .1rem .2rem .1rem 0; }
+.pill.ok { background: #dcfce7; }
+.card.soft { background: #fafcff; border-color: #e2e8f0; }
+.meetSk { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .35rem .8rem; margin-top: .4rem; }
+.meetSk > div { display: flex; justify-content: space-between; gap: .5rem; border-bottom: 1px dashed #e5e7eb; padding: .25rem 0; font-size: .88rem; }
+.skRow { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; padding: .4rem 0; border-bottom: 1px solid #f1f5f9; }
+.skRow .chips { margin: 0; } .skRow .chips button { padding: .25rem .6rem; font-size: .8rem; }
+.goalList li { margin: .3rem 0; font-weight: 600; }
+.meetRec h4 { margin: 0; }
+#goals .goal { display: block; width: 100%; margin-bottom: .4rem; }
+@media print { #save, #print, #back, #gAdd { display: none; } }

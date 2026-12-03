@@ -193,8 +193,10 @@ function categories() {
       ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.'],
       ['work:leave', '내 연차', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
       ['slips', '내 급여명세서', '🧾', '매달 내 급여명세서를 확인하고 인쇄해요.'],
-      ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.']
+      ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.'],
+      ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.']
     ], admin: [
+      ['meet1', '면담 기록', '🗣️', '직원 면담 일정·기록·합의 목표를 관리해요.', canMeet],
       ['work:all', '연차 승인·현황', '✅', '직원 연차 신청을 승인하고 사용 현황을 봐요.', canApprove],
       ['hr', '직원 명부', '📇', '직원 정보, 연봉, 가입 승인을 관리해요.', can.hr],
       ['payroll', '직원 급여 관리', '💰', '전체 직원 급여대장과 총 인건비를 봐요.', () => me.role === 'admin'],
@@ -337,6 +339,8 @@ async function render() {
     if (view === 'payroll' && me.role === 'admin') return await renderPayroll();
     if (view === 'docs' && me.role === 'admin') return await renderDocs();
     if (view === 'docreq') return await renderDocReq();
+    if (view === 'meet1' && canMeet()) return await renderMeet1();
+    if (view === 'mymeet') return await renderMyMeet();
     if (view === 'slips') return await renderMySlips();
     if (view === 'security') return renderSecurity();
     if (view === 'org') return await renderOrg();
@@ -1511,6 +1515,186 @@ function mountTrendBoard(root, kpiItems) {
   };
 }
 
+// ---------- 면담 기록 ----------
+// 지금은 관리자만. 나중에 총괄실장·팀장에게 열 때는 canMeet와 보안 규칙의 canMeet()만 바꾸면 됨
+const canMeet = () => me?.role === 'admin';
+// 1년차 역량(진료팀 임상 지식 허브 '연차별 역량로드맵' 1년차 기준)
+const MEET_SKILLS = [
+  ['open', '오픈·마감 루틴'], ['place', '기구·재료 위치'], ['prep', '술식별 진료 준비'], ['suction', '석션·견인'],
+  ['assist', '기본 어시스트 (재료 전달)'], ['steril', '소독·멸균 흐름'], ['xray', 'PA·구내사진 촬영'], ['chart', '차팅·인계·주의사항 안내'],
+];
+const MEET_LV = [['ok', '혼자 할 수 있어요', '#16a34a'], ['help', '도움받으면 돼요', '#d97706'], ['hard', '아직 어려워요', '#dc2626']];
+const MEET_KINDS = ['1주', '1개월', '3개월(수습 종료)', '6개월', '정기', '수시'];
+const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymd(x); };
+const addMon = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setMonth(x.getMonth() + n); return ymd(x); };
+const dday = (d) => { const n = Math.round((new Date(d + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 864e5); return n === 0 ? '오늘' : n > 0 ? `D-${n}` : `${-n}일 지남`; };
+// 다음 면담: 입사 6개월까지는 1주·1개월·3개월·6개월, 그 뒤로는 마지막 면담 + 주기
+function nextMeet(p, list, cycle) {
+  const mine = list.filter((m) => m.pid === p.uid).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const last = mine[mine.length - 1];
+  const h = p.hireDate;
+  if (h && h <= today() && addMon(h, 7) > today()) {
+    const fixed = [['1주', addDays(h, 7)], ['1개월', addMon(h, 1)], ['3개월(수습 종료)', addMon(h, 3)], ['6개월', addMon(h, 6)]];
+    const left = fixed.filter(([k, d]) => !mine.some((m) => m.kind === k) && (!last || d > last.date));
+    // 놓친 단계는 건너뛰고, 이미 지났거나 2주 안인 것 중 가장 최근 단계를 다음 면담으로
+    const due = left.filter(([, d]) => d <= addDays(today(), 14)).pop() || left[0];
+    if (due) return { kind: due[0], date: due[1], last };
+  }
+  if (!last) return { kind: '정기', date: today(), last, none: true };
+  return { kind: '정기', date: addMon(last.date, cycle), last };
+}
+async function loadMeetTargets() {
+  const people = await loadPeople();
+  return people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && !['admin', 'doctor'].includes(p.role));
+}
+async function renderMeet1() {
+  const [targets, ms, conf] = await Promise.all([loadMeetTargets(), getDocs(collection(db, 'meetings')), getDoc(doc(db, 'settings', 'meetConf'))]);
+  const list = ms.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const cycle = conf.exists() ? num(conf.data().cycle) || 6 : 6;
+  if (sub?.write !== undefined) return renderMeetForm(targets, list, sub.write, sub.edit);
+  if (sub?.pid) return renderMeetPerson(targets, list, sub.pid, cycle);
+  const rows = targets.map((p) => ({ p, ...nextMeet(p, list, cycle), cnt: list.filter((m) => m.pid === p.uid).length })).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const soon = rows.filter((r) => !r.none && r.date <= addDays(today(), 30));
+  const firsts = rows.filter((r) => r.none);
+  shell(`
+    <div class="row between"><div><p class="eyebrow">ONE-ON-ONE</p><h1>🗣️ 면담 기록</h1></div>
+      <div class="row"><label class="sm">정기 면담 주기 <select id="cyc">${[3, 6, 12].map((n) => `<option value="${n}" ${n === cycle ? 'selected' : ''}>${n}개월</option>`).join('')}</select></label>
+      <button class="primary" id="newM">+ 면담 기록하기</button></div></div>
+    <p class="muted sm">면담 내용과 원장님 메모는 <b>관리자만</b> 봐요. 직원에게는 <b>합의한 목표</b>만 '내 면담'에 보여요. 신입은 입사일 기준 1주·1개월·3개월(수습 종료)·6개월에, 그 뒤로는 ${cycle}개월마다 면담 알림이 떠요.</p>
+    <section class="card"><h3>📅 다가오는 면담 <small class="muted">(30일 안 · 지난 것 포함)</small></h3>
+      ${firsts.length ? `<p class="sm">📝 <b>아직 앱에 면담 기록이 없는 직원 ${firsts.length}명</b>: ${firsts.map((r) => `<a href="#" data-w="${r.p.uid}" data-k="정기">${esc(r.p.name)}</a>`).join(', ')} — 가장 최근에 했던 면담을 날짜와 함께 기록해 두면 다음 면담 날짜가 자동으로 잡혀요.</p>` : ''}
+      ${soon.length ? `<div class="tbl"><table class="mt"><tr><th>직원</th><th>면담</th><th>예정일</th><th></th><th>지난 면담</th><th></th></tr>
+      ${soon.map((r) => `<tr><td><b>${esc(r.p.name)}</b> <small class="muted">${esc(r.p.team || r.p.dept || '')}</small></td><td>${esc(r.kind)}</td><td>${r.date}</td>
+        <td>${r.none ? '<span class="muted">첫 기록 필요</span>' : `<span class="${r.date < today() ? 'bad' : r.date <= addDays(today(), 7) ? 'accent' : 'muted'}">${dday(r.date)}</span>`}</td><td>${r.last ? r.last.date : '<span class="muted">없음</span>'}</td>
+        <td><button class="sm" data-w="${r.p.uid}" data-k="${esc(r.kind)}">기록하기</button></td></tr>`).join('')}</table></div>` : '<p class="muted">한 달 안에 예정된 면담이 없어요.</p>'}</section>
+    <section class="card"><h3>👥 직원별 면담</h3><div class="tbl"><table class="mt"><tr><th>직원</th><th>입사일</th><th>면담 횟수</th><th>지난 면담</th><th>다음 면담</th></tr>
+      ${rows.map((r) => `<tr class="clickRow" data-p="${r.p.uid}"><td><b>${esc(r.p.name)}</b> <small class="muted">${esc(r.p.team || r.p.dept || '')}</small></td><td>${esc(r.p.hireDate || '-')} <small class="muted">${tenure(r.p.hireDate)}</small></td>
+        <td>${r.cnt}회</td><td>${r.last ? `${r.last.date} <small class="muted">${esc(r.last.kind)}</small>` : '-'}</td><td>${r.none ? '<span class="muted">기록이 쌓이면 계산돼요</span>' : `${r.date} <small class="muted">${esc(r.kind)} · ${dday(r.date)}</small>`}</td></tr>`).join('')}</table></div>
+      <p class="muted sm">이름을 누르면 그 직원의 면담 기록과 셀프체크를 볼 수 있어요. 예전에 했던 면담도 날짜를 넣어 기록해 두면 이어서 관리돼요.</p></section>`);
+  document.getElementById('newM').onclick = () => go('meet1', { write: '' });
+  document.getElementById('cyc').onchange = async (e) => { await setDoc(doc(db, 'settings', 'meetConf'), { cycle: +e.target.value }); toast('주기를 바꿨어요'); go('meet1'); };
+  $app.querySelectorAll('[data-w]').forEach((b) => b.onclick = (e) => { e.preventDefault(); go('meet1', { write: b.dataset.w, kind: b.dataset.k }); });
+  $app.querySelectorAll('[data-p]').forEach((r) => r.onclick = () => go('meet1', { pid: r.dataset.p }));
+}
+const skillTable = (skills) => `<div class="meetSk">${MEET_SKILLS.map(([k, l]) => { const v = MEET_LV.find((x) => x[0] === skills?.[k]); return `<div><span>${l}</span><b style="color:${v ? v[2] : '#94a3b8'}">${v ? v[1] : '-'}</b></div>`; }).join('')}</div>`;
+const selfBox = (sf) => (sf ? `<div class="card soft"><h4>📝 직원 셀프체크 <small class="muted">${sf.at ? dstr(sf.at) : ''}</small></h4>
+  <p><b>적응도</b> ${'●'.repeat(num(sf.adapt))}${'○'.repeat(5 - num(sf.adapt))} (${num(sf.adapt)}/5)</p>
+  ${[['good', '좋았던 점'], ['hard', '힘든 점'], ['want', '바라는 점·궁금한 점']].map(([k, l]) => (sf[k] ? `<p><b>${l}</b><br>${esc(sf[k]).replace(/\n/g, '<br>')}</p>` : '')).join('')}
+  ${skillTable(sf.skills)}</div>` : '<p class="muted sm">아직 셀프체크를 쓰지 않았어요. 면담 며칠 전에 \'인사관리 → 내 면담\'에서 써 달라고 알려 주세요.</p>');
+async function renderMeetPerson(targets, list, pid, cycle) {
+  const p = targets.find((x) => x.uid === pid) || { uid: pid, name: '(퇴사 또는 없는 직원)' };
+  const mine = list.filter((m) => m.pid === pid).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const sf = await getDoc(doc(db, 'meetSelf', pid)).catch(() => null);
+  const nx = nextMeet(p, list, cycle);
+  shell(`
+    <button class="ghost sm" id="back">← 면담 기록</button>
+    <div class="row between"><h1>${esc(p.name)} <small class="muted">${esc(p.team || p.dept || '')} · 입사 ${esc(p.hireDate || '-')} (${tenure(p.hireDate)})</small></h1>
+      <button class="primary" id="newM">+ 면담 기록하기</button></div>
+    <p class="muted">다음 면담: ${nx.none ? '지난 면담을 하나 기록하면 계산돼요' : `<b>${esc(nx.kind)}</b> ${nx.date} (${dday(nx.date)})`}</p>
+    ${selfBox(sf?.exists() ? sf.data() : null)}
+    <h3>면담 기록 ${mine.length}회</h3>
+    ${mine.map((m) => `<section class="card meetRec"><div class="row between"><h4>${m.date} · ${esc(m.kind)}</h4><div class="row"><button class="ghost sm" data-e="${m.id}">고치기</button><button class="ghost sm danger" data-x="${m.id}">삭제</button></div></div>
+      ${m.prev?.length ? `<p class="sm"><b>지난 목표</b> ${m.prev.map((g) => `<span class="pill ${g.done ? 'ok' : ''}">${g.done ? '✅' : '⬜'} ${esc(g.text)}</span>`).join(' ')}</p>` : ''}
+      ${m.memo ? `<p>${esc(m.memo).replace(/\n/g, '<br>')}</p>` : ''}
+      ${m.probation ? `<p><b>수습 평가</b> ${esc(m.probation)}${m.probNote ? ' — ' + esc(m.probNote) : ''}</p>` : ''}
+      ${m.goals?.length ? `<p><b>🎯 합의한 목표</b></p><ul>${m.goals.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+      ${m.self ? `<details class="mtog"><summary>그때의 셀프체크</summary>${selfBox(m.self)}</details>` : ''}</section>`).join('') || '<p class="muted">아직 기록이 없어요.</p>'}`);
+  document.getElementById('back').onclick = () => go('meet1');
+  document.getElementById('newM').onclick = () => go('meet1', { write: pid, kind: nx.kind });
+  $app.querySelectorAll('[data-e]').forEach((b) => b.onclick = () => go('meet1', { write: pid, edit: b.dataset.e }));
+  $app.querySelectorAll('[data-x]').forEach((b) => b.onclick = async () => { if (!confirm('이 면담 기록을 지울까요? 되돌릴 수 없어요.')) return; await deleteDoc(doc(db, 'meetings', b.dataset.x)); toast('지웠어요'); go('meet1', { pid }); });
+}
+const MEET_GUIDE = `<details class="mtog"><summary>💬 면담 질문 가이드 (입사 1~3개월)</summary>
+  <ol><li><b>마음 열기</b> — 한 달 지내 보니 어때요? 생각과 가장 달랐던 건? 가장 좋았던/힘들었던 순간은?</li>
+  <li><b>업무 적응</b> — 셀프체크에서 "아직 어려워요"인 항목과, 원장님이 본 모습과 차이가 큰 항목을 이야기해요.</li>
+  <li><b>사람과 관계</b> — 모르는 건 누구에게 물어보나요? 물어보기 편한가요? 말하기 어려웠던 불편함은?</li>
+  <li><b>원장님 피드백</b> — 잘하고 있는 점 1~2개(구체적 장면으로), 다음에 집중할 것 1~2개만.</li>
+  <li><b>목표 합의</b> — 다음 면담까지 할 것 2~3개. 수습 종료 때 무엇을 보고 판단하는지 미리 알려 줘요.</li>
+  <li><b>신입의 눈</b> — 들어와 보니 이상하거나 비효율적인 것은? 근로조건(수습·연차·급여일)에 궁금한 점은?</li></ol>
+  <p class="muted sm">원장님은 30%만 말하고 70%는 들어요. 마무리에 합의 내용을 한 줄로 정리하고 다음 면담 날짜를 잡아요.</p></details>`;
+async function renderMeetForm(targets, list, pid, editId) {
+  const ed = editId ? list.find((m) => m.id === editId) : null;
+  let who = ed?.pid || pid || '';
+  const draw = async () => {
+    const p = targets.find((x) => x.uid === who);
+    const prevM = list.filter((m) => m.pid === who && m.id !== editId && (!ed || m.date <= ed.date)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const prev = ed?.prev || (prevM?.goals || []).map((t) => ({ text: t, done: false }));
+    const sfd = who ? await getDoc(doc(db, 'meetSelf', who)).catch(() => null) : null;
+    const sf = ed?.self || (sfd?.exists() ? sfd.data() : null);
+    const kind = ed?.kind || sub?.kind || '정기';
+    const goals = ed?.goals?.length ? ed.goals : ['', '', ''];
+    shell(`
+      <button class="ghost sm" id="back">← 돌아가기</button>
+      <h1>🗣️ ${ed ? '면담 기록 고치기' : '면담 기록하기'}</h1>
+      <section class="card"><div class="row wrap">
+        <label>직원<select id="who"><option value="">고르세요</option>${targets.map((x) => `<option value="${x.uid}" ${x.uid === who ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+        <label>날짜<input type="date" id="date" value="${ed?.date || today()}"></label>
+        <label>면담 종류<select id="kind">${MEET_KINDS.map((k) => `<option ${k === kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
+        ${p ? `<p class="muted sm">입사 ${esc(p.hireDate || '-')} · ${tenure(p.hireDate)}${p.status === 'roster' ? ' · 앱 계정이 없어서 직원에게 목표가 보이지 않아요' : ''}</p>` : ''}</section>
+      ${who ? `${MEET_GUIDE}${selfBox(sf)}
+      ${prev.length ? `<section class="card"><h3>지난 면담 목표 <small class="muted">${prevM ? prevM.date : ''}</small></h3>${prev.map((g, i) => `<label class="chk"><input type="checkbox" data-pv="${i}" ${g.done ? 'checked' : ''}> ${esc(g.text)}</label>`).join('')}</section>` : ''}
+      <section class="card"><h3>🔒 면담 내용 <small class="muted">(관리자만 봐요)</small></h3><textarea id="memo" rows="8" placeholder="이야기한 내용, 원장님이 본 모습, 피드백한 것">${esc(ed?.memo || '')}</textarea>
+        <div id="probBox" class="${kind === '3개월(수습 종료)' ? '' : 'hide'}"><h4>수습 평가</h4><div class="row wrap"><select id="prob"><option value="">선택</option>${['통과', '연장', '보류'].map((x) => `<option ${ed?.probation === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+          <input id="probNote" placeholder="판단 이유" value="${esc(ed?.probNote || '')}" style="flex:1"></div></div></section>
+      <section class="card"><h3>🎯 합의한 목표 <small class="muted">(직원 '내 면담'에 보여요)</small></h3><div id="goals">${goals.map((g) => `<input class="goal" value="${esc(g)}" placeholder="예: 석션·러버댐 실습 이수하기">`).join('')}</div>
+        <button class="ghost sm" id="gAdd">+ 목표 추가</button>
+        ${p?.status === 'active' ? `<label class="chk"><input type="checkbox" id="share" ${ed && ed.shared === false ? '' : 'checked'}> 직원에게 목표 공개</label>` : ''}</section>
+      <div class="row"><button class="primary" id="save">저장</button><button class="ghost" id="print">🖨️ 면담지 인쇄</button></div>` : '<p class="muted">직원을 먼저 골라 주세요.</p>'}`);
+    document.getElementById('back').onclick = () => (who ? go('meet1', { pid: who }) : go('meet1'));
+    document.getElementById('who').onchange = (e) => { who = e.target.value; draw(); };
+    if (!who) return;
+    document.getElementById('kind').onchange = (e) => document.getElementById('probBox').classList.toggle('hide', e.target.value !== '3개월(수습 종료)');
+    document.getElementById('gAdd').onclick = () => { const i = document.createElement('input'); i.className = 'goal'; i.placeholder = '목표'; document.getElementById('goals').append(i); i.focus(); };
+    document.getElementById('print').onclick = () => { $app.querySelectorAll('details').forEach((d) => { d.open = true; }); window.print(); };
+    document.getElementById('save').onclick = async () => {
+      const data = { pid: who, name: p?.name || '', date: document.getElementById('date').value || today(), kind: document.getElementById('kind').value,
+        memo: document.getElementById('memo').value.trim(), goals: [...$app.querySelectorAll('.goal')].map((x) => x.value.trim()).filter(Boolean),
+        prev: prev.map((g, i) => ({ text: g.text, done: !!$app.querySelector(`[data-pv="${i}"]`)?.checked })),
+        probation: document.getElementById('kind').value === '3개월(수습 종료)' ? document.getElementById('prob').value : '', probNote: document.getElementById('kind').value === '3개월(수습 종료)' ? document.getElementById('probNote').value.trim() : '',
+        shared: !!document.getElementById('share')?.checked, self: sf ? JSON.parse(JSON.stringify(tsOut(sf))) : null, by: me.name, updatedAt: serverTimestamp() };
+      try {
+        let id = editId;
+        if (ed) await setDoc(doc(db, 'meetings', editId), data, { merge: true });
+        else { data.createdAt = serverTimestamp(); id = (await addDoc(collection(db, 'meetings'), data)).id; }
+        // 직원에게는 가장 최근 면담의 합의 목표만 보여 줌
+        const latest = [...list.filter((m) => m.pid === who && m.id !== id), { ...data, id }].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+        if (p?.status === 'active') {
+          if (latest.id === id) { if (data.shared && data.goals.length) await setDoc(doc(db, 'meetGoals', who), { goals: data.goals, date: data.date, kind: data.kind, meetingId: id, ackAt: null }); else await deleteDoc(doc(db, 'meetGoals', who)).catch(() => {}); }
+        }
+        toast('저장했어요'); go('meet1', { pid: who });
+      } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
+    };
+  };
+  await draw();
+}
+// 직원: 내 면담 (셀프체크 + 합의 목표)
+async function renderMyMeet() {
+  const [g, sf] = await Promise.all([getDoc(doc(db, 'meetGoals', me.uid)).catch(() => null), getDoc(doc(db, 'meetSelf', me.uid)).catch(() => null)]);
+  const goal = g?.exists() ? g.data() : null; const s0 = sf?.exists() ? sf.data() : {};
+  shell(`
+    <p class="eyebrow">MY 1:1</p><h1>🎯 내 면담</h1>
+    <section class="card"><h3>면담에서 함께 정한 목표</h3>
+      ${goal ? `<p class="muted sm">${esc(goal.date)} · ${esc(goal.kind || '')} 면담</p><ol class="goalList">${goal.goals.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+        ${goal.ackAt ? `<p class="accent sm">✅ ${dstr(goal.ackAt)}에 확인했어요</p>` : '<button class="primary" id="ack">확인했어요</button>'}` : '<p class="muted">아직 정한 목표가 없어요.</p>'}</section>
+    <section class="card"><h3>📝 면담 전 셀프체크</h3><p class="muted sm">면담 며칠 전에 써 주세요. 원장님만 봐요. 다시 쓰면 새 내용으로 바뀌어요.${s0.at ? ` (마지막 작성 ${dstr(s0.at)})` : ''}</p>
+      <label>요즘 적응은 어때요? <span class="muted sm">(1 힘들어요 ~ 5 아주 잘 지내요)</span></label>
+      <div class="chips seg2" id="adapt">${[1, 2, 3, 4, 5].map((n) => `<button data-a="${n}" class="${num(s0.adapt) === n ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <label>좋았던 점<textarea id="good" rows="2">${esc(s0.good || '')}</textarea></label>
+      <label>힘든 점 · 어려운 점<textarea id="hard" rows="2">${esc(s0.hard || '')}</textarea></label>
+      <label>바라는 점 · 궁금한 점<textarea id="want" rows="2">${esc(s0.want || '')}</textarea></label>
+      <h4>업무 스스로 체크</h4>
+      ${MEET_SKILLS.map(([k, l]) => `<div class="skRow"><span>${l}</span><div class="chips">${MEET_LV.map(([v, t]) => `<button data-sk="${k}" data-v="${v}" class="${s0.skills?.[k] === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`).join('')}
+      <div class="row"><button class="primary" id="selfSave">저장</button></div></section>`);
+  document.getElementById('ack')?.addEventListener('click', async () => { await updateDoc(doc(db, 'meetGoals', me.uid), { ackAt: serverTimestamp() }); toast('확인했어요'); go('mymeet'); });
+  let adapt = num(s0.adapt); const skills = { ...(s0.skills || {}) };
+  $app.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { adapt = +b.dataset.a; $app.querySelectorAll('[data-a]').forEach((x) => x.classList.toggle('on', x === b)); });
+  $app.querySelectorAll('[data-sk]').forEach((b) => b.onclick = () => { skills[b.dataset.sk] = b.dataset.v; $app.querySelectorAll(`[data-sk="${b.dataset.sk}"]`).forEach((x) => x.classList.toggle('on', x === b)); });
+  document.getElementById('selfSave').onclick = async () => {
+    try { await setDoc(doc(db, 'meetSelf', me.uid), { adapt, good: document.getElementById('good').value.trim(), hard: document.getElementById('hard').value.trim(), want: document.getElementById('want').value.trim(), skills, at: serverTimestamp(), name: me.name }); toast('저장했어요. 원장님께 전달돼요'); go('mymeet'); }
+    catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  };
+}
+
 // ---------- 회의 자료 (주간·월간) ----------
 // 월간회의 기준: 환자 현황 · 예약 현황 · 매출 현황 · 진료 현황. 지난 기간과 비교
 async function renderMeet() {
@@ -2370,7 +2554,7 @@ const mimg = {};              // 이미지 캐시 id → dataURL
 const MTABS = { check: '진료 준비 체크리스트', notes: '직원 성찰노트', log: '매뉴얼 업데이트 리뷰', req: '개선 요청', admin: '목차·가져오기' };
 const REQ_ST = ['접수', '검토 중', '반영', '보류'];
 const today = () => ymd(new Date());
-const dstr = (t) => t?.toDate ? ymd(t.toDate()) : (t || '');
+const dstr = (t) => (t?.toDate ? ymd(t.toDate()) : t?.__ts ? ymd(new Date(t.__ts)) : typeof t === 'string' ? t : '');
 
 // 기기 저장소(IndexedDB): 매뉴얼이 바뀌지 않았으면 서버에서 전체를 다시 읽지 않음
 const idb = (() => {

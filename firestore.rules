@@ -8,6 +8,8 @@ service cloud.firestore {
     function active() { return signedIn() && exists(myPath()) && me().status == 'active' && me().get('work', '재직') != '퇴사'; }
     function hasRole(r) { return active() && me().role in r; }
     function isAdmin() { return hasRole(['admin']); }
+    // 면담 기록을 볼 수 있는 사람 (나중에 총괄실장·팀장에게 열 때 여기만 바꿈)
+    function canMeet() { return isAdmin(); }
 
     // 직원 기본정보 (급여는 여기 없음)
     match /users/{uid} {
@@ -197,6 +199,23 @@ service cloud.firestore {
         || (active() && resource.data.uid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'pageId', 'pageTitle']));
       allow delete: if hasRole(['admin', 'chief']) || (active() && resource.data.uid == request.auth.uid);
+    }
+    // 면담 기록: 관리자만 (원장 메모 포함)
+    match /meetings/{id} {
+      allow read, write: if canMeet();
+    }
+    // 직원에게 공개하는 합의 목표: 본인은 읽기와 '확인했어요'만
+    match /meetGoals/{uid} {
+      allow read: if canMeet() || (active() && request.auth.uid == uid);
+      allow create, delete: if canMeet();
+      allow update: if canMeet() || (active() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ackAt']));
+    }
+    // 면담 전 셀프체크: 본인이 쓰고 관리자가 읽음
+    match /meetSelf/{uid} {
+      allow read: if canMeet() || (active() && request.auth.uid == uid);
+      allow create, update: if active() && request.auth.uid == uid;
+      allow delete: if canMeet();
     }
   }
 }
