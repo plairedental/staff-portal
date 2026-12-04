@@ -1549,13 +1549,14 @@ async function loadMeetReqs() {
 // side: 'admin' | 'staff' — 이 화면을 보는 쪽
 function reqCard(r, side) {
   const mine = r.turn === side && r.status === '조율 중';
-  const who = side === 'admin' ? `<b>${esc(r.name)}</b>` : (r.from === 'admin' ? '원장님이 요청한 면담' : '내가 신청한 면담');
-  const head = `<div class="row between"><div>${who} <span class="tag ${r.status === '확정' ? 'st-ok' : 'st-ing'}">${r.status === '확정' ? '확정' : mine ? '내 답 필요' : '답 기다리는 중'}</span>
+  const who = side === 'admin' || side === 'view' ? `<b>${esc(r.name)}</b>` : (r.from === 'admin' ? '원장님이 요청한 면담' : '내가 신청한 면담');
+  const head = `<div class="row between"><div>${who} <span class="tag ${r.status === '확정' ? 'st-ok' : 'st-ing'}">${r.status === '확정' ? '확정' : side === 'view' ? (r.turn === 'admin' ? '원장님 답 필요' : '직원 답 기다리는 중') : mine ? '내 답 필요' : '답 기다리는 중'}</span>
     <small class="muted">${r.from === 'admin' ? '원장님 요청' : '직원 신청'}</small></div></div>`;
   const topic = r.topic ? `<p class="sm">📝 ${esc(r.topic)}</p>` : '';
   const msgs = (r.msgs || []).length ? `<div class="reqMsgs">${r.msgs.map((m) => `<div class="sm"><b>${esc(m.by)}</b> ${esc(m.text)}</div>`).join('')}</div>` : '';
   let body = '';
-  if (r.status === '확정') body = `<p class="reqWhen">📅 ${fmtSlot(r.chosen)}</p>
+  if (side === 'view') body = r.status === '확정' ? `<p class="reqWhen">📅 ${fmtSlot(r.chosen)}</p>` : `<p class="sm muted">제안된 시간: ${(r.options || []).map(fmtSlot).join(' · ')}</p>`;
+  else if (r.status === '확정') body = `<p class="reqWhen">📅 ${fmtSlot(r.chosen)}</p>
     <div class="row">${side === 'admin' ? `<button class="sm primary" data-rq-rec="${r.id}">면담 기록하기</button>` : ''}<button class="ghost sm" data-rq-cancel="${r.id}">취소</button></div>`;
   else if (mine) body = `<p class="sm">가능한 시간을 하나 고르거나, 다른 시간을 제안해 주세요.</p>
     <div class="slotPick">${(r.options || []).map((o, i) => `<label class="chk"><input type="radio" name="pick_${r.id}" value="${esc(o)}" ${i ? '' : 'checked'}> ${fmtSlot(o)}</label>`).join('')}</div>
@@ -1807,7 +1808,32 @@ async function renderMeetForm(targets, list, pid, editId) {
   await draw();
 }
 // 직원: 내 면담 (셀프체크 + 합의 목표)
+// 관리자: 직원을 골라 그 직원의 '내 면담' 화면을 그대로 확인 (읽기 전용)
+async function renderMyMeetAdmin() {
+  const targets = (await loadMeetTargets()).filter((x) => x.status === 'active');
+  const who = sub?.uid && targets.some((x) => x.uid === sub.uid) ? sub.uid : targets[0]?.uid;
+  const p = targets.find((x) => x.uid === who);
+  if (!p) { shell('<h1>🎯 내 면담</h1><p class="muted">앱에 가입한 직원이 아직 없어요.</p>'); return; }
+  const [g, sf, rq] = await Promise.all([getDoc(doc(db, 'meetGoals', who)).catch(() => null), getDoc(doc(db, 'meetSelf', who)).catch(() => null),
+    getDocs(query(collection(db, 'meetReqs'), where('uid', '==', who))).catch(() => null)]);
+  const goal = g?.exists() ? g.data() : null;
+  const reqs = (rq?.docs || []).map((d) => ({ id: d.id, ...d.data() })).filter((r) => ['조율 중', '확정'].includes(r.status));
+  const t = tplFor(p);
+  shell(`
+    <div class="row between"><div><p class="eyebrow">MY 1:1 · 관리자 보기</p><h1>🎯 내 면담</h1></div>
+      <select id="mmWho" style="width:auto;flex:none" title="관리자: 직원 선택">${targets.map((x) => `<option value="${x.uid}" ${x.uid === who ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <p class="muted sm">👀 <b>${esc(p.name)}</b>님이 '내 면담'에서 보는 내용이에요. 여기서는 보기만 되고, 요청·기록은 <a href="#" id="toRec">면담 기록</a>에서 해요.</p>
+    <p class="sm">지금 셀프체크 양식: <b>${esc(MEET_TPL[t]?.label || '')}</b> <small class="muted">(${esc(postOf(p))}${p.post ? '' : ' · 보직 미입력'} · 총 경력 ${ymStr(careerMonths(p))})</small></p>
+    <section class="card"><h3>📨 면담 일정</h3>${reqs.length ? reqs.map((r) => reqCard(r, 'view')).join('') : '<p class="muted sm">잡힌 면담이 없어요.</p>'}</section>
+    <section class="card"><h3>면담에서 함께 정한 목표</h3>
+      ${goal ? `<p class="muted sm">${esc(goal.date)} · ${esc(goal.kind || '')} 면담</p><ol class="goalList">${goal.goals.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+        <p class="sm ${goal.ackAt ? 'accent' : 'muted'}">${goal.ackAt ? `✅ ${dstr(goal.ackAt)}에 직원이 확인했어요` : '아직 직원이 확인하지 않았어요'}</p>` : '<p class="muted">아직 정한 목표가 없어요.</p>'}</section>
+    <section class="card"><h3>📝 면담 전 셀프체크</h3>${selfBox(sf?.exists() ? sf.data() : null)}</section>`);
+  document.getElementById('mmWho').onchange = (e) => go('mymeet', { uid: e.target.value });
+  document.getElementById('toRec').onclick = (e) => { e.preventDefault(); go('meet1', { pid: who }); };
+}
 async function renderMyMeet() {
+  if (canMeet()) return renderMyMeetAdmin();
   const [g, sf, reqs] = await Promise.all([getDoc(doc(db, 'meetGoals', me.uid)).catch(() => null), getDoc(doc(db, 'meetSelf', me.uid)).catch(() => null), loadMeetReqs().catch(() => [])]);
   const openReqs = reqs.filter((r) => ['조율 중', '확정'].includes(r.status));
   const goal = g?.exists() ? g.data() : null; const myTpl = tplFor(me); const s0raw = sf?.exists() ? sf.data() : {};
