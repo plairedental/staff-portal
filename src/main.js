@@ -183,7 +183,7 @@ function categories() {
     ], admin: [
       ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', () => me.role === 'admin']
     ] },
-    { key: 'perf', label: '성과', icon: '🏅', items: [
+    { key: 'perf', label: '성과', icon: '🏅', show: isBiz, items: [   // 미완성: 관리자·총괄실장만
       ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.'],
       ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.'],
       ['eduprog', '원내 교육 프로그램', '🎓', '원내 교육 목록에서 수강 여부를 체크하고 신청해요.']
@@ -330,10 +330,10 @@ async function render() {
     if (view === 'incentive' && me.role === 'admin') return await renderIncentive();
     if (view === 'dash' && isBiz()) return await renderDash();
     if (view === 'meet' && isBiz()) return await renderMeet();
-    if (view === 'perf') return await renderPerfDash();
-    if (view === 'edu') return await renderEdu();
-    if (view === 'eduprog') return await renderEduProg();
-    if (view === 'prac') return await renderPractice();
+    if (view === 'perf' && isBiz()) return await renderPerfDash();
+    if (view === 'edu' && isBiz()) return await renderEdu();
+    if (view === 'eduprog' && isBiz()) return await renderEduProg();
+    if (view === 'prac' && isBiz()) return await renderPractice();
     if (view === 'daily' && isBiz()) return await renderDaily();
     if (view === 'goods' && isBiz()) return await renderGoods();
     if (view === 'payroll' && me.role === 'admin') return await renderPayroll();
@@ -2906,7 +2906,7 @@ async function renderManualPage(id) {
   }
   const crumb = special ? '원내매뉴얼' : `원내매뉴얼 / ${esc(p.group)}${p.sub ? ' / ' + esc(p.sub) : ''}`;
   shell(`
-    ${sub?.back ? `<button id="backBtn" class="ghost sm backBtn">← ${esc(sub.back)}(으)로 돌아가기</button>` : ''}
+    ${sub?.back && isBiz() ? `<button id="backBtn" class="ghost sm backBtn">← ${esc(sub.back)}(으)로 돌아가기</button>` : ''}
     <div class="crumb">${crumb}</div>
     <div class="row between mhead"><h1>${esc(p.title)}${p.code ? ` <small class="code">${esc(p.code)}</small>` : ''}</h1>
       ${can.editManual() ? '<button id="edit">✏️ 편집</button>' : ''}</div>
