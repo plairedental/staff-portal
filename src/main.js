@@ -1648,6 +1648,11 @@ function tplFor(p, onDate = today()) {
 }
 const tplSkills = (k) => MEET_TPL[k]?.skills || MEET_SKILLS;
 const MEET_LV = [['ok', '혼자 할 수 있어요', '#16a34a'], ['help', '도움받으면 돼요', '#d97706'], ['hard', '아직 어려워요', '#dc2626']];
+// 입사 3개월이 지난 직원(신입 양식이 아닌 경우)은 표현을 바꿔요. 저장 값(ok/help/hard)은 같아요
+const MEET_LV2 = [['ok', '잘 되고 있어요', '#16a34a'], ['help', '보완이 필요해요', '#d97706'], ['hard', '어려움이 있어요', '#dc2626']];
+const isOnbTpl = (k) => !k || String(k).startsWith('onb_');
+const lvFor = (k) => (isOnbTpl(k) ? MEET_LV : MEET_LV2);
+const adaptQ = (k) => (isOnbTpl(k) ? ['요즘 적응은 어때요?', '1 힘들어요 ~ 5 아주 잘 지내요', '적응도'] : ['요즘 일의 만족도는 어때요?', '1 많이 힘들어요 ~ 5 아주 만족해요', '만족도']);
 const MEET_KINDS = ['1주', '1개월', '3개월(수습 종료)', '6개월', '정기', '수시'];
 const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymd(x); };
 const addMon = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setMonth(x.getMonth() + n); return ymd(x); };
@@ -1706,11 +1711,11 @@ async function renderMeet1() {
   $app.querySelectorAll('[data-w]').forEach((b) => b.onclick = (e) => { e.preventDefault(); go('meet1', { write: b.dataset.w, kind: b.dataset.k }); });
   $app.querySelectorAll('[data-p]').forEach((r) => r.onclick = () => go('meet1', { pid: r.dataset.p }));
 }
-const skillTable = (skills, list = MEET_SKILLS) => `<div class="meetSk">${list.map(([k, l]) => { const v = MEET_LV.find((x) => x[0] === skills?.[k]); return `<div><span>${l}</span><b style="color:${v ? v[2] : '#94a3b8'}">${v ? v[1] : '-'}</b></div>`; }).join('')}</div>`;
+const skillTable = (skills, list = MEET_SKILLS, lv = MEET_LV) => `<div class="meetSk">${list.map(([k, l]) => { const v = lv.find((x) => x[0] === skills?.[k]); return `<div><span>${l}</span><b style="color:${v ? v[2] : '#94a3b8'}">${v ? v[1] : '-'}</b></div>`; }).join('')}</div>`;
 const selfBox = (sf) => (sf ? `<div class="card soft"><h4>📝 직원 셀프체크 <small class="muted">${sf.at ? dstr(sf.at) : ''}${sf.tpl ? ' · ' + esc(MEET_TPL[sf.tpl]?.label || '') : ''}</small></h4>
-  <p><b>적응도</b> ${'●'.repeat(num(sf.adapt))}${'○'.repeat(5 - num(sf.adapt))} (${num(sf.adapt)}/5)</p>
+  <p><b>${adaptQ(sf.tpl)[2]}</b> ${'●'.repeat(num(sf.adapt))}${'○'.repeat(5 - num(sf.adapt))} (${num(sf.adapt)}/5)</p>
   ${[['good', '좋았던 점'], ['hard', '힘든 점'], ['want', '바라는 점·궁금한 점']].map(([k, l]) => (sf[k] ? `<p><b>${l}</b><br>${esc(sf[k]).replace(/\n/g, '<br>')}</p>` : '')).join('')}
-  ${skillTable(sf.skills, tplSkills(sf.tpl))}</div>` : '<p class="muted sm">아직 셀프체크를 쓰지 않았어요. 면담 며칠 전에 \'인사관리 → 내 면담\'에서 써 달라고 알려 주세요.</p>');
+  ${skillTable(sf.skills, tplSkills(sf.tpl), lvFor(sf.tpl))}</div>` : '<p class="muted sm">아직 셀프체크를 쓰지 않았어요. 면담 며칠 전에 \'인사관리 → 내 면담\'에서 써 달라고 알려 주세요.</p>');
 async function renderMeetPerson(targets, list, pid, cycle) {
   const p = targets.find((x) => x.uid === pid) || { uid: pid, name: '(퇴사 또는 없는 직원)' };
   const mine = list.filter((m) => m.pid === pid).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -1746,7 +1751,7 @@ const MEET_GUIDE = `<details class="mtog"><summary>💬 면담 질문 가이드 
   <p class="muted sm">원장님은 30%만 말하고 70%는 들어요. 마무리에 합의 내용을 한 줄로 정리하고 다음 면담 날짜를 잡아요.</p></details>`;
 const guideHtml = (k) => { const t = MEET_TPL[k]; if (!t || t.guide === 'onb') return MEET_GUIDE;
   return `<details class="mtog" open><summary>💬 면담 질문 가이드 · ${esc(t.label)}</summary><ol>${t.guide.map((q) => `<li>${esc(q)}</li>`).join('')}</ol>
-  <p class="muted sm">셀프체크에서 "아직 어려워요"·"도움받으면 돼요"인 항목과, 지난 목표 달성 여부를 함께 이야기해요. 마무리에 다음 목표 2~3개와 다음 면담 날짜를 정해요.</p></details>`; };
+  <p class="muted sm">셀프체크에서 "어려움이 있어요"·"보완이 필요해요"인 항목과, 지난 목표 달성 여부를 함께 이야기해요. 마무리에 다음 목표 2~3개와 다음 면담 날짜를 정해요.</p></details>`; };
 async function renderMeetForm(targets, list, pid, editId) {
   const ed = editId ? list.find((m) => m.id === editId) : null;
   let who = ed?.pid || pid || '';
@@ -1848,13 +1853,13 @@ async function renderMyMeet() {
       ${goal ? `<p class="muted sm">${esc(goal.date)} · ${esc(goal.kind || '')} 면담</p><ol class="goalList">${goal.goals.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
         ${goal.ackAt ? `<p class="accent sm">✅ ${dstr(goal.ackAt)}에 확인했어요</p>` : '<button class="primary" id="ack">확인했어요</button>'}` : '<p class="muted">아직 정한 목표가 없어요.</p>'}</section>
     <section class="card"><h3>📝 면담 전 셀프체크</h3><p class="muted sm">면담 며칠 전에 써 주세요. 원장님만 봐요. 다시 쓰면 새 내용으로 바뀌어요.${s0.at ? ` (마지막 작성 ${dstr(s0.at)})` : ''}</p>
-      <label>요즘 적응은 어때요? <span class="muted sm">(1 힘들어요 ~ 5 아주 잘 지내요)</span></label>
+      <label>${adaptQ(myTpl)[0]} <span class="muted sm">(${adaptQ(myTpl)[1]})</span></label>
       <div class="chips seg2" id="adapt">${[1, 2, 3, 4, 5].map((n) => `<button data-a="${n}" class="${num(s0.adapt) === n ? 'on' : ''}">${n}</button>`).join('')}</div>
       <label>좋았던 점<textarea id="good" rows="2">${esc(s0.good || '')}</textarea></label>
       <label>힘든 점 · 어려운 점<textarea id="hard" rows="2">${esc(s0.hard || '')}</textarea></label>
       <label>바라는 점 · 궁금한 점<textarea id="want" rows="2">${esc(s0.want || '')}</textarea></label>
       <h4>업무 스스로 체크 <small class="muted">${esc(MEET_TPL[myTpl]?.label || '')}</small></h4>
-      ${tplSkills(myTpl).map(([k, l]) => `<div class="skRow"><span>${l}</span><div class="chips">${MEET_LV.map(([v, t]) => `<button data-sk="${k}" data-v="${v}" class="${s0.skills?.[k] === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`).join('')}
+      ${tplSkills(myTpl).map(([k, l]) => `<div class="skRow"><span>${l}</span><div class="chips">${lvFor(myTpl).map(([v, t]) => `<button data-sk="${k}" data-v="${v}" class="${s0.skills?.[k] === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`).join('')}
       <div class="row"><button class="primary" id="selfSave">저장</button></div></section>`);
   document.getElementById('rqOpen').onclick = () => document.getElementById('reqNew').classList.toggle('hide');
   bindReqForm(null, () => go('mymeet')); bindReqCards(reqs, 'staff', () => go('mymeet'));
