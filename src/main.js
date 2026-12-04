@@ -364,6 +364,8 @@ function infoRows(u) {
       <dt>연락처</dt><dd>${esc(u.phone) || '-'}</dd>
       <dt>이메일</dt><dd>${esc(u.email)}</dd>
       <dt>입사일</dt><dd>${esc(u.hireDate) || '-'}</dd>
+      <dt>보직</dt><dd>${esc(u.post || '-')}</dd>
+      <dt>총 경력</dt><dd>${u.hireDate || u.careerPrior ? ymStr(careerMonths(u)) + (num(u.careerPrior) ? ` <small class="muted">(입사 전 ${ymStr(num(u.careerPrior))} 포함)</small>` : '') : '-'}</dd>
       <dt>재직상태</dt><dd>${esc(u.work) || '재직'}</dd>
     </dl>`;
 }
@@ -405,6 +407,14 @@ async function renderMy() {
 }
 
 // ---------- 인사관리 ----------
+// 보직: 면담 양식을 고르는 기준
+const POSTS = ['진료팀 팀장', '진료팀 팀원', '고객지원팀 데스크', '고객지원팀 코디네이터', '진료지원팀', '총괄실장'];
+const monthsSince = (d) => { if (!d) return 0; const h = parseD(d), t = new Date(); let m = (t.getFullYear() - h.getFullYear()) * 12 + t.getMonth() - h.getMonth(); if (t.getDate() < h.getDate()) m--; return Math.max(0, m); };
+// 총 경력(개월) = 입사 전 경력 + 우리 치과 근속
+const careerMonths = (p) => num(p?.careerPrior) + monthsSince(p?.hireDate);
+const ymStr = (m) => (m >= 12 ? `${Math.floor(m / 12)}년${m % 12 ? ' ' + (m % 12) + '개월' : ''}` : `${m}개월`);
+// 보직을 안 적었으면 역할·팀으로 짐작
+const postOf = (p) => p?.post || (p?.role === 'chief' ? '총괄실장' : p?.role === 'leader' ? '진료팀 팀장' : /데스크|고객/.test((p?.team || '') + (p?.dept || '')) ? '고객지원팀 데스크' : /지원/.test(p?.team || '') ? '진료지원팀' : '진료팀 팀원');
 function tenure(hire) {
   if (!hire) return '<span class="muted">-</span>';
   const h = parseD(hire), t = new Date();
@@ -462,11 +472,11 @@ async function renderHr() {
       <div class="row between"><h2>직원 ${shown.length}명${roster.length ? ` <span class="muted sm">(미가입 ${roster.length})</span>` : ''}</h2>
         <label class="sm"><input type="checkbox" id="showAll" ${sub?.showAll ? 'checked' : ''}> 퇴사자 포함</label></div>
       <div class="tbl"><table class="staffT">
-        <tr><th>이름</th><th>직무</th><th>팀</th><th>역할</th><th>입사일</th><th>근속기간</th><th>상태</th>${can.editHr() ? '<th></th>' : ''}</tr>
+        <tr><th>이름</th><th>직무</th><th>팀</th><th>역할</th><th>입사일</th><th>근속기간</th><th>총 경력</th><th>상태</th>${can.editHr() ? '<th></th>' : ''}</tr>
         ${shown.map((p) => `<tr>
           <td><a href="#" data-p="${p.uid}"><b>${esc(p.name)}</b></a></td>
           <td>${esc(p.job || '-')}</td><td>${esc(p.team || '-')}</td><td><span class="tag">${ROLES[p.role] || '직원'}</span></td>
-          <td>${p.hireDate || '<span class="muted">-</span>'}</td><td>${tenure(p.hireDate)}</td>
+          <td>${p.hireDate || '<span class="muted">-</span>'}</td><td>${tenure(p.hireDate)}</td><td>${p.hireDate || p.careerPrior ? ymStr(careerMonths(p)) : '<span class="muted">-</span>'}</td>
           <td>${p.status === 'roster' ? '<span class="tag gray">미가입</span>' : ''}${(p.work && p.work !== '재직') ? ` <span class="tag gray">${esc(p.work)}</span>` : ''}</td>
           ${can.editHr() ? `<td class="nowrap"><button data-p="${p.uid}" class="ghost sm">✏️ 수정</button>${p.uid !== me.uid ? `<button data-delp="${p.uid}" class="ghost sm danger">🗑️ 삭제</button>` : ''}</td>` : ''}
         </tr>`).join('') || '<tr><td colspan="8" class="muted">아직 직원이 없어요.</td></tr>'}
@@ -526,7 +536,7 @@ async function renderHr() {
 
 // 미리 입력한 명부(r)를 가입한 계정(p)에 연결: 정보·급여·근무표를 옮기고 명부는 지움
 async function linkRoster(r, p) {
-  const keep = ['name', 'job', 'dept', 'team', 'role', 'hireDate', 'work', 'annualAdjust'];
+  const keep = ['name', 'job', 'dept', 'team', 'role', 'hireDate', 'work', 'annualAdjust', 'post', 'careerPrior'];
   const data = { status: 'active', phone: r.phone || p.phone || '' };
   keep.forEach((k) => { if (r[k] !== undefined && r[k] !== '') data[k] = r[k]; });
   data.role ||= 'staff'; data.work ||= '재직';
@@ -593,6 +603,9 @@ async function renderPerson(uid) {
       ${f('phone', '연락처', p.phone)}
       ${isRoster ? f('email', '이메일 (가입할 때 쓸 이메일)', p.email, 'email') : `<label>이메일<input value="${esc(p.email)}" disabled></label>`}
       ${f('hireDate', '입사일', p.hireDate, 'date')}
+      <label>보직 <small class="muted">(면담 양식이 보직에 맞게 바뀌어요)</small><select id="post"><option value="">선택</option>${POSTS.map((x) => `<option ${p.post === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label>입사 전 경력 <small class="muted">(다른 치과 등에서 일한 기간. 총 경력은 자동 계산)</small>
+        <div class="row"><input id="cpY" type="number" min="0" style="width:6em" value="${Math.floor(num(p.careerPrior) / 12) || ''}" placeholder="0"> 년 <input id="cpM" type="number" min="0" max="11" style="width:6em" value="${num(p.careerPrior) % 12 || ''}" placeholder="0"> 개월</div></label>
       <label>재직상태<select id="work">${WORK.map((w) => `<option ${(p.work || '재직') === w ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
       ${f('leaveDate', '퇴사일 (퇴사자만)', p.leaveDate, 'date')}
       ${f('annualAdjust', '연차 조정 (일, 예: 2 또는 -1)', p.annualAdjust ?? '', 'number')}
@@ -630,6 +643,7 @@ async function renderPerson(uid) {
       name: val('name'), job: val('job'), dept: val('dept'), team: val('team'),
       role: document.getElementById('role').value, phone: val('phone'),
       hireDate: val('hireDate'), work: document.getElementById('work').value, leaveDate: val('leaveDate'),
+      post: document.getElementById('post').value, careerPrior: num(val('cpY')) * 12 + num(val('cpM')),
       annualAdjust: val('annualAdjust') === '' ? 0 : Number(val('annualAdjust')),
       noLeave: document.getElementById('noLeave').checked,
       noPay: document.getElementById('noPay').checked
@@ -1523,6 +1537,44 @@ const MEET_SKILLS = [
   ['open', '오픈·마감 루틴'], ['place', '기구·재료 위치'], ['prep', '술식별 진료 준비'], ['suction', '석션·견인'],
   ['assist', '기본 어시스트 (재료 전달)'], ['steril', '소독·멸균 흐름'], ['xray', 'PA·구내사진 촬영'], ['chart', '차팅·인계·주의사항 안내'],
 ];
+// 면담 양식: 입사 3개월까지는 공통(온보딩), 그 뒤로는 보직·총 경력에 따라
+// 진료팀 양식은 진료팀 시트의 엔트리(1~2)·주니어(3~6)·시니어(7~)·진료팀장 역량 기준을 따름
+const SK_ONB_CLIN = MEET_SKILLS;
+const MEET_TPL = {
+  onb_clin: { label: '입사 3개월 · 진료팀', guide: 'onb', skills: SK_ONB_CLIN },
+  onb_desk: { label: '입사 3개월 · 고객지원팀', guide: 'onb', skills: [['phone', '전화·접수 응대'], ['resv', '예약 프로그램 사용 (잡기·변경)'], ['pay', '수납·보험 기본 구분'], ['consent', '동의서·주의사항 안내'], ['handoff', '진료실과 인계·소통'], ['privacy', '개인정보·차트 보안'], ['rule', '병원 규정·근무 루틴']] },
+  onb_support: { label: '입사 3개월 · 진료지원팀', guide: 'onb', skills: [['ivprep', '정맥라인 준비물·확보 보조'], ['sedmon', '수면진료 모니터링 장비 사용'], ['emerg', '응급카트·약품 위치와 점검'], ['steril', '소독·감염 관리 흐름'], ['deskhelp', '데스크 업무 보조'], ['handoff', '진료실과 인계·소통'], ['rule', '병원 규정·근무 루틴']] },
+  onb_chief: { label: '입사 3개월 · 총괄실장', guide: 'onb', skills: [['people', '직원별 업무·성향 파악'], ['system', '근무표·연차·운영 프로그램'], ['flow', '진료실·데스크 흐름 파악'], ['data', '매출·예약 등 경영 지표 이해'], ['rule', '병원 규정·원장 기대 업무']] },
+  clin1: { label: '진료팀 · 엔트리 (총 경력 3년 미만)', guide: ['요즘 혼자 할 수 있게 된 일, 아직 불안한 일은?', '스케일링·보존·근관·인상 중 가장 자신 있는 것과 연습이 필요한 것은?', '실수했을 때 바로 보고할 수 있는 분위기인가요?', '다음 단계(임플란트·외과·치주·진정 보조)를 위해 무엇을 먼저 해 볼까요?'],
+    skills: [['scaling', '스케일링 독립 수행'], ['restoendo', '레진·근관 기본 어시스트'], ['imp', '알지네이트·실리콘 인상, 일반 스캔'], ['postop', '술후 주의사항 설명'], ['closing', '준비부터 정리·차팅·인계까지 마감'], ['infect', '기구 재처리·멸균 기록'], ['study', '주 1회 학습·피드백 반영']] },
+  clin3: { label: '진료팀 · 주니어 (총 경력 3~7년)', guide: ['요즘 가장 보람 있었던 진료, 어려웠던 진료는?', '후배를 가르치면서 힘든 점은? 우리 매뉴얼로 충분한가요?', '상담 보조나 디지털(스캔·3D) 중 더 키우고 싶은 분야는?', '1~2년 뒤 어떤 역할을 하고 싶나요? (전문 분야 / 리더)'],
+    skills: [['surgery', '임플란트·외과·치주·진정 준비와 보조'], ['digital', '구강스캐너·디지털 장비 활용'], ['consult', '치료 계획·비용 설명 보조'], ['mentor', '엔트리 연차 교육·멘토링'], ['stock', '재료 파악·발주 요청'], ['complain', '컴플레인 초기 응대']] },
+  clin7: { label: '진료팀 · 시니어 (총 경력 7년 이상)', guide: ['요즘 일에서 가장 에너지를 얻는 것과 빼앗기는 것은?', '진료실 운영에서 바꾸고 싶은 한 가지는?', '후배 성장에 대해 원장님이 도와줬으면 하는 것은?', '앞으로의 방향: 팀장 트랙 / 전문가 트랙 중 어느 쪽인가요?'],
+    skills: [['arrange', '복수 체어·돌발상황 조정 (어레인지)'], ['coach', '주니어 멘토링·코칭'], ['consult', '고관여 치료 상담·동의율'], ['complain', '컴플레인 해결·재발 방지'], ['sop', '프로토콜·매뉴얼 표준화'], ['revenue', '비급여·신환 유치 기여']] },
+  leader: { label: '진료팀 팀장', guide: ['팀원 한 명씩 요즘 상태는 어떤가요? 걱정되는 사람은?', '팀 성과·인센티브에 대해 팀원들 반응은? 배분에서 어려운 점은?', '대기시간·예약 부도·재고 중 지금 가장 큰 문제는?', '팀장으로서 혼자 감당하기 버거운 일, 원장님께 바라는 지원은?'],
+    skills: [['grow', '팀원 역량 강화·교육 이수 관리'], ['oneone', '팀원 1:1 면담·피드백'], ['backup', '백업 체계·매뉴얼화'], ['chair', '체어타임·대기시간 관리'], ['noshow', '예약 부도 관리'], ['stock', '재료 재고·로스 관리'], ['quality', '컴플레인·진료 프로토콜 준수']] },
+  desk: { label: '고객지원팀 · 데스크', guide: ['요즘 환자 응대에서 가장 힘든 상황은? (전화·대기·수납)', '예약 부도·변경을 줄이려면 무엇이 필요할까요?', '진료실과 인계할 때 자주 생기는 문제는?', '데스크 업무에서 없애거나 바꾸고 싶은 일은?'],
+    skills: [['phone', '전화·접수·대기 안내'], ['resv', '예약 관리 (부도·변경·리콜)'], ['pay', '수납·보험 청구 정확성'], ['complain', '컴플레인 초기 대응'], ['handoff', '진료실과 인계'], ['privacy', '개인정보·차트 보안']] },
+  coord: { label: '고객지원팀 · 코디네이터', guide: ['최근 상담에서 잘된 것과 아쉬웠던 것은?', '환자가 망설일 때 주로 어떤 이유인가요? 우리가 바꿀 수 있는 건?', '원장님 진단과 상담 내용이 잘 이어지고 있나요?', '상담 자료·도구 중 있었으면 하는 것은?'],
+    skills: [['knowledge', '진료 지식·시각 자료 활용'], ['comm', '환자 요구 파악과 눈높이 설명'], ['value', '우리 병원만의 가치 전달'], ['record', '상담 일지·환자 관리 기록'], ['team', '원장·진료실과 한 목소리로 인계'], ['follow', '미결정 환자 후속 연락']] },
+  support: { label: '진료지원팀 (간호조무사)', guide: ['정맥라인·수면진료에서 불안하거나 위험하다고 느낀 순간은?', '응급 대비(약품·장비 점검)는 잘 되고 있나요?', '데스크 보조와 진료 지원 사이에서 업무가 겹치거나 빠지는 건?', '더 배우고 싶은 것은?'],
+    skills: [['iv', '정맥라인 확보·관리'], ['sedation', '수면진료 준비·모니터링·회복'], ['emerg', '응급 대비 점검 (약품·장비)'], ['infect', '감염 관리'], ['deskhelp', '데스크 업무 보조'], ['handoff', '진료실·데스크와 소통']] },
+  chief: { label: '총괄실장', guide: ['요즘 직원들 분위기는? 걱정되는 사람이나 관계는?', '근무표·연차·인력 배치에서 가장 어려운 점은?', '이번 분기 경영 지표(매출·예약·재고) 중 신경 쓰이는 것은?', '원장님께 더 위임받고 싶은 일, 반대로 넘기고 싶은 일은?', '본인의 컨디션과 성장 — 지치지 않았나요?'],
+    skills: [['staff', '인력 배치·근무표·연차 운영'], ['edu', '교육·면담 체계 운영'], ['conflict', '팀 간 조율·갈등 관리'], ['patient', '환자 경험·컴플레인 관리'], ['kpi', '경영 지표 관리'], ['report', '원장 보고·소통']] },
+};
+const POST_GRP = { '진료팀 팀장': 'clin', '진료팀 팀원': 'clin', '고객지원팀 데스크': 'desk', '고객지원팀 코디네이터': 'desk', '진료지원팀': 'support', '총괄실장': 'chief' };
+function tplFor(p, onDate = today()) {
+  const post = postOf(p);
+  if (p?.hireDate && onDate < addMon(p.hireDate, 3)) return 'onb_' + (POST_GRP[post] || 'clin');
+  if (post === '진료팀 팀장') return 'leader';
+  if (post === '고객지원팀 데스크') return 'desk';
+  if (post === '고객지원팀 코디네이터') return 'coord';
+  if (post === '진료지원팀') return 'support';
+  if (post === '총괄실장') return 'chief';
+  const cm = careerMonths(p);
+  return cm < 36 ? 'clin1' : cm < 84 ? 'clin3' : 'clin7';
+}
+const tplSkills = (k) => MEET_TPL[k]?.skills || MEET_SKILLS;
 const MEET_LV = [['ok', '혼자 할 수 있어요', '#16a34a'], ['help', '도움받으면 돼요', '#d97706'], ['hard', '아직 어려워요', '#dc2626']];
 const MEET_KINDS = ['1주', '1개월', '3개월(수습 종료)', '6개월', '정기', '수시'];
 const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymd(x); };
@@ -1567,8 +1619,8 @@ async function renderMeet1() {
       ${soon.map((r) => `<tr><td><b>${esc(r.p.name)}</b> <small class="muted">${esc(r.p.team || r.p.dept || '')}</small></td><td>${esc(r.kind)}</td><td>${r.date}</td>
         <td>${r.none ? '<span class="muted">첫 기록 필요</span>' : `<span class="${r.date < today() ? 'bad' : r.date <= addDays(today(), 7) ? 'accent' : 'muted'}">${dday(r.date)}</span>`}</td><td>${r.last ? r.last.date : '<span class="muted">없음</span>'}</td>
         <td><button class="sm" data-w="${r.p.uid}" data-k="${esc(r.kind)}">기록하기</button></td></tr>`).join('')}</table></div>` : '<p class="muted">한 달 안에 예정된 면담이 없어요.</p>'}</section>
-    <section class="card"><h3>👥 직원별 면담</h3><div class="tbl"><table class="mt"><tr><th>직원</th><th>입사일</th><th>면담 횟수</th><th>지난 면담</th><th>다음 면담</th></tr>
-      ${rows.map((r) => `<tr class="clickRow" data-p="${r.p.uid}"><td><b>${esc(r.p.name)}</b> <small class="muted">${esc(r.p.team || r.p.dept || '')}</small></td><td>${esc(r.p.hireDate || '-')} <small class="muted">${tenure(r.p.hireDate)}</small></td>
+    <section class="card"><h3>👥 직원별 면담</h3>${targets.some((x) => !x.post) ? `<p class="sm bad">보직이 비어 있는 직원 ${targets.filter((x) => !x.post).length}명: ${targets.filter((x) => !x.post).map((x) => esc(x.name)).join(', ')} — 직원 명부에서 보직과 입사 전 경력을 넣으면 면담 양식이 맞게 골라져요.</p>` : ''}<div class="tbl"><table class="mt"><tr><th>직원</th><th>면담 양식</th><th>입사일</th><th>면담 횟수</th><th>지난 면담</th><th>다음 면담</th></tr>
+      ${rows.map((r) => `<tr class="clickRow" data-p="${r.p.uid}"><td><b>${esc(r.p.name)}</b> <small class="muted">${esc(r.p.team || r.p.dept || '')}</small></td><td><small>${esc(MEET_TPL[tplFor(r.p)]?.label || '')}</small><br><small class="muted">총 경력 ${ymStr(careerMonths(r.p))}</small></td><td>${esc(r.p.hireDate || '-')} <small class="muted">${tenure(r.p.hireDate)}</small></td>
         <td>${r.cnt}회</td><td>${r.last ? `${r.last.date} <small class="muted">${esc(r.last.kind)}</small>` : '-'}</td><td>${r.none ? '<span class="muted">기록이 쌓이면 계산돼요</span>' : `${r.date} <small class="muted">${esc(r.kind)} · ${dday(r.date)}</small>`}</td></tr>`).join('')}</table></div>
       <p class="muted sm">이름을 누르면 그 직원의 면담 기록과 셀프체크를 볼 수 있어요. 예전에 했던 면담도 날짜를 넣어 기록해 두면 이어서 관리돼요.</p></section>`);
   document.getElementById('newM').onclick = () => go('meet1', { write: '' });
@@ -1576,11 +1628,11 @@ async function renderMeet1() {
   $app.querySelectorAll('[data-w]').forEach((b) => b.onclick = (e) => { e.preventDefault(); go('meet1', { write: b.dataset.w, kind: b.dataset.k }); });
   $app.querySelectorAll('[data-p]').forEach((r) => r.onclick = () => go('meet1', { pid: r.dataset.p }));
 }
-const skillTable = (skills) => `<div class="meetSk">${MEET_SKILLS.map(([k, l]) => { const v = MEET_LV.find((x) => x[0] === skills?.[k]); return `<div><span>${l}</span><b style="color:${v ? v[2] : '#94a3b8'}">${v ? v[1] : '-'}</b></div>`; }).join('')}</div>`;
-const selfBox = (sf) => (sf ? `<div class="card soft"><h4>📝 직원 셀프체크 <small class="muted">${sf.at ? dstr(sf.at) : ''}</small></h4>
+const skillTable = (skills, list = MEET_SKILLS) => `<div class="meetSk">${list.map(([k, l]) => { const v = MEET_LV.find((x) => x[0] === skills?.[k]); return `<div><span>${l}</span><b style="color:${v ? v[2] : '#94a3b8'}">${v ? v[1] : '-'}</b></div>`; }).join('')}</div>`;
+const selfBox = (sf) => (sf ? `<div class="card soft"><h4>📝 직원 셀프체크 <small class="muted">${sf.at ? dstr(sf.at) : ''}${sf.tpl ? ' · ' + esc(MEET_TPL[sf.tpl]?.label || '') : ''}</small></h4>
   <p><b>적응도</b> ${'●'.repeat(num(sf.adapt))}${'○'.repeat(5 - num(sf.adapt))} (${num(sf.adapt)}/5)</p>
   ${[['good', '좋았던 점'], ['hard', '힘든 점'], ['want', '바라는 점·궁금한 점']].map(([k, l]) => (sf[k] ? `<p><b>${l}</b><br>${esc(sf[k]).replace(/\n/g, '<br>')}</p>` : '')).join('')}
-  ${skillTable(sf.skills)}</div>` : '<p class="muted sm">아직 셀프체크를 쓰지 않았어요. 면담 며칠 전에 \'인사관리 → 내 면담\'에서 써 달라고 알려 주세요.</p>');
+  ${skillTable(sf.skills, tplSkills(sf.tpl))}</div>` : '<p class="muted sm">아직 셀프체크를 쓰지 않았어요. 면담 며칠 전에 \'인사관리 → 내 면담\'에서 써 달라고 알려 주세요.</p>');
 async function renderMeetPerson(targets, list, pid, cycle) {
   const p = targets.find((x) => x.uid === pid) || { uid: pid, name: '(퇴사 또는 없는 직원)' };
   const mine = list.filter((m) => m.pid === pid).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -1588,7 +1640,7 @@ async function renderMeetPerson(targets, list, pid, cycle) {
   const nx = nextMeet(p, list, cycle);
   shell(`
     <button class="ghost sm" id="back">← 면담 기록</button>
-    <div class="row between"><h1>${esc(p.name)} <small class="muted">${esc(p.team || p.dept || '')} · 입사 ${esc(p.hireDate || '-')} (${tenure(p.hireDate)})</small></h1>
+    <div class="row between"><h1>${esc(p.name)} <small class="muted">${esc(postOf(p))} · 입사 ${esc(p.hireDate || '-')} (${tenure(p.hireDate)}) · 총 경력 ${ymStr(careerMonths(p))}</small></h1>
       <button class="primary" id="newM">+ 면담 기록하기</button></div>
     <p class="muted">다음 면담: ${nx.none ? '지난 면담을 하나 기록하면 계산돼요' : `<b>${esc(nx.kind)}</b> ${nx.date} (${dday(nx.date)})`}</p>
     ${selfBox(sf?.exists() ? sf.data() : null)}
@@ -1612,6 +1664,9 @@ const MEET_GUIDE = `<details class="mtog"><summary>💬 면담 질문 가이드 
   <li><b>목표 합의</b> — 다음 면담까지 할 것 2~3개. 수습 종료 때 무엇을 보고 판단하는지 미리 알려 줘요.</li>
   <li><b>신입의 눈</b> — 들어와 보니 이상하거나 비효율적인 것은? 근로조건(수습·연차·급여일)에 궁금한 점은?</li></ol>
   <p class="muted sm">원장님은 30%만 말하고 70%는 들어요. 마무리에 합의 내용을 한 줄로 정리하고 다음 면담 날짜를 잡아요.</p></details>`;
+const guideHtml = (k) => { const t = MEET_TPL[k]; if (!t || t.guide === 'onb') return MEET_GUIDE;
+  return `<details class="mtog" open><summary>💬 면담 질문 가이드 · ${esc(t.label)}</summary><ol>${t.guide.map((q) => `<li>${esc(q)}</li>`).join('')}</ol>
+  <p class="muted sm">셀프체크에서 "아직 어려워요"·"도움받으면 돼요"인 항목과, 지난 목표 달성 여부를 함께 이야기해요. 마무리에 다음 목표 2~3개와 다음 면담 날짜를 정해요.</p></details>`; };
 async function renderMeetForm(targets, list, pid, editId) {
   const ed = editId ? list.find((m) => m.id === editId) : null;
   let who = ed?.pid || pid || '';
@@ -1622,6 +1677,7 @@ async function renderMeetForm(targets, list, pid, editId) {
     const sfd = who ? await getDoc(doc(db, 'meetSelf', who)).catch(() => null) : null;
     const sf = ed?.self || (sfd?.exists() ? sfd.data() : null);
     const kind = ed?.kind || sub?.kind || '정기';
+    const tplK = ed?.tpl || (p ? tplFor(p, ed?.date || today()) : 'clin1');
     const goals = ed?.goals?.length ? ed.goals : ['', '', ''];
     shell(`
       <button class="ghost sm" id="back">← 돌아가기</button>
@@ -1629,9 +1685,10 @@ async function renderMeetForm(targets, list, pid, editId) {
       <section class="card"><div class="row wrap">
         <label>직원<select id="who"><option value="">고르세요</option>${targets.map((x) => `<option value="${x.uid}" ${x.uid === who ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <label>날짜<input type="date" id="date" value="${ed?.date || today()}"></label>
-        <label>면담 종류<select id="kind">${MEET_KINDS.map((k) => `<option ${k === kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
-        ${p ? `<p class="muted sm">입사 ${esc(p.hireDate || '-')} · ${tenure(p.hireDate)}${p.status === 'roster' ? ' · 앱 계정이 없어서 직원에게 목표가 보이지 않아요' : ''}</p>` : ''}</section>
-      ${who ? `${MEET_GUIDE}${selfBox(sf)}
+        <label>면담 종류<select id="kind">${MEET_KINDS.map((k) => `<option ${k === kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        <label>면담 양식<select id="tpl">${Object.entries(MEET_TPL).map(([k, t]) => `<option value="${k}" ${k === tplK ? 'selected' : ''}>${t.label}</option>`).join('')}</select></label></div>
+        ${p ? `<p class="muted sm">${esc(postOf(p))}${p.post ? '' : ' <span class="bad">(보직 미입력 · 직원 명부에서 넣어 주세요)</span>'} · 입사 ${esc(p.hireDate || '-')} · ${tenure(p.hireDate)} · 총 경력 ${ymStr(careerMonths(p))}${p.status === 'roster' ? ' · 앱 계정이 없어서 직원에게 목표가 보이지 않아요' : ''}</p>` : ''}</section>
+      ${who ? `<div id="guide">${guideHtml(tplK)}</div>${selfBox(sf)}
       ${prev.length ? `<section class="card"><h3>지난 면담 목표 <small class="muted">${prevM ? prevM.date : ''}</small></h3>${prev.map((g, i) => `<label class="chk"><input type="checkbox" data-pv="${i}" ${g.done ? 'checked' : ''}> ${esc(g.text)}</label>`).join('')}</section>` : ''}
       <section class="card"><h3>🔒 면담 내용 <small class="muted">(관리자만 봐요)</small></h3><textarea id="memo" rows="8" placeholder="이야기한 내용, 원장님이 본 모습, 피드백한 것">${esc(ed?.memo || '')}</textarea>
         <div id="probBox" class="${kind === '3개월(수습 종료)' ? '' : 'hide'}"><h4>수습 평가</h4><div class="row wrap"><select id="prob"><option value="">선택</option>${['통과', '연장', '보류'].map((x) => `<option ${ed?.probation === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
@@ -1644,10 +1701,11 @@ async function renderMeetForm(targets, list, pid, editId) {
     document.getElementById('who').onchange = (e) => { who = e.target.value; draw(); };
     if (!who) return;
     document.getElementById('kind').onchange = (e) => document.getElementById('probBox').classList.toggle('hide', e.target.value !== '3개월(수습 종료)');
+    document.getElementById('tpl').onchange = (e) => { document.getElementById('guide').innerHTML = guideHtml(e.target.value); };
     document.getElementById('gAdd').onclick = () => { const i = document.createElement('input'); i.className = 'goal'; i.placeholder = '목표'; document.getElementById('goals').append(i); i.focus(); };
     document.getElementById('print').onclick = () => { $app.querySelectorAll('details').forEach((d) => { d.open = true; }); window.print(); };
     document.getElementById('save').onclick = async () => {
-      const data = { pid: who, name: p?.name || '', date: document.getElementById('date').value || today(), kind: document.getElementById('kind').value,
+      const data = { tpl: document.getElementById('tpl').value, pid: who, name: p?.name || '', date: document.getElementById('date').value || today(), kind: document.getElementById('kind').value,
         memo: document.getElementById('memo').value.trim(), goals: [...$app.querySelectorAll('.goal')].map((x) => x.value.trim()).filter(Boolean),
         prev: prev.map((g, i) => ({ text: g.text, done: !!$app.querySelector(`[data-pv="${i}"]`)?.checked })),
         probation: document.getElementById('kind').value === '3개월(수습 종료)' ? document.getElementById('prob').value : '', probNote: document.getElementById('kind').value === '3개월(수습 종료)' ? document.getElementById('probNote').value.trim() : '',
@@ -1670,7 +1728,9 @@ async function renderMeetForm(targets, list, pid, editId) {
 // 직원: 내 면담 (셀프체크 + 합의 목표)
 async function renderMyMeet() {
   const [g, sf] = await Promise.all([getDoc(doc(db, 'meetGoals', me.uid)).catch(() => null), getDoc(doc(db, 'meetSelf', me.uid)).catch(() => null)]);
-  const goal = g?.exists() ? g.data() : null; const s0 = sf?.exists() ? sf.data() : {};
+  const goal = g?.exists() ? g.data() : null; const myTpl = tplFor(me); const s0raw = sf?.exists() ? sf.data() : {};
+  // 양식이 바뀌었으면(예: 3개월이 지나서) 업무 체크는 새로 시작
+  const s0 = s0raw.tpl && s0raw.tpl !== myTpl ? { ...s0raw, skills: {} } : s0raw;
   shell(`
     <p class="eyebrow">MY 1:1</p><h1>🎯 내 면담</h1>
     <section class="card"><h3>면담에서 함께 정한 목표</h3>
@@ -1682,15 +1742,15 @@ async function renderMyMeet() {
       <label>좋았던 점<textarea id="good" rows="2">${esc(s0.good || '')}</textarea></label>
       <label>힘든 점 · 어려운 점<textarea id="hard" rows="2">${esc(s0.hard || '')}</textarea></label>
       <label>바라는 점 · 궁금한 점<textarea id="want" rows="2">${esc(s0.want || '')}</textarea></label>
-      <h4>업무 스스로 체크</h4>
-      ${MEET_SKILLS.map(([k, l]) => `<div class="skRow"><span>${l}</span><div class="chips">${MEET_LV.map(([v, t]) => `<button data-sk="${k}" data-v="${v}" class="${s0.skills?.[k] === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`).join('')}
+      <h4>업무 스스로 체크 <small class="muted">${esc(MEET_TPL[myTpl]?.label || '')}</small></h4>
+      ${tplSkills(myTpl).map(([k, l]) => `<div class="skRow"><span>${l}</span><div class="chips">${MEET_LV.map(([v, t]) => `<button data-sk="${k}" data-v="${v}" class="${s0.skills?.[k] === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`).join('')}
       <div class="row"><button class="primary" id="selfSave">저장</button></div></section>`);
   document.getElementById('ack')?.addEventListener('click', async () => { await updateDoc(doc(db, 'meetGoals', me.uid), { ackAt: serverTimestamp() }); toast('확인했어요'); go('mymeet'); });
   let adapt = num(s0.adapt); const skills = { ...(s0.skills || {}) };
   $app.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { adapt = +b.dataset.a; $app.querySelectorAll('[data-a]').forEach((x) => x.classList.toggle('on', x === b)); });
   $app.querySelectorAll('[data-sk]').forEach((b) => b.onclick = () => { skills[b.dataset.sk] = b.dataset.v; $app.querySelectorAll(`[data-sk="${b.dataset.sk}"]`).forEach((x) => x.classList.toggle('on', x === b)); });
   document.getElementById('selfSave').onclick = async () => {
-    try { await setDoc(doc(db, 'meetSelf', me.uid), { adapt, good: document.getElementById('good').value.trim(), hard: document.getElementById('hard').value.trim(), want: document.getElementById('want').value.trim(), skills, at: serverTimestamp(), name: me.name }); toast('저장했어요. 원장님께 전달돼요'); go('mymeet'); }
+    try { await setDoc(doc(db, 'meetSelf', me.uid), { tpl: myTpl, adapt, good: document.getElementById('good').value.trim(), hard: document.getElementById('hard').value.trim(), want: document.getElementById('want').value.trim(), skills, at: serverTimestamp(), name: me.name }); toast('저장했어요. 원장님께 전달돼요'); go('mymeet'); }
     catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
   };
 }
