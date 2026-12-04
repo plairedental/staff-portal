@@ -895,3 +895,13 @@ button.kpi.tm { text-align: left; font: inherit; color: inherit; cursor: pointer
 .meetRec h4 { margin: 0; }
 #goals .goal { display: block; width: 100%; margin-bottom: .4rem; }
 @media print { #save, #print, #back, #gAdd { display: none; } }
+/* 면담 신청·조율 */
+.reqCard { margin: .6rem 0; padding: .8rem 1rem; }
+.reqCard.need { border-color: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, .15); }
+.reqWhen { font-size: 1.1rem; font-weight: 700; margin: .4rem 0; }
+.reqMsgs { background: #f8fafc; border-radius: 8px; padding: .4rem .6rem; margin: .4rem 0; }
+.slotIns { display: flex; gap: .4rem; flex-wrap: wrap; margin: .3rem 0; }
+.slotIns input { flex: 1; min-width: 200px; }
+.slotPick { display: flex; flex-direction: column; gap: .2rem; margin: .3rem 0 .5rem; }
+.reqOther { margin-top: .5rem; display: flex; flex-direction: column; gap: .4rem; }
+.reqOther.hide, .reqNew.hide { display: none; }

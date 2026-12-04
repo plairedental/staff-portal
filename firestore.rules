@@ -211,6 +211,15 @@ service cloud.firestore {
       allow update: if canMeet() || (active() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ackAt']));
     }
+    // 면담 신청·날짜 조율: 본인과 관리자. 직원은 자기 신청만 만들고, 시간 고르기·제안·취소만
+    match /meetReqs/{id} {
+      allow read: if canMeet() || (active() && resource.data.uid == request.auth.uid);
+      allow create: if canMeet() || (active() && request.resource.data.uid == request.auth.uid && request.resource.data.from == 'staff');
+      allow update: if canMeet() || (active() && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid && request.resource.data.from == resource.data.from
+        && request.resource.data.status in ['조율 중', '확정', '취소']);
+      allow delete: if canMeet();
+    }
     // 면담 전 셀프체크: 본인이 쓰고 관리자가 읽음
     match /meetSelf/{uid} {
       allow read: if canMeet() || (active() && request.auth.uid == uid);
