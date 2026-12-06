@@ -358,7 +358,13 @@ async function loadToday() {
   if (myLv) bal = balanceOf(me, myLv.docs.map((x) => ({ id: x.id, ...x.data() })));
   // 처리할 일
   const todo = [];
+  const nUnread = isCommon() ? 0 : (nt?.list || []).filter((n) => n.by !== me.uid && !nt.reads['n_' + n.id]).length;
+  if (nUnread) todo.push(['notice', '📢', '안 읽은 공지', nUnread]);
   if (taskMine) todo.push(['log', '📋', '업무일지 · 내 확인이 필요해요', taskMine]);
+  const myLab = (lb || []).filter((x) => !x.done && (isCommon() || x.who === me.uid)).length;
+  if (myLab) todo.push(['lab', '🦷', isCommon() ? '원내 기공 · 아직 안 끝난 작업' : '원내 기공 · 내 담당 작업', myLab]);
+  const rLeft = rt ? todayRoutines(rt.list).filter((r) => !rt.done[r.id]).length : 0;
+  if (rLeft) todo.push(['routine', '🔁', '오늘 반복 업무 · 남은 일', rLeft]);
   if (pendUsers?.size) todo.push(['hr', '👤', '가입 승인 대기', pendUsers.size]);
   if (pendLv?.size) todo.push(['work:all', '🌴', '연차 승인 대기', pendLv.size]);
   if (me.role === 'admin' && docPending) todo.push(['docs', '📨', '서류 발급 신청', docPending]);
@@ -381,6 +387,8 @@ async function fillToday() {
   const head = (k, title, n) => `<div class="row between hHead"><h3><a href="#" data-k="${k}">${title}</a>${n ? ` <span class="badgeN">${n}</span>` : ''}</h3></div>`;
   const tasks = [...t.tasks.filter(needMe), ...t.tasks.filter((x) => !needMe(x))];
   box.innerHTML = `
+    <section class="card tdCard todo"><h4>✅ 처리할 일</h4>
+      ${t.todo.length ? t.todo.map(([k, i, l, n]) => `<button class="todoRow" data-k="${k}"><span>${i} ${l}</span><b>${n}</b></button>`).join('') : '<p class="muted sm">지금 처리할 일이 없어요 👍</p>'}</section>
     <section class="card hBox">${head('notice', '📢 공지사항', unread.length)}
       <div class="scrollBox">${t.notices.length ? t.notices.map((n) => { const rd = isCommon() || n.by === me.uid || t.reads['n_' + n.id]; return `<div class="hItem ${rd ? '' : 'unread'}">
         <div class="row between"><b>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</b>${rd ? '' : '<span class="newDot">NEW</span>'}</div>
@@ -399,8 +407,6 @@ async function fillToday() {
       <section class="card tdCard" data-k="work:schedule"><h4>🗓️ ${offTitle}</h4>
         ${t.off.length ? `<div class="offList">${t.off.map((o) => `<span>${esc(o.name)} <em>${esc(o.code)}</em></span>`).join('')}</div>` : '<p class="big2">모두 근무</p><small class="muted">근무표 기준</small>'}</section>
       ${t.bal ? `<section class="card tdCard" data-k="work:leave"><h4>🌴 내 남은 연차</h4><div class="lvNum">${lvTxt}</div></section>` : ''}
-      ${t.todo.length ? `<section class="card tdCard todo"><h4>✅ 처리할 일</h4>
-        ${t.todo.map(([k, i, l, n]) => `<button class="todoRow" data-k="${k}"><span>${i} ${l}</span><b>${n}</b></button>`).join('')}</section>` : ''}
     </div>`;
   box.querySelectorAll('[data-k]').forEach((b) => b.onclick = (e) => { e.preventDefault(); goKey(b.dataset.k); });
   box.querySelectorAll('[data-nopen]').forEach((b) => b.onclick = () => go('notice', { open: b.dataset.nopen }));
