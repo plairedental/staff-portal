@@ -1484,6 +1484,9 @@ async function parseDentweb(file, kpis = KPI_DEFAULT) {
         (docs.length ? docs : ['(미입력)']).forEach((d) => { D.byDoctor[d] = (D.byDoctor[d] || 0) + fee / (docs.length || 1); D.doctorPts[d] = (D.doctorPts[d] || 0) + 1 / (docs.length || 1); out.doctors.add(d); });
         const staffs = S(r, '담당직원').split(',').map((x) => x.trim()).filter(Boolean);
         const claim = V(r, '청구액');
+        // 무수가 진료(진료비 0원: 세팅·실밥 제거·조정 등) 건수 — 차트번호 홀/짝별로만 셈 (환자 정보는 저장하지 않음)
+        if (!fee) { const odd = Number((chart.match(/\d/g) || ['0']).pop()) % 2 === 1; D.zeroBy ||= {};
+          (staffs.length ? staffs : ['(미입력)']).forEach((st) => { const z = D.zeroBy[st] ||= { o: 0, e: 0 }; z[odd ? 'o' : 'e'] += 1 / (staffs.length || 1); }); }
         (staffs.length ? staffs : ['(미입력)']).forEach((st) => { const k = staffs.length || 1; D.byStaff[st] = (D.byStaff[st] || 0) + fee / k; D.staffClaim[st] = (D.staffClaim[st] || 0) + claim / k; D.staffPts[st] = (D.staffPts[st] || 0) + 1 / k; out.names.add(st); });
       }
     }
@@ -1498,7 +1501,8 @@ async function parseDentweb(file, kpis = KPI_DEFAULT) {
     if (D.txm) { D.tx = Object.entries(D.txm).map(([t, e]) => ({ t, v: e.v, n: e.n })); delete D.txm; }
     if (D.charts) { D.patients = D.charts.size; D.newPatients = D.newCharts.size; delete D.charts; delete D.newCharts;
       ['byDoctor', 'byStaff', 'staffClaim'].forEach((k) => Object.keys(D[k]).forEach((n) => { D[k][n] = Math.round(D[k][n]); }));
-      ['staffPts', 'doctorPts'].forEach((k) => Object.keys(D[k]).forEach((n) => { D[k][n] = Math.round(D[k][n] * 10) / 10; })); }
+      ['staffPts', 'doctorPts'].forEach((k) => Object.keys(D[k]).forEach((n) => { D[k][n] = Math.round(D[k][n] * 10) / 10; }));
+      Object.values(D.zeroBy || {}).forEach((z) => { z.o = Math.round(z.o * 10) / 10; z.e = Math.round(z.e * 10) / 10; }); }
   });
   return out;
 }
@@ -2116,7 +2120,7 @@ function kpiCount(days, items) {
 // (결제 취소·재결제로 날짜가 바뀐 경우, 예전 날짜에 남아 있던 금액도 지워져요. 직접 입력한 일계표 내용은 그대로)
 const DW_FIELDS = {
   pay: ['card', 'cash', 'other', 'receipt', 'refund', 'payCount', 'payAt'],
-  fee: ['fee', 'claim', 'copay', 'nonpay', 'discount', 'unpaid', 'feePaid', 'routes', 'byDoctor', 'byStaff', 'staffClaim', 'staffPts', 'doctorPts', 'patients', 'newPatients', 'kpi', 'tx', 'feeAt']
+  fee: ['fee', 'claim', 'copay', 'nonpay', 'discount', 'unpaid', 'feePaid', 'routes', 'byDoctor', 'byStaff', 'staffClaim', 'staffPts', 'doctorPts', 'patients', 'newPatients', 'kpi', 'tx', 'zeroBy', 'feeAt']
 };
 const isClosedDay = (ds) => { const d = new Date(ds + 'T00:00:00'); return d.getDay() === 0 || !!HOLIDAYS[ds]; };
 function dayRange(a, b) { const out = []; const d = new Date(a + 'T00:00:00'); while (ymd(d) <= b) { out.push(ymd(d)); d.setDate(d.getDate() + 1); } return out; }
@@ -2206,15 +2210,27 @@ async function dashData(month) {
   // 팀 안 분배: 근무 반영 월급여 비율 × (팀장 가중치) · 1인 상한(월급의 %) · 병원 전체 목표 미달이면 진료팀 지급 없음(설정)
   const mode = inc?.mode || 'mock', lw = num(inc?.leaderWeight) || 1.3, cap = num(inc?.capPct);
   const gated = (inc ? inc.gateTotal !== false : true) && totalOver < 0;
+  // 진료팀 몫 = 팀 몫(팀 초과 매출 × 팀 비율) + 공동 몫(진료팀 전체 초과 매출 × 나머지, 팀 목표 비중대로)
+  const ts = (inc?.teamShare ?? 70) / 100, rate0 = num(inc?.clinicRate);
+  const tInfo = clinicTeams.map((t) => { const tg = clinicPay ? target * payOfTeam(t) / clinicPay : 0, rev = teamRev(t), a = adjSum(t); return { t, tg, rev, a, over: rev - a - tg }; });
+  const clinicOver = tInfo.reduce((s, x) => s + x.over, 0), tgSum = tInfo.reduce((s, x) => s + x.tg, 0);
+  const poolAmt = gated ? 0 : Math.max(0, clinicOver) * rate0 / 100 * (1 - ts);
   const teamCards = clinicTeams.map((t, i) => {
-    const tg = clinicPay ? target * payOfTeam(t) / clinicPay : 0, rev = teamRev(t), a = adjSum(t), over = rev - a - tg;
-    const rate = num(inc?.clinicRate), raw = gated ? 0 : Math.max(0, over) * rate / 100;
+    const { tg, rev, a, over } = tInfo[i];
+    const rate = rate0, own = gated ? 0 : Math.max(0, over) * rate / 100 * ts, pool = tgSum ? poolAmt * tg / tgSum : 0, raw = own + pool;
     const mem = staff.filter((p) => teamOf(p) === t).sort((x, z) => (x.role === 'leader' ? -1 : 0) - (z.role === 'leader' ? -1 : 0));
     const wOf = (p) => effPay(p.uid) * (p.role === 'leader' ? lw : 1); const wsum = mem.reduce((s, p) => s + wOf(p), 0);
     const people = mem.map((p) => { const share = wsum ? raw * wOf(p) / wsum : 0, lim = cap ? monthly(p.uid) * cap / 100 : Infinity;
       return { name: p.name, leader: p.role === 'leader', amt: Math.round(Math.min(share, lim)), capped: share > lim }; });
-    return { t, i, tg, rev, a, over, raw, amt: people.reduce((s, x) => s + x.amt, 0), people };
+    return { t, i, tg, rev, a, over, raw, own, pool, amt: people.reduce((s, x) => s + x.amt, 0), people };
   });
+  // 무수가 진료 건수: 팀별 합계, 그리고 차트번호 규칙(홀수·짝수 담당 팀)으로 본 '다른 팀 환자' 건수
+  const zeroBy = {}; days.forEach((x) => Object.entries(x.dw?.zeroBy || {}).forEach(([n, z]) => { const o = zeroBy[n] ||= { o: 0, e: 0 }; o.o += num(z.o); o.e += num(z.e); }));
+  const parity = { odd: inc?.parity?.odd || clinicTeams[0] || '', even: inc?.parity?.even || clinicTeams[1] || clinicTeams[0] || '' };
+  const zeroTeams = clinicTeams.map((t) => { let tot = 0, other = 0;
+    staff.filter((p) => teamOf(p) === t).forEach((p) => { const z = zeroBy[p.name]; if (!z) return; tot += z.o + z.e; if (parity.odd !== t) other += z.o; if (parity.even !== t) other += z.e; });
+    return { t, tot: Math.round(tot), other: Math.round(other) }; });
+  const zeroHas = days.some((x) => x.dw?.zeroBy);
   const unitRes = (inc?.units || []).filter((u) => num(u.rate) > 0).map((u) => ({ name: u.name, amt: Math.max(0, totalOver) * num(u.rate) / 100, rate: u.rate }));
   const docRes = !inc?.useDoctors ? [] : doctors.map((p) => { const r = num(inc?.doctorRatios?.[p.uid]) || ratio, tg = monthly(p.uid) / (r / 100), rev = byDoctor[p.name] || 0;
     return { p, tg, rev, amt: Math.max(0, rev - tg) * num(inc?.doctorRates?.[p.uid]) / 100 }; });
@@ -2233,7 +2249,7 @@ async function dashData(month) {
   const unassigned = num(byStaff['(미입력)']), unassignedPts = num(staffPts['(미입력)']);
   const unassignedDays = days.map((x) => ({ d: x.id, v: num(x.dw?.byStaff?.['(미입력)']) })).filter((x) => x.v > 0);
   const out = { staffClaim, staffPts, doctorPts, claimTotal, claimByDay, ds, incDoc, inc, staff, doctors, teamOf, target, clinicTeams, days, paid, patients, newPts, byDoctor, byDay, total, byStaff, adj, ADJ, adjSum, pct, ring, totalAdj, totalOver, teamCards, unitRes, docRes, goodsBy, goodsRate, goodsTotal, incTotal, ratio,
-    mode, lw, cap, gated, unassigned, unassignedPts, unassignedDays, lock: incDoc.exists() ? incDoc.data().lock || null : null };
+    mode, lw, cap, gated, ts, poolAmt, zeroTeams, zeroHas, parity, unassigned, unassignedPts, unassignedDays, lock: incDoc.exists() ? incDoc.data().lock || null : null };
   // 마감한 달은 마감 때 숫자로 고정
   if (out.lock?.snap) Object.assign(out, out.lock.snap);
   return out;
@@ -2325,12 +2341,16 @@ async function renderDash() {
     <h3 class="dashH">인센티브</h3>
     <div class="dashGrid">
       ${teamCards.map((c) => `<div class="card dCard"><h4><span class="tnum">${c.i + 1}</span>${esc(c.t)}</h4>
-        <dl><dt>합계</dt><dd class="accent">${W(c.amt)}</dd>${(c.people || []).map((x) => `<dt>${esc(x.name)}${x.leader ? ` <small class="muted">팀장 ×${D.lw}</small>` : ''}${x.capped ? ' <small class="warnTxt">상한</small>' : ''}</dt><dd>${W(x.amt)}</dd>`).join('') || '<dt class="muted">팀원 없음</dt><dd></dd>'}</dl></div>`).join('')}
+        <dl><dt>합계</dt><dd class="accent">${W(c.amt)}</dd>${c.pool !== undefined ? `<dt class="muted sm">팀 몫 ${Math.round(D.ts * 100)}% · 공동 몫 ${100 - Math.round(D.ts * 100)}%</dt><dd class="muted sm">${W(c.own)} + ${W(c.pool)}</dd>` : ''}${(c.people || []).map((x) => `<dt>${esc(x.name)}${x.leader ? ` <small class="muted">팀장 ×${D.lw}</small>` : ''}${x.capped ? ' <small class="warnTxt">상한</small>' : ''}</dt><dd>${W(x.amt)}</dd>`).join('') || '<dt class="muted">팀원 없음</dt><dd></dd>'}</dl></div>`).join('')}
       ${docRes.length ? `<div class="card dCard"><h4>👨‍⚕️ 원장</h4><dl>${docRes.map((r) => `<dt>${esc(r.p.name)} <small class="muted">목표 ${W(r.tg)} · 매출 ${W(r.rev)}</small></dt><dd class="accent">${W(r.amt)}</dd>`).join('')}</dl></div>` : ''}
       <div class="card dCard"><h4>🪥 구강용품 (마진의 ${goodsRate}%)</h4><dl>${Object.entries(goodsBy).map(([k, v]) => `<dt>${esc(k)} <small class="muted">${v.n}개 · 마진 ${W(v.mg)}</small></dt><dd class="accent">${W(Math.max(0, v.mg) * goodsRate / 100)}</dd>`).join('') || '<dt class="muted">이 달 판매가 없어요</dt><dd></dd>'}</dl></div>
       <div class="card dCard"><h4>🏆 비진료부</h4><dl>${unitRes.map((u) => `<dt>${esc(u.name)} (${u.rate}%)</dt><dd>${W(u.amt)}</dd>`).join('') || '<dt class="muted">비율이 정해진 항목이 없어요</dt><dd></dd>'}</dl></div>
     </div>
 
+    ${teamCards.length ? `<h3 class="dashH">🩺 무수가 진료 지원 <small class="muted">진료비 0원 진료(세팅·실밥 제거·조정 등) 건수</small></h3>
+    ${D.zeroHas ? `<div class="dashGrid">${(D.zeroTeams || []).map((z) => `<div class="card dCard"><h4>${esc(z.t)}</h4><dl><dt>무수가 진료</dt><dd>${z.tot}건</dd><dt>그중 다른 팀 환자</dt><dd class="accent">${z.other}건</dd></dl></div>`).join('')}</div>
+      <p class="muted sm">'다른 팀 환자'는 차트번호 끝자리 규칙(홀수 → ${esc(D.parity.odd)}, 짝수 → ${esc(D.parity.even)})으로 판단해요. 규칙은 목표매출·인센티브에서 바꿀 수 있어요.</p>`
+      : '<p class="muted sm">이 기능을 추가하기 전에 올린 자료라 아직 숫자가 없어요. 이 달 덴트웹 진료일 기준 파일을 한 번 다시 올리면 나와요.</p>'}` : ''}
     <h3 class="dashH">차감매출 <small class="muted">팀별로 입력하면 저장돼요</small></h3>
     <div class="dashGrid">
       ${clinicTeams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t)}</h4><dl>
@@ -2371,7 +2391,7 @@ async function renderDash() {
   });
   document.getElementById('lockM')?.addEventListener('click', async () => {
     if (!confirm(`${y}년 ${m}월을 마감할까요?\n지금 숫자(목표·매출·인센티브)가 고정되고, 이 달 덴트웹 자료는 다시 올릴 수 없어요.\n(필요하면 마감 풀기로 되돌릴 수 있어요)`)) return;
-    const snap = JSON.parse(JSON.stringify({ target, total, totalAdj, totalOver, gated: D.gated, teamCards: teamCards.map(({ t, i, tg, rev, a, over, raw, amt, people }) => ({ t, i, tg, rev, a, over, raw, amt, people })), unitRes, goodsBy, goodsTotal, incTotal, unassigned: D.unassigned, unassignedPts: D.unassignedPts, unassignedDays: D.unassignedDays }));
+    const snap = JSON.parse(JSON.stringify({ target, total, totalAdj, totalOver, gated: D.gated, teamCards: teamCards.map(({ t, i, tg, rev, a, over, raw, own, pool, amt, people }) => ({ t, i, tg, rev, a, over, raw, own, pool, amt, people })), unitRes, goodsBy, goodsTotal, incTotal, unassigned: D.unassigned, unassignedPts: D.unassignedPts, unassignedDays: D.unassignedDays }));
     await setDoc(doc(db, 'incentive', month), { lock: { at: today(), by: me.name, snap } }, { merge: true });
     toast('마감했어요'); go('dash', { month });
   });
@@ -2495,7 +2515,7 @@ const inPay = (p, payIn, tmap) => (payIn && p.uid in payIn ? !!payIn[p.uid] : p.
 // incentive/{YYYY-MM}: { ratio, clinicTeams:[팀], clinicRate, leaderMax, units:[{name, rate}], doctorRates:{uid:%} }
 const INC_UNITS = ['경영실장', '총괄실장', '진료지원팀', '고객지원팀'];
 // mode: 'mock'(모의 운영, 지급 안 함) / 'live' · leaderWeight: 팀장 가중치 · gateTotal: 병원 전체 목표 달성 시에만 진료팀 지급 · capPct: 1인 상한(월급의 %, 0=없음) · workPct: 이 달 근무 비율
-const INC_DEFAULT = { ratio: 20, clinicRate: 15, clinicTeams: null, units: null, doctorRates: {}, goodsRate: 0, mode: 'mock', leaderWeight: 1.3, gateTotal: true, capPct: 0, workPct: {} };
+const INC_DEFAULT = { ratio: 20, clinicRate: 15, clinicTeams: null, units: null, doctorRates: {}, goodsRate: 0, mode: 'mock', leaderWeight: 1.3, gateTotal: true, capPct: 0, workPct: {}, teamShare: 70, parity: {} };
 async function renderIncentive() {
   const now = new Date();
   const month = sub?.month || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
@@ -2577,11 +2597,16 @@ async function renderIncentive() {
       <h3>③ 인센티브 비율</h3>
       <div class="rateList" id="clinicRate">
         ${rateRow('__clinic', '진료팀', st.clinicRate, 50, `각 진료팀 <b>초과 매출</b>의 <b class="rv" data-k="__clinic">${st.clinicRate}</b>%를 그 팀 인센티브로`, '', 'main')}
+        <div class="rateRow main"><b>└ 팀 몫 / 공동 몫</b><input type="range" id="tshare" min="0" max="100" step="10" value="${st.teamShare ?? 70}"><span class="nb"><b id="tshareV">${st.teamShare ?? 70} : ${100 - (st.teamShare ?? 70)}</b></span>
+          <span class="muted sm">진료팀 인센티브 중 <b>팀 몫</b>은 그 팀 초과 매출로, <b>공동 몫</b>은 진료팀 전체 초과 매출로 계산해 팀 목표 비중대로 나눠요</span><span></span></div>
         <div class="rateRow main"><b>└ 팀장 가중치</b><input type="range" id="lw" min="1" max="2" step="0.1" value="${st.leaderWeight}"><span class="nb"><b id="lwV">×${st.leaderWeight}</b></span>
           <span class="muted sm">팀 인센티브를 <b>월급여 비율</b>대로 나누고, 팀장은 이만큼 더 쳐줘요 (재량 없이 공식으로)</span><span></span></div>
         <div class="rateRow main"><b>└ 1인 상한</b><input type="range" id="cap" min="0" max="100" step="5" value="${st.capPct}"><span class="nb"><b id="capV">${st.capPct ? '월급의 ' + st.capPct + '%' : '없음'}</b></span>
           <span class="muted sm">한 사람이 받는 인센티브가 월급의 이 비율을 넘지 않게 해요 (0 = 상한 없음)</span><span></span></div>
         <label class="chk sm"><input type="checkbox" id="gate" ${st.gateTotal ? 'checked' : ''}> 병원 전체가 목표 매출을 넘은 달에만 진료팀 인센티브를 줘요</label>
+        ${st.clinicTeams.length >= 2 ? `<div class="row sm parityRow"><b>환자 담당 팀 (차트번호 끝자리)</b> 홀수 → <select id="parO">${st.clinicTeams.map((t) => `<option ${(st.parity?.odd || st.clinicTeams[0]) === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+          짝수 → <select id="parE">${st.clinicTeams.map((t) => `<option ${(st.parity?.even || st.clinicTeams[1]) === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+          <span class="muted">무수가 진료 지원 건수에서 '다른 팀 환자'를 가릴 때 써요</span></div>` : ''}
       </div>
       <h4 class="subH">구강용품 판매</h4>
       <div class="rateList" id="goodsRate">${rateRow('__goods', '구강용품', st.goodsRate, 100, `판매 마진(판매가 − 구매가)의 <b class="rv" data-k="__goods">${st.goodsRate}</b>%를 판매한 어시스트에게`)}</div>
@@ -2638,6 +2663,9 @@ async function renderIncentive() {
   document.getElementById('lw').oninput = (e) => { st.leaderWeight = Number(e.target.value); document.getElementById('lwV').textContent = '×' + st.leaderWeight; };
   document.getElementById('cap').oninput = (e) => { st.capPct = Number(e.target.value); document.getElementById('capV').textContent = st.capPct ? '월급의 ' + st.capPct + '%' : '없음'; };
   document.getElementById('gate').onchange = (e) => { st.gateTotal = e.target.checked; };
+  document.getElementById('tshare').oninput = (e) => { st.teamShare = Number(e.target.value); document.getElementById('tshareV').textContent = `${st.teamShare} : ${100 - st.teamShare}`; };
+  document.getElementById('parO')?.addEventListener('change', (e) => { st.parity = { ...(st.parity || {}), odd: e.target.value }; });
+  document.getElementById('parE')?.addEventListener('change', (e) => { st.parity = { ...(st.parity || {}), even: e.target.value }; });
   $app.querySelectorAll('[data-wp]').forEach((c) => c.onchange = () => { const v = Math.max(0, Math.min(100, Number(c.value) || 0)); if (v === 100) delete st.workPct[c.dataset.wp]; else st.workPct[c.dataset.wp] = v; go('incentive', { month, draft: JSON.parse(JSON.stringify(st)) }); });
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { st.mode = b.dataset.mode; $app.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b)); });
   $app.querySelectorAll('[data-ct]').forEach((b) => b.onclick = () => {
@@ -4233,6 +4261,14 @@ async function renderLeaveAll() {
   }
 
   const pending = leaves.filter((l) => l.status === '대기');
+  const gs = await getDoc(doc(db, 'settings', 'leaveGroups')).catch(() => null);
+  const groups = gs?.exists() ? (gs.data().groups || []) : [];
+  const conflictsOf = (l) => { const out = [];
+    groups.filter((g) => (g.uids || []).includes(l.uid)).forEach((g) => leaves.forEach((o) => {
+      if (o.id === l.id || o.uid === l.uid || !g.uids.includes(o.uid) || !['승인', '대기'].includes(o.status)) return;
+      if (o.start <= (l.end || l.start) && (o.end || o.start) >= l.start) out.push({ g, o }); }));
+    return out; };
+  const warnHtml = (l) => { const c = conflictsOf(l); return c.length ? `<div class="lvWarn">⚠️ 업무가 겹쳐요: ${c.map(({ g, o }) => `<b>${esc(g.name)}</b> 묶음의 ${esc(o.name)} 님 ${o.start}${o.end && o.end !== o.start ? '~' + o.end : ''} ${esc(o.type)} (${o.status === '승인' ? '승인됨' : '신청 중'})`).join(' · ')}</div>` : ''; };
   const org = await loadOrg();
   const tm = {}, deptOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { tm[m.name] = m.title || ''; deptOf[m.name] = g.name; }));
   const rows = people.filter((p) => !noLeave(p, tm)).map((p) => ({ p, b: balanceOf(p, leaves) }))
@@ -4251,7 +4287,9 @@ async function renderLeaveAll() {
       <div class="kpi"><span>전체 사용</span><b>${fmtD(rows.reduce((s, r) => s + r.b.used, 0))}</b></div>
       <div class="kpi"><span>승인 대기</span><b class="${pending.length ? 'accent' : ''}">${pending.length}건</b></div>
     </div>
-    ${pending.length ? `<section class="card warn"><h2>승인 대기 (${pending.length})</h2>${pending.map((l) => leaveRow(l, approverActions(l), fileMap)).join('')}</section>` : ''}
+    ${pending.length ? `<section class="card warn"><h2>승인 대기 (${pending.length})</h2>${pending.map((l) => leaveRow(l, approverActions(l), fileMap) + warnHtml(l)).join('')}</section>` : ''}
+    ${leaveCalendar(leaves, sub?.cal)}
+    ${leaveGroupsHtml(groups, people, sub?.gedit)}
     <section class="card">
       <h2>직원별 연차</h2>
       <div class="tbl"><table>
@@ -4272,10 +4310,56 @@ async function renderLeaveAll() {
       ${hist.slice(0, 200).map((l) => leaveRow(l, approverActions(l), fileMap)).join('') || '<p class="muted">내역이 없어요.</p>'}
     </section>`);
   $app.querySelectorAll('tr[data-u]').forEach((tr) => tr.onclick = () => go('work', { tab: 'all', uid: tr.dataset.u }));
+  $app.querySelectorAll('[data-cal]').forEach((b) => b.onclick = () => go('work', { tab: 'all', cal: b.dataset.cal }));
+  bindLeaveGroups(groups, sub?.cal);
   document.getElementById('mon').onchange = (e) => go('work', { tab: 'all', month: e.target.value });
   bindLeaveActions(leaves, () => go('work', { tab: 'all', month }));
   bindLeaveForm({ admin: true, people: formPeople, after: () => go('work', { tab: 'all' }) });
   bindFileLinks(fileMap);
+}
+
+// 연차 달력: 승인된 연차(진하게)와 신청 중(점선)을 날짜 칸에 이름으로
+function leaveCalendar(leaves, cal) {
+  const now = new Date(); const ym = cal || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  const [y, m] = ym.split('-').map(Number); const first = new Date(y, m - 1, 1), last = new Date(y, m, 0).getDate();
+  const sh = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+  const live = leaves.filter((l) => ['승인', '대기'].includes(l.status));
+  const short = { '연차': '', '오전반차': '오전', '오후반차': '오후' };
+  const cells = [];
+  for (let i = 0; i < first.getDay(); i++) cells.push('<div class="lcD empty"></div>');
+  for (let d = 1; d <= last; d++) {
+    const ds = `${ym}-${pad(d)}`, dow = new Date(y, m - 1, d).getDay(), hol = HOLIDAYS[ds];
+    const on = live.filter((l) => l.start <= ds && (l.end || l.start) >= ds);
+    cells.push(`<div class="lcD ${dow === 0 || hol ? 'off' : ''} ${ds === ymd(new Date()) ? 'today' : ''}"><span class="lcN">${d}${hol ? ` <small>${esc(hol)}</small>` : ''}</span>
+      ${dow === 0 || hol ? '' : on.map((l) => `<span class="lcP ${l.status === '승인' ? 'ok' : 'wait'}" title="${esc(l.name)} ${esc(l.type)} · ${l.status}">${esc(l.name)}${short[l.type] !== undefined ? (short[l.type] ? ' ' + short[l.type] : '') : ' ' + esc(l.type)}</span>`).join('')}</div>`);
+  }
+  return `<section class="card"><div class="row between"><h2>📅 연차 달력</h2><div class="row"><button class="ghost sm" data-cal="${sh(-1)}">◀</button><b>${y}년 ${m}월</b><button class="ghost sm" data-cal="${sh(1)}">▶</button></div></div>
+    <div class="lcal">${'일월화수목금토'.split('').map((x) => `<div class="lcH">${x}</div>`).join('')}${cells.join('')}</div>
+    <p class="muted sm"><span class="lcP ok">승인됨</span> <span class="lcP wait">신청 중</span></p></section>`;
+}
+// 업무가 겹치는 사람 묶음: 같은 묶음 사람이 같은 날 쉬면 승인할 때 경고 (settings/leaveGroups)
+function leaveGroupsHtml(groups, people, gedit) {
+  const nm = (u) => people.find((p) => p.uid === u)?.name || '?';
+  const editing = gedit !== undefined && gedit !== null ? (groups[gedit] || { name: '', uids: [] }) : null;
+  return `<section class="card"><div class="row between"><h2>👥 업무가 겹치는 사람 묶음</h2>${me.role === 'admin' && !editing ? '<button class="ghost sm" id="lgNew">+ 묶음 추가</button>' : ''}</div>
+    <p class="muted sm">같은 묶음에 있는 사람이 같은 날 쉬려고 하면, 승인 대기 목록에 경고가 떠요. (예: 데스크 2명, 진료1팀 고연차, 수면진료 가능자)</p>
+    ${groups.map((g, i) => `<div class="row between lgRow"><span><b>${esc(g.name)}</b> <span class="muted sm">${(g.uids || []).map((u) => esc(nm(u))).join(', ')}</span></span>${me.role === 'admin' ? `<span class="row"><button class="ghost sm" data-lge="${i}">수정</button><button class="ghost sm" data-lgx="${i}">삭제</button></span>` : ''}</div>`).join('') || '<p class="muted sm">아직 묶음이 없어요.</p>'}
+    ${editing ? `<div class="lgEdit"><label>묶음 이름<input id="lgName" value="${esc(editing.name)}" placeholder="예: 데스크"></label>
+      <div class="chips" id="lgPick">${people.filter((p) => p.status === 'active' || p.status === 'roster').map((p) => `<button type="button" class="chip ${(editing.uids || []).includes(p.uid) ? 'on' : ''}" data-u="${p.uid}">${esc(p.name)}</button>`).join('')}</div>
+      <div class="row"><button class="primary" id="lgSave" data-i="${gedit === 'new' ? '' : gedit}">저장</button><button class="ghost" id="lgCancel">취소</button></div></div>` : ''}</section>`;
+}
+function bindLeaveGroups(groups, cal) {
+  const save = async (gs) => { await setDoc(doc(db, 'settings', 'leaveGroups'), { groups: gs, updatedAt: serverTimestamp() }); toast('저장했어요'); go('work', { tab: 'all', cal }); };
+  document.getElementById('lgNew')?.addEventListener('click', () => go('work', { tab: 'all', cal, gedit: 'new' }));
+  document.getElementById('lgCancel')?.addEventListener('click', () => go('work', { tab: 'all', cal }));
+  $app.querySelectorAll('[data-lge]').forEach((b) => b.onclick = () => go('work', { tab: 'all', cal, gedit: +b.dataset.lge }));
+  $app.querySelectorAll('[data-lgx]').forEach((b) => b.onclick = () => { if (confirm('이 묶음을 지울까요?')) save(groups.filter((_, i) => i !== +b.dataset.lgx)); });
+  $app.querySelectorAll('#lgPick .chip').forEach((b) => b.onclick = () => b.classList.toggle('on'));
+  document.getElementById('lgSave')?.addEventListener('click', (e) => {
+    const name = document.getElementById('lgName').value.trim(); const uids = [...$app.querySelectorAll('#lgPick .chip.on')].map((x) => x.dataset.u);
+    if (!name || uids.length < 2) return alert('묶음 이름과 2명 이상을 골라 주세요.');
+    const gs = [...groups]; const i = e.target.dataset.i; if (i === '') gs.push({ name, uids }); else gs[+i] = { name, uids }; save(gs);
+  });
 }
 
 // ---------- 급여 관리 (관리자) ----------
