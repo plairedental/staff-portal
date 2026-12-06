@@ -210,7 +210,7 @@ function categories() {
       ['payroll', '직원 급여 관리', '💰', '전체 직원 급여대장과 총 인건비를 봐요.', () => me.role === 'admin'],
       ['meet1', '면담 기록', '🗣️', '직원 면담 일정·기록·합의 목표를 관리해요.', canMeet]
     ] },
-    { key: 'manual', label: '원내매뉴얼', icon: '📘', items: [
+    { key: 'manual', label: '원내매뉴얼', icon: '📘', show: isBiz, items: [   // 준비 중: 관리자·총괄실장만
       ['manual', '홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
       ['eduprog', '원내 교육 프로그램', '🎓', '원내 교육 목록에서 수강 여부를 체크하고 신청해요.'],
       ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.'],
@@ -383,9 +383,9 @@ async function loadToday() {
   if (pendEdu) {
     const team = me.role === 'leader' && me.team ? new Set((ppl || []).filter((p) => p.team === me.team).map((p) => p.uid)) : null;
     const n = pendEdu.docs.map((x) => x.data()).filter((x) => x.uid !== me.uid && (!team || team.has(x.uid))).length;
-    if (n) todo.push(['eduprog', '🎓', '교육 신청 · 이수 확인 요청', n]);
+    if (n && isBiz()) todo.push(['eduprog', '🎓', '교육 신청 · 이수 확인 요청', n]);
   }
-  if (can.editManual() && mcache?.pending) todo.push(['m:log', '🔄', '매뉴얼 수정 제안', mcache.pending]);
+  if (isBiz() && can.editManual() && mcache?.pending) todo.push(['m:log', '🔄', '매뉴얼 수정 제안', mcache.pending]);
   hcache = { uid: me.uid, at: Date.now(), ds, closedToday, off, bal, todo, notices: nt?.list || [], reads: nt?.reads || {}, tasks: tk?.list || [], routines: rt ? todayRoutines(rt.list) : [], rdone: rt?.done || {}, labs: lb || [] };
   return hcache;
 }
@@ -429,6 +429,7 @@ async function fillToday() {
 async function render() {
   shell('<p class="muted">불러오는 중…</p>');
   if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || (view === 'manual' && sub?.tab === 'notes') || view === 'prac')) { view = 'home'; sub = null; }
+  if (!isBiz() && ['manual', 'edu', 'eduprog', 'prac'].includes(view)) { view = 'home'; sub = null; }   // 원내매뉴얼 준비 중
   try {
     if (view === 'hr' && can.hr()) return await renderHr();
     if (view === 'manual') return await renderManual();
