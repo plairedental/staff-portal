@@ -1033,3 +1033,7 @@ nav.cats button { white-space: nowrap; }
 @media (max-width: 1320px) and (min-width: 761px) { nav.cats button { padding: 0 .55rem; } header.top { gap: .8rem; } header.top .brand.small span { display: none; } }
 .adminOnly { border-left: 4px solid var(--gold, #b8904f); }
 .payPick tr.off td { color: var(--muted); text-decoration: line-through; } .payPick tr.off td:first-child { text-decoration: none; } .payPick summary { cursor: pointer; padding: .3rem 0; }
+.mockNow { background: #eef2ff; border: 1px solid #c7d2fe; color: #1e3a8a; border-radius: 10px; padding: .6rem .9rem; }
+.warnBox { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: .6rem .9rem; margin: .6rem 0; }
+.warnBox summary { cursor: pointer; }
+.modeCard { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
