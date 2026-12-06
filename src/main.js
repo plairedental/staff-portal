@@ -202,9 +202,10 @@ function categories() {
       ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.']
     ], admin: [] },
     { key: 'hr', label: '인사·급여', icon: '👥', items: [
+      ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.'],
       ['slips', '내 급여명세서', '🧾', '매달 내 급여명세서를 확인하고 인쇄해요.'],
       ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.'],
-      ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.']
+      ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.']
     ], admin: [
       ['hr', '직원 명부', '📇', '직원 정보, 연봉, 가입 승인을 관리해요.', can.hr],
       ['payroll', '직원 급여 관리', '💰', '전체 직원 급여대장과 총 인건비를 봐요.', () => me.role === 'admin'],
@@ -213,7 +214,6 @@ function categories() {
     { key: 'manual', label: '원내매뉴얼', icon: '📘', show: isBiz, items: [   // 준비 중: 관리자·총괄실장만
       ['manual', '홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
       ['eduprog', '원내 교육 프로그램', '🎓', '원내 교육 목록에서 수강 여부를 체크하고 신청해요.'],
-      ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.'],
       ['m:check', '진료 준비 체크리스트', '✅', '접수부터 환자 교체까지 순서대로 확인해요.'],
       ['m:notes', '직원 성찰노트', '📝', '실수와 개선 계획을 함께 나눠요.'],
       ['m:log', '매뉴얼 업데이트 리뷰', '🔄', '언제 무엇이 바뀌었는지 봐요.'],
@@ -429,7 +429,7 @@ async function fillToday() {
 async function render() {
   shell('<p class="muted">불러오는 중…</p>');
   if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || (view === 'manual' && sub?.tab === 'notes') || view === 'prac')) { view = 'home'; sub = null; }
-  if (!isBiz() && ['manual', 'edu', 'eduprog', 'prac'].includes(view)) { view = 'home'; sub = null; }   // 원내매뉴얼 준비 중
+  if (!isBiz() && ['manual', 'eduprog', 'prac'].includes(view)) { view = 'home'; sub = null; }   // 원내매뉴얼 준비 중
   try {
     if (view === 'hr' && can.hr()) return await renderHr();
     if (view === 'manual') return await renderManual();
