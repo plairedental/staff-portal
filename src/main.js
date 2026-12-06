@@ -3283,6 +3283,8 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
   ed.querySelectorAll('details').forEach((d) => { d.open = true; });
   ed.addEventListener('click', (e) => { if (e.target.closest('summary')) e.preventDefault(); });
   ed.addEventListener('keydown', (e) => {
+    // Tab: 들여쓰기 · Shift+Tab: 내어쓰기 (목록이면 한 단계 안쪽/바깥쪽 목록으로)
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); document.execCommand(e.shiftKey ? 'outdent' : 'indent'); return; }
     const sm = getSelection().anchorNode?.parentElement?.closest?.('summary') || (getSelection().anchorNode?.nodeName === 'SUMMARY' ? getSelection().anchorNode : null);
     if (sm && (e.key === 'Enter' || e.key === ' ')) {
       if (e.key === 'Enter') { e.preventDefault(); const d = sm.parentNode; let first = sm.nextElementSibling; if (!first) { first = document.createElement('p'); first.innerHTML = '<br>'; d.appendChild(first); } const r = document.createRange(); r.setStart(first, 0); r.collapse(true); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); }
