@@ -1068,3 +1068,7 @@ td.cd.myWait { box-shadow: inset 0 0 0 2px var(--gold, #b8904f); }
 .offDay.clash { border: 2px solid #dc2626; }
 .offDay.ok { background: var(--c); color: #fff; }
 .offDay.no { color: #dc2626; text-decoration: line-through; }
+/* 신청 중(점선) — 사람 색 위에도 보이게 */
+.lcP.wait.pc, em.wt.pc { border: 2px dashed #1e293b !important; opacity: .8; }
+.lcP.off.ok:not(.pc) { background: #64748b; }
+.lcP.off.wait:not(.pc) { border-color: #64748b; color: #475569; }

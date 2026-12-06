@@ -3995,6 +3995,8 @@ async function renderOffReq() {
   const [ss, rs] = await Promise.all([getDoc(doc(db, 'schedules', month)), getDocs(query(collection(db, 'offReqs'), where('month', '==', month)))]);
   const sch = ss.exists() ? ss.data() : { people: [], cells: {}, holidays: {} }; sch.cells ||= {}; sch.people ||= []; sch.holidays ||= {};
   const reqs = rs.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const orgO = await loadOrg(); const colorO = {}; (orgO.groups || []).forEach((g) => (g.members || []).forEach((x) => { colorO[x.name] = x.color || ''; }));
+  const pcOf = (name) => colorO[name] ? `pc pc-${colorO[name]}` : '';
   const gsnap = await getDoc(doc(db, 'settings', 'leaveGroups')).catch(() => null);
   const groups = gsnap?.exists() ? (gsnap.data().groups || []) : [];
   const boss0 = canApprove();
@@ -4019,12 +4021,12 @@ async function renderOffReq() {
     if (!d) return '<td class="cd out"></td>';
     const dw = new Date(y, m - 1, d).getDay(), h = hol(d), closed = dw === 0 || !!h;
     const lines = LINES.map(([label, codes]) => { const ns = Object.keys(sch.cells).filter((u) => codes.includes(codeOf(sch.cells[u]?.[d])));
-      return ns.length ? `<div class="ln l-${label}"><span>${label}</span>${ns.map((u) => `<em class="${u === me.uid ? 'mine' : ''}">${esc(nm(u))}</em>`).join('')}</div>` : ''; }).join('');
+      return ns.length ? `<div class="ln l-${label}"><span>${label}</span>${ns.map((u) => `<em class="${u === me.uid ? 'mine' : ''} ${pcOf(nm(u))}">${esc(nm(u))}${SUFFIX[codeOf(sch.cells[u]?.[d])] || ''}</em>`).join('')}</div>` : ''; }).join('');
     const waits = reqs.filter((r) => r.days?.[d] === '대기');
     const my = mine.days?.[d];
     return `<td class="cd ${dw === 0 ? 'sun' : dw === 6 ? 'sat' : ''} ${h ? 'hol' : ''} ${closed ? '' : 'pick'} ${my === '대기' ? 'myWait' : ''}" data-day="${d}">
       <div class="dn"><b>${d}</b>${h ? `<small>${esc(h)}</small>` : ''}</div>${closed && !lines ? '<div class="muted sm closed">휴진</div>' : lines}
-      ${waits.length ? `<div class="ln l-wait"><span>신청</span>${waits.map((r) => `<em class="${r.uid === me.uid ? 'mine' : ''}">${esc(r.name)}</em>`).join('')}</div>` : ''}
+      ${waits.length ? `<div class="ln l-wait"><span>신청</span>${waits.map((r) => `<em class="wt ${r.uid === me.uid ? 'mine' : ''} ${pcOf(r.name)}">${esc(r.name)}</em>`).join('')}</div>` : ''}
       ${my === '반려' ? '<div class="sm neg">내 신청 반려</div>' : ''}</td>`;
   };
   const pend = reqs.filter((r) => Object.values(r.days || {}).includes('대기'));
@@ -4388,6 +4390,14 @@ async function renderLeaveAll() {
   const warnHtml = (l) => { const c = conflictsOf(l); return c.length ? `<div class="lvWarn">⚠️ 업무가 겹쳐요: ${c.join(' · ')}</div>` : ''; };
   const org = await loadOrg();
   const tm = {}, deptOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { tm[m.name] = m.title || ''; deptOf[m.name] = g.name; }));
+  // 달력용: 그 달 비번(근무표 승인분 + 신청 중) — 연차 계산에는 쓰지 않고 표시만
+  const calM = sub?.cal || ymd(new Date()).slice(0, 7);
+  const colorOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { colorOf[m.name] = m.color || ''; }));
+  const [calSch, calReq] = await Promise.all([getDoc(doc(db, 'schedules', calM)).catch(() => null), getDocs(query(collection(db, 'offReqs'), where('month', '==', calM))).catch(() => ({ docs: [] }))]);
+  const offs = [];
+  if (calSch?.exists()) { const cd = calSch.data(); Object.entries(cd.cells || {}).forEach(([u, days]) => Object.entries(days).forEach(([d, c]) => { if (codeOf(c) === '비번') offs.push({ name: (cd.people || []).find((p) => p.uid === u)?.name || people.find((p) => p.uid === u)?.name || '', date: `${calM}-${pad(d)}`, ok: true }); })); }
+  calReq.docs.forEach((x) => { const r = x.data(); Object.entries(r.days || {}).forEach(([d, v]) => { if (v === '대기') offs.push({ name: r.name, date: `${calM}-${pad(d)}`, ok: false }); }); });
+  const calExtra = { offs, colorOf };
   const rows = people.filter((p) => !noLeave(p, tm)).map((p) => ({ p, b: balanceOf(p, leaves) }))
     .sort((a, b) => b.b.left - a.b.left || a.p.name.localeCompare(b.p.name, 'ko'));
   const ord = orgOrder(org); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
@@ -4405,7 +4415,7 @@ async function renderLeaveAll() {
       <div class="kpi"><span>승인 대기</span><b class="${pending.length ? 'accent' : ''}">${pending.length}건</b></div>
     </div>
     ${pending.length ? `<section class="card warn"><h2>승인 대기 (${pending.length})</h2>${pending.map((l) => leaveRow(l, approverActions(l), fileMap) + warnHtml(l)).join('')}</section>` : ''}
-    ${leaveCalendar(leaves, sub?.cal)}
+    ${leaveCalendar(leaves, sub?.cal, calExtra)}
     ${leaveGroupsHtml(groups, people, sub?.gedit)}
     <section class="card">
       <h2>직원별 연차</h2>
@@ -4436,7 +4446,8 @@ async function renderLeaveAll() {
 }
 
 // 연차 달력: 승인된 연차(진하게)와 신청 중(점선)을 날짜 칸에 이름으로
-function leaveCalendar(leaves, cal) {
+function leaveCalendar(leaves, cal, extra = {}) {
+  const pc = (n) => extra.colorOf?.[n] ? `pc pc-${extra.colorOf[n]}` : '';
   const now = new Date(); const ym = cal || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
   const [y, m] = ym.split('-').map(Number); const first = new Date(y, m - 1, 1), last = new Date(y, m, 0).getDate();
   const sh = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
@@ -4448,11 +4459,12 @@ function leaveCalendar(leaves, cal) {
     const ds = `${ym}-${pad(d)}`, dow = new Date(y, m - 1, d).getDay(), hol = HOLIDAYS[ds];
     const on = live.filter((l) => l.start <= ds && (l.end || l.start) >= ds);
     cells.push(`<div class="lcD ${dow === 0 || hol ? 'off' : ''} ${ds === ymd(new Date()) ? 'today' : ''}"><span class="lcN">${d}${hol ? ` <small>${esc(hol)}</small>` : ''}</span>
-      ${dow === 0 || hol ? '' : on.map((l) => `<span class="lcP ${l.status === '승인' ? 'ok' : 'wait'}" title="${esc(l.name)} ${esc(l.type)} · ${l.status}">${esc(l.name)}${short[l.type] !== undefined ? (short[l.type] ? ' ' + short[l.type] : '') : ' ' + esc(l.type)}</span>`).join('')}</div>`);
+      ${dow === 0 || hol ? '' : on.map((l) => `<span class="lcP ${l.status === '승인' ? 'ok' : 'wait'} ${pc(l.name)}" title="${esc(l.name)} ${esc(l.type)} · ${l.status}">${esc(l.name)}${short[l.type] !== undefined ? (short[l.type] ? ' ' + short[l.type] : '') : ' ' + esc(l.type)}</span>`).join('')}
+      ${dow === 0 || hol ? '' : (extra.offs || []).filter((o) => o.date === ds).map((o) => `<span class="lcP off ${o.ok ? 'ok' : 'wait'} ${pc(o.name)}" title="${esc(o.name)} 비번 · ${o.ok ? '승인' : '신청 중'}">${esc(o.name)} 비번</span>`).join('')}</div>`);
   }
   return `<section class="card"><div class="row between"><h2>📅 연차 달력</h2><div class="row"><button class="ghost sm" data-cal="${sh(-1)}">◀</button><b>${y}년 ${m}월</b><button class="ghost sm" data-cal="${sh(1)}">▶</button></div></div>
     <div class="lcal">${'일월화수목금토'.split('').map((x) => `<div class="lcH">${x}</div>`).join('')}${cells.join('')}</div>
-    <p class="muted sm"><span class="lcP ok">승인됨</span> <span class="lcP wait">신청 중</span></p></section>`;
+    <p class="muted sm"><span class="lcP ok">승인됨</span> <span class="lcP wait">신청 중(점선)</span> · 이름 색은 조직도에서 정한 색이에요 · 비번은 달력에만 보이고 연차 일수에는 들어가지 않아요</p></section>`;
 }
 // 업무가 겹치는 사람 묶음: 같은 묶음 사람이 같은 날 쉬면 승인할 때 경고 (settings/leaveGroups)
 function leaveGroupsHtml(groups, people, gedit) {
