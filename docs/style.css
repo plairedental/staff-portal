@@ -1020,3 +1020,12 @@ body:has(.auth) { background: linear-gradient(180deg, var(--navy) 0, var(--navy)
 html { background: var(--bg); }
 body:has(.auth) { min-height: 100vh; }
 .nMove { padding: .15rem .5rem; margin-left: .2rem; }
+/* 조직도 끌어서 옮기기 */
+.op.dragOn { cursor: grab; touch-action: none; user-select: none; }
+.op.dragOn:hover { background: var(--c2); }
+.op .grip { color: var(--muted); margin-right: .4rem; }
+.op.dragging { opacity: .35; }
+.dragGhost { position: fixed; z-index: 1000; pointer-events: none; background: #fff; border: 2px solid var(--gold, #b8904f); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+.og.over { outline: 3px solid var(--gold, #b8904f); outline-offset: 2px; }
+.op.before { box-shadow: inset 0 3px 0 var(--gold, #b8904f); }
+.op.empty { text-align: center; }

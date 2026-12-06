@@ -790,7 +790,7 @@ async function renderPerson(uid) {
 async function publishPerf(month, D) {
   const { target, total, totalAdj, totalOver, paid, patients, newPts, claimTotal, claimByDay, byDay, byDoctor, doctorPts, clinicTeams, teamCards, staff, byStaff, staffClaim, staffPts, days, adj, inc } = D;
   const leaderClaim = staff.filter((p) => p.role === 'leader').reduce((s, p) => s + num(staffClaim[p.name]), 0);
-  const clinicMembers = staff.filter((p) => clinicTeams.includes((p.team || '').trim()));
+  const clinicMembers = staff.filter((p) => clinicTeams.includes(D.teamOf(p)));
   await setDoc(doc(db, 'perf', month), {
     month, target: Math.round(target), total, adjTotal: totalAdj, over: Math.round(totalOver), paid, patients, newPts, claimTotal,
     claimLeader: leaderClaim, claimMember: clinicMembers.reduce((s, p) => s + num(staffClaim[p.name]), 0) - leaderClaim,
@@ -2142,11 +2142,12 @@ async function dashData(month) {
   const tmap = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { tmap[mm.name] = mm.title || ''; }));
   const working = people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && !noPay(p, tmap));
   const staff = working.filter((p) => p.role !== 'doctor'), doctors = working.filter((p) => p.role === 'doctor');
-  const teamOf = (p) => (p.team || '').trim();
+  const gmap = orgGroupMap(org);
+  const teamOf = (p) => gmap[(p.name || '').trim()] || (p.team || '').trim();
   const ratio = num(inc?.ratio) || 20;
   const totalPay = staff.reduce((s, p) => s + monthly(p.uid), 0);
   const target = totalPay / (ratio / 100);
-  const clinicTeams = inc?.clinicTeams || [];
+  const clinicTeams = inc ? clinicTeamsNow(inc.clinicTeams, [...new Set(staff.map(teamOf))]) : [];
   const payOfTeam = (t) => staff.filter((p) => teamOf(p) === t).reduce((s, p) => s + monthly(p.uid), 0);
   const clinicPay = clinicTeams.reduce((s, t) => s + payOfTeam(t), 0);
   // 매출 합계
@@ -2415,6 +2416,12 @@ function productModal(p) {
   g('del')?.addEventListener('click', async () => { if (!confirm(`${p.name}을(를) 삭제할까요?`)) return; await deleteDoc(doc(db, 'products', p.id)); w.remove(); productCache = null; go('goods', { tab: 'list' }); });
 }
 
+// 팀은 조직도 기준: 조직도에서 그 사람이 들어 있는 부서 이름 (조직도에 없으면 직원 명부의 팀)
+const orgGroupMap = (org) => { const m = {}; (org?.groups || []).forEach((g) => (g.members || []).forEach((x) => { if (x.name) m[x.name.trim()] = g.name; })); return m; };
+const isClinicTeam = (t) => /^진료\s*\d*\s*팀$|^진료\s*\d+$/.test((t || '').trim());
+// 저장된 진료팀 목록 중 지금 조직도에 있는 팀만. 하나도 없으면(진료팀을 나누거나 합친 경우) 조직도의 진료팀을 자동으로
+const clinicTeamsNow = (saved, teams) => { const keep = (saved || []).filter((t) => teams.includes(t)); return keep.length ? keep : teams.filter(isClinicTeam); };
+
 // ---------- 목표매출·인센티브 (관리자) ----------
 // incentive/{YYYY-MM}: { ratio, clinicTeams:[팀], clinicRate, leaderMax, units:[{name, rate}], doctorRates:{uid:%} }
 const INC_UNITS = ['경영실장', '총괄실장', '진료지원팀', '고객지원팀'];
@@ -2438,9 +2445,11 @@ async function renderIncentive() {
   // 인건비 = 원장(치과의사)을 뺀 재직 직원의 세전 월급여 합
   const staff = working.filter((p) => p.role !== 'doctor');
   const doctors = working.filter((p) => p.role === 'doctor');
-  const teamOf = (p) => (p.team || '').trim() || '(팀 없음)';
+  const gmap = orgGroupMap(org);
+  const teamOf = (p) => gmap[(p.name || '').trim()] || (p.team || '').trim() || '(팀 없음)';
   const teams = [...new Set(staff.map(teamOf))].sort((a, b) => a.localeCompare(b, 'ko'));
-  if (!st.clinicTeams) st.clinicTeams = teams.filter((t) => /진료\s*\d|진료\s*팀\s*\d|진료\d/.test(t));
+  const savedCT = st.clinicTeams; st.clinicTeams = clinicTeamsNow(savedCT, teams);
+  const ctChanged = savedCT && JSON.stringify(savedCT) !== JSON.stringify(st.clinicTeams);
   const payByTeam = {}; staff.forEach((p) => { payByTeam[teamOf(p)] = (payByTeam[teamOf(p)] || 0) + monthly(p.uid); });
   const noSal = working.filter((p) => !monthly(p.uid));
   const totalPay = staff.reduce((s, p) => s + monthly(p.uid), 0);
@@ -2470,7 +2479,8 @@ async function renderIncentive() {
 
     <section class="card">
       <h3>② 진료팀 목표 매출</h3>
-      <p class="muted sm">진료팀으로 계산할 팀을 고르세요. 각 진료팀 목표 = 총 목표 매출 × (그 팀 세전 월급여 ÷ 진료팀 전체 세전 월급여)</p>
+      <p class="muted sm">팀은 <b>조직도</b> 기준이에요. 조직도에서 사람을 옮기거나 진료팀을 나누면 여기도 같이 바뀌어요. 각 진료팀 목표 = 총 목표 매출 × (그 팀 세전 월급여 ÷ 진료팀 전체 세전 월급여)</p>
+      ${ctChanged ? `<p class="reqNow">조직도가 바뀌어서 진료팀을 <b>${st.clinicTeams.map(esc).join(', ') || '없음'}</b>(으)로 다시 잡았어요. 확인 후 <b>저장</b>해 주세요.</p>` : ''}
       <div class="chips" id="ctChips">${teams.map((t) => `<button data-ct="${esc(t)}" class="${st.clinicTeams.includes(t) ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>
       <div class="tbl"><table class="mt incT" id="clinicT"></table></div>
     </section>
@@ -4764,15 +4774,27 @@ async function importInitFile(file) {
   toast(`불러왔어요${missing.length ? ` · 명부에 ${missing.length}명 추가` : ''}`); go('org');
 }
 
+// 조직도에서 부서를 옮기면 직원 명부의 부서·팀도 같이 맞춰요 (팀장 권한·연차 승인 범위가 팀 기준이라서). 관리자만
+async function syncUserTeams(groups) {
+  if (me.role !== 'admin') return 0;
+  const gmap = orgGroupMap({ groups }); let n = 0;
+  for (const p of await loadPeople(true)) {
+    const g = gmap[(p.name || '').trim()]; if (!g || !['active', 'roster'].includes(p.status)) continue;
+    const team = /팀/.test(g) ? g : '';
+    if ((p.team || '') !== team || (p.dept || '') !== g) { await updateDoc(doc(db, 'users', p.uid), { team, dept: g }); n++; }
+  }
+  return n;
+}
 async function renderOrg() {
   const org = await loadOrg();
   const editing = sub?.edit && can.editManual();
   const total = (org.groups || []).reduce((s, g) => s + (g.members || []).length, 0);
   if (!editing) {
-    const person = (m) => `<div class="op"><div><b>${esc(m.name)}</b>${m.title ? `<span class="tag">${esc(m.title)}</span>` : ''}</div>
+    const moving = !!sub?.move && can.editManual();
+    const person = (m, gid, mi) => `<div class="op ${moving ? 'dragOn' : ''}" data-gid="${gid}" data-mi="${mi}"><div>${moving ? '<span class="grip">⠿</span>' : ''}<b>${esc(m.name)}</b>${m.title ? `<span class="tag">${esc(m.title)}</span>` : ''}</div>
       ${m.rr ? `<p>${esc(m.rr)}</p>` : ''}${m.duty ? `<p class="muted">🔧 ${esc(m.duty)}</p>` : ''}${m.backup ? `<p class="muted">🤝 휴무 시 인계: ${esc(m.backup)}</p>` : ''}</div>`;
     const T = orgTree(org);
-    const card = (g, cls) => `<div class="og ${cls}"><div class="ogh">${esc(g.name)} <small>${(g.members || []).length}명</small></div>${(g.members || []).map(person).join('')}</div>`;
+    const card = (g, cls) => `<div class="og ${cls} ${moving ? 'dropOn' : ''}" data-gid="${g.id}"><div class="ogh">${esc(g.name)} <small>${(g.members || []).length}명</small></div>${(g.members || []).map((m, mi) => person(m, g.id, mi)).join('')}${moving && !(g.members || []).length ? '<div class="op empty muted sm">여기로 끌어다 놓으세요</div>' : ''}</div>`;
     const node = (g, depth) => {
       const kids = T.kids(g.id), sides = T.sides(g.id);
       return `<li><div class="nodeBox">${card(g, depth === 0 ? 'doc' : '')}
@@ -4783,10 +4805,13 @@ async function renderOrg() {
     shell(`
       <div class="row between"><div><p class="eyebrow">ORGANIZATION</p><h1>조직도</h1><p class="muted sm">총 ${total}명 · 근무표에도 이 순서대로 보여요.</p></div>
         <div class="row">${me.role === 'admin' ? '<label class="upload ghostUp">📥 자료 파일 불러오기<input type="file" id="initFile" accept=".json" hidden></label>' : ''}
-        ${can.editManual() ? '<button id="edit" class="primary">✏️ 조직도 편집</button>' : ''}</div></div>
+        ${can.editManual() ? `<button id="moveMode" class="${moving ? 'primary' : 'ghost'}">${moving ? '✓ 옮기기 끝' : '↔ 사람 옮기기'}</button><button id="edit" class="${moving ? 'ghost' : 'primary'}">✏️ 조직도 편집</button>` : ''}</div></div>
+      ${moving ? '<p class="reqNow">사람 카드를 꾹 눌러 다른 부서로 끌어다 놓으면 바로 저장돼요. 부서 안 원하는 자리에 놓으면 순서도 바뀌어요.</p>' : ''}
       ${!total ? '<div class="card sm muted">아직 조직도가 비어 있어요. 관리자가 "자료 파일 불러오기"로 받은 파일을 올리거나 "조직도 편집"에서 직접 입력해 주세요.</div>' : ''}
       <div class="tree"><ul>${roots.map((r) => node(r, 0)).join('')}</ul></div>`);
     document.getElementById('edit')?.addEventListener('click', () => go('org', { edit: true }));
+    document.getElementById('moveMode')?.addEventListener('click', () => go('org', moving ? {} : { move: 1 }));
+    if (moving) orgDrag(org);
     document.getElementById('initFile')?.addEventListener('change', (e) => importInitFile(e.target.files[0]));
     return;
   }
@@ -4866,10 +4891,53 @@ async function renderOrg() {
         }
       }
       await setDoc(doc(db, 'org', 'main'), { groups: g, updatedAt: serverTimestamp(), updatedBy: me.name });
-      toast('조직도를 저장했어요'); go('org');
+      const n = await syncUserTeams(g);
+      toast(`조직도를 저장했어요${n ? ` · 직원 명부 팀 ${n}명 맞춤` : ''}`); go('org');
     };
   };
   draw();
+}
+
+// 조직도에서 사람 카드를 끌어 다른 부서로 옮기기 (마우스·터치 둘 다)
+function orgDrag(org) {
+  let drag = null;
+  const groups = org.groups;
+  const clear = () => $app.querySelectorAll('.og.over, .op.before').forEach((e) => e.classList.remove('over', 'before'));
+  const targetAt = (x, y) => { const el = document.elementFromPoint(x, y); return { og: el?.closest('.og[data-gid]'), op: el?.closest('.op[data-mi]') }; };
+  $app.querySelectorAll('.op.dragOn').forEach((card) => {
+    card.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return; e.preventDefault();
+      const r = card.getBoundingClientRect();
+      const ghost = card.cloneNode(true); ghost.className = 'op dragGhost'; ghost.style.width = r.width + 'px';
+      document.body.appendChild(ghost);
+      drag = { card, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, from: card.dataset.gid, mi: +card.dataset.mi };
+      card.classList.add('dragging'); card.setPointerCapture(e.pointerId);
+      const pos = (ev) => { ghost.style.left = ev.clientX - drag.dx + 'px'; ghost.style.top = ev.clientY - drag.dy + 'px'; };
+      pos(e);
+      card.onpointermove = (ev) => {
+        pos(ev); clear(); const t = targetAt(ev.clientX, ev.clientY);
+        if (t.og) t.og.classList.add('over'); if (t.op && t.op !== card) t.op.classList.add('before');
+        if (ev.clientY < 60) scrollBy(0, -12); else if (ev.clientY > innerHeight - 60) scrollBy(0, 12);
+      };
+      card.onpointerup = async (ev) => {
+        card.onpointermove = card.onpointerup = null; ghost.remove(); card.classList.remove('dragging'); clear();
+        const t = targetAt(ev.clientX, ev.clientY); const d = drag; drag = null;
+        if (!t.og) return;
+        const src = groups.find((g) => g.id === d.from), dst = groups.find((g) => g.id === t.og.dataset.gid);
+        const [m] = src.members.splice(d.mi, 1);
+        let at = dst.members?.length || 0;
+        if (t.op && t.op.dataset.gid === dst.id && t.op !== card) { at = +t.op.dataset.mi; if (src === dst && d.mi < at) at--; }
+        (dst.members ||= []).splice(at, 0, m);
+        if (src === dst && at === d.mi) return go('org', { move: 1 });
+        try {
+          await setDoc(doc(db, 'org', 'main'), { groups, updatedAt: serverTimestamp(), updatedBy: me.name });
+          const n = src !== dst ? await syncUserTeams(groups) : 0;
+          toast(src !== dst ? `${m.name} → ${dst.name}${n ? ' (직원 명부 팀도 바꿨어요)' : ''}` : '순서를 바꿨어요');
+        } catch (er) { alert('저장하지 못했어요: ' + (er.code || er.message)); }
+        go('org', { move: 1 });
+      };
+    });
+  });
 }
 
 // ---------- 보안정책 ----------
