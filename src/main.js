@@ -81,6 +81,22 @@ const can = {
   editHr: () => me.role === 'admin',
   editManual: () => ['admin', 'chief'].includes(me.role)
 };
+// Ctrl+S (맥은 ⌘+S): 어느 화면에서든 지금 보이는 '저장' 버튼을 눌러요. 쓰던 칸 가까이에 있는 버튼이 먼저예요
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.key || '').toLowerCase() !== 's') return;
+  e.preventDefault();
+  const act = document.activeElement;
+  // 바로 저장되는 칸(입력하면 저장)은 change를 먼저 보내요
+  if (act && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName)) act.dispatchEvent(new Event('change', { bubbles: true }));
+  const vis = (b) => !b.disabled && b.offsetParent !== null && b.getClientRects().length;
+  const isSave = (b) => { const t = (b.textContent || '').trim(); return !/인쇄|PDF/.test(t) && (/save/i.test(b.id || '') || /저장/.test(t)); };
+  const all = [...document.querySelectorAll('button')].filter((b) => vis(b) && isSave(b));
+  if (!all.length) { if (!(act && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName))) toast('이 화면에는 저장할 게 없어요'); return; }
+  let pick = null;
+  for (let n = act && act !== document.body ? act : null; n && !pick; n = n.parentElement) pick = all.find((b) => n.contains(b));
+  if (!pick) pick = all.find((b) => b.closest('.modal, .pop, .sheet, [role=dialog]')) || all.find((b) => b.classList.contains('primary')) || all[0];
+  pick.click();
+});
 function toast(msg) {
   const t = document.createElement('div');
   t.className = 'toast'; t.textContent = msg;
