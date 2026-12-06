@@ -181,6 +181,8 @@ function categories() {
     { key: 'board', label: '알림판', icon: '📌', items: [
       ['notice', '공지사항', '📢', '원내 공지를 보고 확인 버튼을 눌러요.'],
       ['log', '업무일지', '📋', '업무 요청·지시를 올리고 확인·완료를 눌러요.'],
+      ['routine', '반복 업무', '🔁', '매일·매주·매월 하는 일을 정하고 체크해요.'],
+      ['lab', '원내 기공', '🦷', '원내 기공 작업을 올리고 완료를 표시해요.'],
       ['logdone', '완료 업무', '🗂️', '끝난 업무 기록을 봐요.']
     ], admin: [] },
     { key: 'biz', label: '경영·통계', icon: '📊', show: isBiz, items: [
@@ -341,8 +343,8 @@ async function loadToday() {
   const ds = ymd(d), month = ds.slice(0, 7), day = d.getDate();
   const safe = (p) => p.catch(() => null);
   const mentor = isMentor(), lvMine = !['admin', 'common'].includes(me.role) && !noLeave(me);
-  const [sch, nt, tk, myLv, pendLv, pendEdu, pendUsers, ppl] = await Promise.all([
-    safe(getDoc(doc(db, 'schedules', month))), safe(loadNotices()), safe(loadTasks()),
+  const [sch, nt, tk, rt, lb, myLv, pendLv, pendEdu, pendUsers, ppl] = await Promise.all([
+    safe(getDoc(doc(db, 'schedules', month))), safe(loadNotices()), safe(loadTasks()), safe(loadRoutines()), safe(loadLabs()),
     lvMine ? safe(getDocs(query(collection(db, 'leaves'), where('uid', '==', me.uid)))) : null,
     canApprove() ? safe(getDocs(query(collection(db, 'leaves'), where('status', '==', '대기')))) : null,
     mentor ? safe(getDocs(query(collection(db, 'eduStatus'), where('status', 'in', ['신청', '일정 확정', '확인 요청'])))) : null,
@@ -367,7 +369,7 @@ async function loadToday() {
     if (n) todo.push(['eduprog', '🎓', '교육 신청 · 이수 확인 요청', n]);
   }
   if (can.editManual() && mcache?.pending) todo.push(['m:log', '🔄', '매뉴얼 수정 제안', mcache.pending]);
-  hcache = { uid: me.uid, at: Date.now(), ds, closedToday, off, bal, todo, notices: nt?.list || [], reads: nt?.reads || {}, tasks: tk?.list || [] };
+  hcache = { uid: me.uid, at: Date.now(), ds, closedToday, off, bal, todo, notices: nt?.list || [], reads: nt?.reads || {}, tasks: tk?.list || [], routines: rt ? todayRoutines(rt.list) : [], rdone: rt?.done || {}, labs: lb || [] };
   return hcache;
 }
 async function fillToday() {
@@ -375,14 +377,24 @@ async function fillToday() {
   const d = new Date(t.ds + 'T00:00:00');
   const offTitle = t.closedToday ? `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]}) 쉬는 사람 <small class="muted">· 오늘은 휴진</small>` : '오늘 쉬는 사람';
   const unread = isCommon() ? [] : t.notices.filter((n) => n.by !== me.uid && !t.reads['n_' + n.id]);
-  const show = [...t.notices.filter((n) => n.pin), ...unread.filter((n) => !n.pin)].slice(0, 3);
   const lvTxt = t.bal?.period ? `<b class="${t.bal.left < 0 ? 'neg' : 'accent'}">${fmtD(t.bal.left)}</b><small>사용기한 ${t.bal.period.last}</small>` : '<b>-</b><small>입사일 등록 필요</small>';
+  const head = (k, title, n) => `<div class="row between hHead"><h3><a href="#" data-k="${k}">${title}</a>${n ? ` <span class="badgeN">${n}</span>` : ''}</h3></div>`;
+  const tasks = [...t.tasks.filter(needMe), ...t.tasks.filter((x) => !needMe(x))];
   box.innerHTML = `
-    ${show.length ? `<section class="card hNotice"><div class="row between"><h3>📢 공지${unread.length ? ` <span class="badgeN">${unread.length}</span>` : ''}</h3><a href="#" data-k="notice" class="sm">전체 보기 →</a></div>
-      ${show.map((n) => { const rd = isCommon() || n.by === me.uid || t.reads['n_' + n.id]; return `<button class="hnRow ${rd ? '' : 'unread'}" data-nopen="${n.id}"><span>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</span><small>${rd ? nDate(n.at) : '<span class="newDot">NEW</span>'}</small></button>`; }).join('')}</section>` : ''}
-    ${t.tasks.length ? `<section class="card hNotice"><div class="row between"><h3>📋 진행 중 업무${taskMine ? ` <span class="badgeN">${taskMine}</span>` : ''}</h3><a href="#" data-k="log" class="sm">전체 보기 →</a></div>
-      ${[...t.tasks.filter(needMe), ...t.tasks.filter((x) => !needMe(x))].slice(0, 6).map((x) => `<button class="hnRow ${needMe(x) ? 'unread' : ''}" data-topen="${x.id}"><span><span class="tcat">${esc(x.cat || '업무')}</span> ${esc((x.text || '').split('\n')[0].slice(0, 60))}</span><small>${needMe(x) ? '<span class="newDot">내 확인</span>' : esc(toLabel(x))}</small></button>`).join('')}
-      ${t.tasks.length > 6 ? `<p class="muted sm">외 ${t.tasks.length - 6}건</p>` : ''}</section>` : ''}
+    <section class="card hBox">${head('notice', '📢 공지사항', unread.length)}
+      <div class="scrollBox">${t.notices.length ? t.notices.map((n) => { const rd = isCommon() || n.by === me.uid || t.reads['n_' + n.id]; return `<div class="hItem ${rd ? '' : 'unread'}">
+        <div class="row between"><b>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</b>${rd ? '' : '<span class="newDot">NEW</span>'}</div>
+        <div class="muted sm">${nDate(n.at)} · ${esc(n.byName || '')}</div><div class="hText">${linkify(n.body || '')}</div>
+        ${rd ? '' : `<button class="primary sm" data-hread="${n.id}">확인했어요</button>`}</div>`; }).join('') : '<p class="muted sm">공지가 없어요.</p>'}</div></section>
+    <section class="card hBox">${head('log', '📋 진행 중 업무', taskMine)}
+      <div class="scrollBox">${tasks.length ? tasks.map((x) => `<div class="hItem ${needMe(x) ? 'unread' : ''}">
+        <div class="row between"><span><span class="tcat">${esc(x.cat || '업무')}</span> <span class="muted sm">${nDate(x.at)} · ${esc(x.byName || '')} → <b>${esc(toLabel(x))}</b></span></span>${needMe(x) ? '<span class="newDot">내 확인</span>' : ''}</div>
+        <div class="hText">${linkify(x.text || '')}</div>
+        ${needMe(x) ? `<button class="primary sm" data-tck="${x.id}">${x.to === 'all' ? '확인했어요' : '완료했어요'}</button>` : ''}</div>`).join('') : '<p class="muted sm">진행 중인 업무가 없어요 👍</p>'}</div></section>
+    <section class="card hBox">${head('routine', '🔁 오늘 반복 업무', 0)}
+      ${routineList(t.routines, t.rdone)}</section>
+    <section class="card hBox">${head('lab', '🦷 원내 기공', t.labs.filter((x) => !x.done).length)}
+      <div class="scrollBox">${labList(t.labs)}</div></section>
     <div class="todayGrid">
       <section class="card tdCard" data-k="work:schedule"><h4>🗓️ ${offTitle}</h4>
         ${t.off.length ? `<div class="offList">${t.off.map((o) => `<span>${esc(o.name)} <em>${esc(o.code)}</em></span>`).join('')}</div>` : '<p class="big2">모두 근무</p><small class="muted">근무표 기준</small>'}</section>
@@ -392,7 +404,9 @@ async function fillToday() {
     </div>`;
   box.querySelectorAll('[data-k]').forEach((b) => b.onclick = (e) => { e.preventDefault(); goKey(b.dataset.k); });
   box.querySelectorAll('[data-nopen]').forEach((b) => b.onclick = () => go('notice', { open: b.dataset.nopen }));
-  box.querySelectorAll('[data-topen]').forEach((b) => b.onclick = () => go('log', { open: b.dataset.topen }));
+  const again = () => { hcache = null; fillToday(); };
+  box.querySelectorAll('[data-hread]').forEach((b) => b.onclick = async () => { b.disabled = true; try { await readNotice(b.dataset.hread); toast('확인했어요'); again(); } catch (e) { b.disabled = false; alert('저장하지 못했어요: ' + (e.code || e.message)); } });
+  bindTasks(t.tasks, again); bindRoutines(again); bindLabs(t.labs, again);
 }
 
 async function render() {
@@ -420,6 +434,8 @@ async function render() {
     if (view === 'notice') return await renderNotice();
     if (view === 'log') return await renderLog();
     if (view === 'logdone') return await renderLogDone();
+    if (view === 'routine') return await renderRoutine();
+    if (view === 'lab') return await renderLab();
     if (view === 'slips') return await renderMySlips();
     if (view === 'security') return renderSecurity();
     if (view === 'org') return await renderOrg();
@@ -5121,6 +5137,124 @@ async function importBoard(d) {
     await addDoc(collection(db, 'tasks'), { cat: x.cat || '업무관련', text: x.text, to, toNames: all ? [] : x.to, targets, checks, status: '진행중', by: uidOf(x.byName) || '', byName: x.byName || '', at: new Date(x.at) }); t++;
   }
   toast(`공지 ${n}건, 업무 ${t}건을 가져왔어요`); tcache = null; ncache = null; hcache = null; go('log', { fresh: 1 });
+}
+
+// ---------- 반복 업무 ----------
+// routines/{id}: title, freq(daily/weekly/monthly), dows[0~6](매주), dom(1~31 또는 'last', 매월), who(담당 글자), by
+// routineDone/{YYYY-MM-DD}: { <업무id>: { name, at } } — 그날 누가 했는지
+const canRoutine = () => ['admin', 'chief', 'leader'].includes(me?.role);
+const DOW = '일월화수목금토';
+async function loadRoutines() {
+  const today = ymd(new Date());
+  const [rs, dn] = await Promise.all([getDocs(collection(db, 'routines')), getDoc(doc(db, 'routineDone', today)).catch(() => null)]);
+  return { list: rs.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ko')), done: dn?.exists() ? dn.data() : {}, today };
+}
+function isRoutineOn(r, d = new Date()) {
+  if (r.freq === 'daily') return true;
+  if (r.freq === 'weekly') return (r.dows || []).includes(d.getDay());
+  if (r.freq === 'monthly') { const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); return r.dom === 'last' ? d.getDate() === last : Number(r.dom) === d.getDate() || (Number(r.dom) > last && d.getDate() === last); }
+  return false;
+}
+const todayRoutines = (list) => list.filter((r) => isRoutineOn(r));
+const freqLabel = (r) => r.freq === 'daily' ? '매일' : r.freq === 'weekly' ? `매주 ${(r.dows || []).sort().map((x) => DOW[x]).join('·')}` : `매월 ${r.dom === 'last' ? '말일' : r.dom + '일'}`;
+function routineList(list, done) {
+  if (!list.length) return '<p class="muted sm">오늘 할 반복 업무가 없어요.</p>';
+  return `<div class="rList">${list.map((r) => { const d = done[r.id]; return `<button class="rRow ${d ? 'done' : ''}" data-rck="${r.id}" data-on="${d ? 1 : 0}">
+    <span class="rBox">${d ? '✓' : ''}</span><span class="rT">${esc(r.title)}${r.who ? ` <small class="muted">· ${esc(r.who)}</small>` : ''}</span>
+    <small class="muted">${d ? `${esc(d.name || '')} 완료` : freqLabel(r)}</small></button>`; }).join('')}</div>`;
+}
+function bindRoutines(after) {
+  $app.querySelectorAll('[data-rck]').forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try { await setDoc(doc(db, 'routineDone', ymd(new Date())), { [b.dataset.rck]: b.dataset.on === '1' ? null : { name: me.name, uid: me.uid, at: new Date() } }, { merge: true }); after(); }
+    catch (e) { b.disabled = false; alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+}
+async function renderRoutine() {
+  const { list, done } = await loadRoutines();
+  const editing = sub?.edit !== undefined ? (list.find((r) => r.id === sub.edit) || { freq: 'weekly', dows: [1] }) : null;
+  const group = (f, l) => { const xs = list.filter((r) => r.freq === f); return xs.length ? `<h3 class="catHead sub">${l}</h3>${xs.map((r) => `<div class="row between rEdit"><span><b>${esc(r.title)}</b> <small class="muted">${freqLabel(r)}${r.who ? ' · ' + esc(r.who) : ''}</small></span>${canRoutine() ? `<span class="row"><button class="ghost sm" data-red="${r.id}">수정</button><button class="ghost sm" data-rdel="${r.id}">삭제</button></span>` : ''}</div>`).join('')}` : ''; };
+  shell(`
+    <div class="row between"><div><p class="eyebrow">ROUTINE</p><h1>🔁 반복 업무</h1></div>${canRoutine() && !editing ? '<button class="primary" id="rNew">+ 반복 업무 추가</button>' : ''}</div>
+    ${editing ? `<section class="card"><h3>${editing.id ? '반복 업무 수정' : '새 반복 업무'}</h3>
+      <label>할 일<input id="rT" value="${esc(editing.title || '')}" placeholder="예) 대기실 정수기 주변 청소"></label>
+      <label>담당 <span class="muted sm">(선택 · 예: 데스크, 진료실, 김하나)</span><input id="rW" value="${esc(editing.who || '')}"></label>
+      <label>반복</label><div class="chips" id="rF">${[['daily', '매일'], ['weekly', '매주'], ['monthly', '매월']].map(([k, l]) => `<button type="button" class="chip ${editing.freq === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
+      <div id="rWk" class="chips" ${editing.freq === 'weekly' ? '' : 'hidden'}>${[1, 2, 3, 4, 5, 6, 0].map((x) => `<button type="button" class="chip ${(editing.dows || []).includes(x) ? 'on' : ''}" data-d="${x}">${DOW[x]}</button>`).join('')}</div>
+      <label id="rMo" ${editing.freq === 'monthly' ? '' : 'hidden'}>매월 며칠<select id="rD">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${String(editing.dom) === String(i + 1) ? 'selected' : ''}>${i + 1}일</option>`).join('')}<option value="last" ${editing.dom === 'last' ? 'selected' : ''}>말일</option></select></label>
+      <div class="row"><button class="primary" id="rSave">저장</button><button class="ghost" id="rCancel">취소</button></div></section>` : ''}
+    <section class="card"><h3>오늘 (${new Date().getMonth() + 1}/${new Date().getDate()} ${DOW[new Date().getDay()]})</h3>${routineList(todayRoutines(list), done)}</section>
+    <section class="card"><h3>전체 반복 업무</h3>${list.length ? group('daily', '매일') + group('weekly', '매주') + group('monthly', '매월') : `<p class="muted sm">아직 없어요.${canRoutine() ? ' "+ 반복 업무 추가"를 눌러 만들어 보세요.' : ''}</p>`}</section>`);
+  bindRoutines(() => go('routine'));
+  document.getElementById('rNew')?.addEventListener('click', () => go('routine', { edit: null }));
+  document.getElementById('rCancel')?.addEventListener('click', () => go('routine'));
+  $app.querySelectorAll('#rF .chip').forEach((b) => b.onclick = () => { $app.querySelectorAll('#rF .chip').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('rWk').hidden = b.dataset.f !== 'weekly'; document.getElementById('rMo').hidden = b.dataset.f !== 'monthly'; });
+  $app.querySelectorAll('#rWk .chip').forEach((b) => b.onclick = () => b.classList.toggle('on'));
+  document.getElementById('rSave')?.addEventListener('click', async () => {
+    const title = document.getElementById('rT').value.trim(); if (!title) return alert('할 일을 써 주세요.');
+    const freq = $app.querySelector('#rF .chip.on')?.dataset.f || 'daily';
+    const dows = [...$app.querySelectorAll('#rWk .chip.on')].map((x) => Number(x.dataset.d));
+    if (freq === 'weekly' && !dows.length) return alert('요일을 하나 이상 골라 주세요.');
+    const d = { title, who: document.getElementById('rW').value.trim(), freq, dows: freq === 'weekly' ? dows : [], dom: freq === 'monthly' ? document.getElementById('rD').value : '' };
+    try { if (editing.id) await updateDoc(doc(db, 'routines', editing.id), d); else await addDoc(collection(db, 'routines'), { ...d, by: me.uid, at: serverTimestamp() }); hcache = null; toast('저장했어요'); go('routine'); }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+  $app.querySelectorAll('[data-red]').forEach((b) => b.onclick = () => go('routine', { edit: b.dataset.red }));
+  $app.querySelectorAll('[data-rdel]').forEach((b) => b.onclick = async () => { if (!confirm('이 반복 업무를 지울까요?')) return; await deleteDoc(doc(db, 'routines', b.dataset.rdel)); hcache = null; go('routine'); });
+}
+
+// ---------- 원내 기공 ----------
+// labs/{id}: date(작업일), patient, work(기공 내용), nextVisit(다음 내원일), who/whoName(담당), done, doneBy, by
+// 다음 내원일이 지나면 목록에서 자동으로 빠져요 (기록은 남아요)
+async function loadLabs() {
+  const ts = await getDocs(query(collection(db, 'labs'), where('nextVisit', '>=', ymd(new Date()))));
+  return ts.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.nextVisit || '').localeCompare(b.nextVisit || '') || (a.date || '').localeCompare(b.date || ''));
+}
+const md = (s) => s ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : '-';
+function labList(list, edit = false) {
+  if (!list.length) return '<p class="muted sm">예정된 원내 기공이 없어요.</p>';
+  const td = ymd(new Date());
+  return `<div class="labList">${list.map((x) => `<div class="labRow ${x.done ? 'done' : ''}">
+    <button class="labCk" data-lck="${x.id}" title="${x.done ? '누르면 완료 취소' : '작업 완료'}">${x.done ? '✓' : ''}</button>
+    <div class="labTxt"><b>${esc(x.patient || '')}</b> · ${esc(x.work || '')}
+      <div class="sm muted">작업 ${md(x.date)} · 다음 내원 <b class="${x.nextVisit === td ? 'accent' : ''}">${md(x.nextVisit)}${x.nextVisit === td ? ' (오늘)' : ''}</b> · 담당 ${esc(x.whoName || '미정')}${x.done && x.doneBy ? ` · ${esc(x.doneBy)} 완료` : ''}</div></div>
+    ${edit && canLabEdit(x) ? `<span class="row"><button class="ghost sm" data-led="${x.id}">수정</button><button class="ghost sm" data-ldel="${x.id}">삭제</button></span>` : ''}</div>`).join('')}</div>`;
+}
+const canLabEdit = (x) => ['admin', 'chief', 'leader'].includes(me.role) || x.by === me.uid;
+function bindLabs(list, after) {
+  $app.querySelectorAll('[data-lck]').forEach((b) => b.onclick = async () => {
+    const x = list.find((y) => y.id === b.dataset.lck); b.disabled = true;
+    try { await updateDoc(doc(db, 'labs', x.id), x.done ? { done: false, doneBy: '', doneAt: null } : { done: true, doneBy: me.name, doneAt: serverTimestamp() }); toast(x.done ? '완료를 취소했어요' : '작업 완료!'); after(); }
+    catch (e) { b.disabled = false; alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+}
+async function renderLab() {
+  const [list, staff] = await Promise.all([loadLabs(), loadStaffList()]);
+  const editing = sub?.edit !== undefined ? (list.find((x) => x.id === sub.edit) || { date: ymd(new Date()) }) : null;
+  shell(`
+    <div class="row between"><div><p class="eyebrow">IN-HOUSE LAB</p><h1>🦷 원내 기공</h1></div>${!editing ? '<button class="primary" id="lNew">+ 기공 추가</button>' : ''}</div>
+    <p class="muted sm">담당자가 작업을 마치면 동그라미를 눌러요(다시 누르면 취소). 다음 내원일이 지나면 목록에서 자동으로 빠져요.</p>
+    ${editing ? `<section class="card"><h3>${editing.id ? '기공 수정' : '새 기공'}</h3>
+      <div class="grid2"><label>작업 날짜<input type="date" id="lD" value="${esc(editing.date || '')}"></label>
+      <label>다음 내원일<input type="date" id="lN" value="${esc(editing.nextVisit || '')}"></label></div>
+      <label>환자명<input id="lP" value="${esc(editing.patient || '')}"></label>
+      <label>기공 내용<input id="lW" value="${esc(editing.work || '')}" placeholder="예) #17,27 stamp RF, 임시치아 제작"></label>
+      <label>담당<select id="lWho"><option value="">미정</option>${staff.map((p) => `<option value="${p.uid}" ${editing.who === p.uid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <div class="row"><button class="primary" id="lSave">저장</button><button class="ghost" id="lCancel">취소</button></div></section>` : ''}
+    <section class="card">${labList(list, true)}</section>`);
+  bindLabs(list, () => go('lab'));
+  document.getElementById('lNew')?.addEventListener('click', () => go('lab', { edit: null }));
+  document.getElementById('lCancel')?.addEventListener('click', () => go('lab'));
+  document.getElementById('lSave')?.addEventListener('click', async () => {
+    const v = (id) => document.getElementById(id).value.trim();
+    const d = { date: v('lD'), nextVisit: v('lN'), patient: v('lP'), work: v('lW'), who: v('lWho'), whoName: staff.find((p) => p.uid === v('lWho'))?.name || '' };
+    if (!d.patient || !d.work) return alert('환자명과 기공 내용을 써 주세요.');
+    if (!d.nextVisit) return alert('다음 내원일을 골라 주세요. (내원일이 지나면 목록에서 빠져요)');
+    try { if (editing.id) await updateDoc(doc(db, 'labs', editing.id), d); else await addDoc(collection(db, 'labs'), { ...d, done: false, by: me.uid, byName: me.name, at: serverTimestamp() }); hcache = null; toast('저장했어요'); go('lab'); }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+  $app.querySelectorAll('[data-led]').forEach((b) => b.onclick = () => go('lab', { edit: b.dataset.led }));
+  $app.querySelectorAll('[data-ldel]').forEach((b) => b.onclick = async () => { if (!confirm('이 기공 기록을 지울까요?')) return; await deleteDoc(doc(db, 'labs', b.dataset.ldel)); hcache = null; go('lab'); });
 }
 
 // ---------- 시작 ----------

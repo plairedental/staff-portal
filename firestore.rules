@@ -243,6 +243,23 @@ service cloud.firestore {
       allow read: if active() && (request.auth.uid == uid || hasRole(['admin', 'chief']));
       allow write: if active() && request.auth.uid == uid;
     }
+    // 반복 업무: 모두 보기, 원장·총괄실장·팀장이 정해요. 그날 체크(routineDone)는 누구나
+    match /routines/{id} {
+      allow read: if active();
+      allow write: if hasRole(['admin', 'chief', 'leader']);
+    }
+    match /routineDone/{date} {
+      allow read, create, update: if active();
+      allow delete: if hasRole(['admin', 'chief']);
+    }
+    // 원내 기공: 모두 보기·올리기, 완료 표시는 누구나, 수정·삭제는 작성자와 원장·총괄실장·팀장
+    match /labs/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.by == request.auth.uid;
+      allow update: if hasRole(['admin', 'chief', 'leader']) || (active() && resource.data.by == request.auth.uid)
+        || (active() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneBy', 'doneAt']));
+      allow delete: if hasRole(['admin', 'chief', 'leader']) || (active() && resource.data.by == request.auth.uid);
+    }
     // 면담 전 셀프체크: 본인이 쓰고 관리자가 읽음
     match /meetSelf/{uid} {
       allow read: if canMeet() || (active() && request.auth.uid == uid);
