@@ -5608,7 +5608,11 @@ function isRoutineOn(r, d = new Date()) {
       while (x.getDay() === 0 || HOLIDAYS[ymd(x)]) x.setDate(x.getDate() + 1);
       return d.getDate() === x.getDate();
     }
-    return Number(r.dom) === d.getDate() || (Number(r.dom) > last && d.getDate() === last);
+    // 정한 날(말일보다 크면 말일)이 휴진일이면 그 전 근무일로 당겨요
+    const x = new Date(d.getFullYear(), d.getMonth(), Math.min(Number(r.dom) || 1, last));
+    while ((x.getDay() === 0 || HOLIDAYS[ymd(x)]) && x.getDate() > 1) x.setDate(x.getDate() - 1);
+    if (x.getDay() === 0 || HOLIDAYS[ymd(x)]) { x.setDate(Math.min(Number(r.dom) || 1, last)); while (x.getDay() === 0 || HOLIDAYS[ymd(x)]) x.setDate(x.getDate() + 1); }   // 1일 앞에 근무일이 없으면 뒤로
+    return d.getDate() === x.getDate() && d.getMonth() === x.getMonth();
   }
   return false;
 }
@@ -5638,7 +5642,7 @@ async function renderRoutine() {
       <label>담당 <span class="muted sm">(선택 · 예: 데스크, 진료실, 김하나)</span><input id="rW" value="${esc(editing.who || '')}"></label>
       <label>반복</label><div class="chips" id="rF">${[['daily', '매일'], ['weekly', '매주'], ['monthly', '매월']].map(([k, l]) => `<button type="button" class="chip ${editing.freq === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
       <div id="rWk" class="chips" ${editing.freq === 'weekly' ? '' : 'hidden'}>${[1, 2, 3, 4, 5, 6, 0].map((x) => `<button type="button" class="chip ${(editing.dows || []).includes(x) ? 'on' : ''}" data-d="${x}">${DOW[x]}</button>`).join('')}</div>
-      <label id="rMo" ${editing.freq === 'monthly' ? '' : 'hidden'}>매월 며칠<select id="rD"><option value="first" ${editing.dom === 'first' ? 'selected' : ''}>첫 근무일</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${String(editing.dom) === String(i + 1) ? 'selected' : ''}>${i + 1}일</option>`).join('')}<option value="last" ${editing.dom === 'last' ? 'selected' : ''}>말일 (마지막 근무일)</option></select></label>
+      <label id="rMo" ${editing.freq === 'monthly' ? '' : 'hidden'}>매월 며칠 <span class="muted sm">(그날이 일요일·공휴일이면 그 전 근무일에 떠요)</span><select id="rD"><option value="first" ${editing.dom === 'first' ? 'selected' : ''}>첫 근무일</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${String(editing.dom) === String(i + 1) ? 'selected' : ''}>${i + 1}일</option>`).join('')}<option value="last" ${editing.dom === 'last' ? 'selected' : ''}>말일 (마지막 근무일)</option></select></label>
       <div class="row"><button class="primary" id="rSave">저장</button><button class="ghost" id="rCancel">취소</button></div></section>` : ''}
     <section class="card"><h3>오늘 (${new Date().getMonth() + 1}/${new Date().getDate()} ${DOW[new Date().getDay()]})</h3>${routineList(todayRoutines(list), done)}</section>
     ${['admin', 'chief'].includes(me.role) ? '<section class="card" id="rHist"><p class="muted sm">지난 기록을 불러오는 중…</p></section>' : ''}
