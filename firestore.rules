@@ -271,6 +271,10 @@ service cloud.firestore {
       allow update: if hasRole(['admin', 'chief']) || (staffOnly() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid);
       allow delete: if hasRole(['admin', 'chief']);
     }
+    // 회의 자료: 주간 예약 수(직접 입력) — 원장·총괄실장
+    match /meetWeek/{id} {
+      allow read, write: if hasRole(['admin', 'chief']);
+    }
     // 면담 전 셀프체크: 본인이 쓰고 관리자가 읽음
     match /meetSelf/{uid} {
       allow read: if canMeet() || (active() && request.auth.uid == uid);

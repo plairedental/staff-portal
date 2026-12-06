@@ -2026,23 +2026,26 @@ async function renderMyMeet() {
 // 월간회의 기준: 환자 현황 · 예약 현황 · 매출 현황 · 진료 현황. 지난 기간과 비교
 async function renderMeet() {
   const mode = sub?.mode || 'week';
-  const at = sub?.at ? new Date(sub.at + 'T00:00:00') : new Date();
-  let st, en, ps, pe, title, prevLbl;
-  if (mode === 'week') {
-    st = new Date(at); st.setDate(st.getDate() - ((st.getDay() + 6) % 7)); en = new Date(st); en.setDate(en.getDate() + 6);
-    ps = new Date(st); ps.setDate(ps.getDate() - 7); pe = new Date(st); pe.setDate(pe.getDate() - 1);
-    title = `${st.getMonth() + 1}월 ${st.getDate()}일(월) ~ ${en.getMonth() + 1}월 ${en.getDate()}일(일)`; prevLbl = '지난주';
-  } else {
-    st = new Date(at.getFullYear(), at.getMonth(), 1); en = new Date(at.getFullYear(), at.getMonth() + 1, 0);
-    ps = new Date(at.getFullYear(), at.getMonth() - 1, 1); pe = new Date(at.getFullYear(), at.getMonth(), 0);
-    title = `${st.getFullYear()}년 ${st.getMonth() + 1}월`; prevLbl = '지난달';
+  // 기본: 주간은 지난주(월요일 회의용), 월간은 이번 달
+  const base = sub?.at ? new Date(sub.at + 'T00:00:00') : (() => { const d = new Date(); if (mode === 'week') d.setDate(d.getDate() - 7); return d; })();
+  // 비교할 4개 기간: 왼쪽이 오래된 것, 오른쪽 끝이 보고 있는 기간
+  const P = [];
+  for (let k = 3; k >= 0; k--) {
+    if (mode === 'week') { const s0 = new Date(base); s0.setDate(s0.getDate() - ((s0.getDay() + 6) % 7) - 7 * k); const e0 = new Date(s0); e0.setDate(e0.getDate() + 6);
+      P.push({ s: ymd(s0), e: ymd(e0), sd: s0, ed: e0, lbl: `${s0.getMonth() + 1}/${s0.getDate()}~${e0.getMonth() + 1}/${e0.getDate()}` }); }
+    else { const s0 = new Date(base.getFullYear(), base.getMonth() - k, 1), e0 = new Date(base.getFullYear(), base.getMonth() - k + 1, 0);
+      P.push({ s: ymd(s0), e: ymd(e0), sd: s0, ed: e0, lbl: `${s0.getMonth() + 1}월` }); }
   }
-  const S = ymd(st), E = ymd(en), PS = ymd(ps), PE = ymd(pe);
-  const months = [...new Set([PS, PE, S, E].map((d) => d.slice(0, 7)))];
-  const [dsn, kpiSet, mc, mp] = await Promise.all([getDocs(query(collection(db, 'daily'), where('month', 'in', months))), getDoc(doc(db, 'settings', 'kpi')),
-    getDoc(doc(db, 'dwMonth', S.slice(0, 7))), getDoc(doc(db, 'dwMonth', PS.slice(0, 7)))]);
+  const C = P[3], st = C.sd, en = C.ed, S = C.s, E = C.e;
+  const title = mode === 'week' ? `${st.getMonth() + 1}월 ${st.getDate()}일(월) ~ ${en.getMonth() + 1}월 ${en.getDate()}일(일)` : `${st.getFullYear()}년 ${st.getMonth() + 1}월`;
+  const months = [...new Set(P.flatMap((x) => [x.s.slice(0, 7), x.e.slice(0, 7)]))];
+  // 주간 예약 수(월요일 오전 9시 기준, 직접 입력): meetWeek/{그 주 월요일}
+  const nextMon = new Date(st); nextMon.setDate(nextMon.getDate() + 7);
+  const resvWeeks = mode === 'week' ? [...P.map((x) => x.s), ymd(nextMon)] : [];
+  const [dsn, kpiSet, mDocs, rDocs] = await Promise.all([getDocs(query(collection(db, 'daily'), where('month', 'in', months))), getDoc(doc(db, 'settings', 'kpi')),
+    Promise.all(P.map((x) => getDoc(doc(db, 'dwMonth', x.s.slice(0, 7))))), Promise.all(resvWeeks.map((w) => getDoc(doc(db, 'meetWeek', w)).catch(() => null)))]);
+  const resv = {}; resvWeeks.forEach((w, i) => { resv[w] = rDocs[i]?.exists() ? rDocs[i].data().resv : ''; });
   const all = dsn.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.dw);
-  const cur = all.filter((x) => x.id >= S && x.id <= E), prev = all.filter((x) => x.id >= PS && x.id <= PE);
   const kpiItems = kpiList(kpiSet.exists() ? kpiSet.data() : null);
   const agg = (days) => {
     const f = (k) => days.reduce((a, x) => a + num(x.dw?.[k]), 0);
@@ -2050,11 +2053,15 @@ async function renderMeet() {
     const routes = {}; days.forEach((x) => Object.entries(x.dw?.routes || {}).forEach(([k, v]) => { routes[k] = (routes[k] || 0) + num(v); }));
     return { fee: f('fee'), nonpay: f('nonpay'), claim: f('claim'), copay: f('copay'), visits: f('patients'), np: f('newPatients'), work, avg: work ? f('patients') / work : 0, routes, kpi: kpiCount(days, kpiItems) };
   };
-  const A = agg(cur), B = agg(prev);
-  const MC = mc.exists() ? mc.data() : {}, MP = mp.exists() ? mp.data() : {};
-  const won = (v) => comma(Math.round(v)) + '원', ppl = (u) => (v) => comma(Math.round(v)) + u, dec = (u) => (v) => (Math.round(v * 10) / 10).toLocaleString() + u;
-  const tr = (label, a, b, fmt, strong) => `<tr${strong ? ' class="strong"' : ''}><td>${label}</td><td class="r"><b>${fmt(a)}</b></td><td class="r muted">${fmt(b)}</td><td class="r">${chg(a, b)}</td></tr>`;
-  const head = `<tr><th>항목</th><th class="r">${mode === 'week' ? '이번 주' : '이번 달'}</th><th class="r">${prevLbl}</th><th class="r">변화</th></tr>`;
+  const G = P.map((x) => agg(all.filter((d) => d.id >= x.s && d.id <= x.e)));
+  const cur = all.filter((x) => x.id >= S && x.id <= E);
+  const A = G[3], B = G[2];
+  const MM = mDocs.map((x) => (x.exists() ? x.data() : {}));
+  const won = (v) => comma(Math.round(v)) + '원', man = (v) => comma(Math.round(v / 1e4)) + '만', ppl = (u) => (v) => comma(Math.round(v)) + u, dec = (u) => (v) => (Math.round(v * 10) / 10).toLocaleString() + u;
+  // 한 줄: 4개 기간 값 (오른쪽 끝이 보고 있는 기간) + 직전 대비 변화
+  const tr = (label, vals, fmt, strong) => `<tr${strong ? ' class="strong"' : ''}><td>${label}</td>${vals.map((v, i) => `<td class="r ${i === 3 ? '' : 'muted'}">${i === 3 ? `<b>${fmt(v)}</b>` : fmt(v)}</td>`).join('')}<td class="r">${chg(vals[3], vals[2])}</td></tr>`;
+  const head = `<tr><th>항목</th>${P.map((x, i) => `<th class="r ${i === 3 ? 'curCol' : ''}">${x.lbl}${i === 3 ? `<br><small>${mode === 'week' ? '보는 주' : '보는 달'}</small>` : ''}</th>`).join('')}<th class="r">변화</th></tr>`;
+  const V = (k) => G.map((g) => g[k]);
   const lastDay = cur.filter((x) => num(x.dw?.fee)).map((x) => x.id).sort().pop() || '';
   const partial = lastDay && lastDay < E && E >= today() ? `<p class="fresh">📅 ${+lastDay.slice(5, 7)}월 ${+lastDay.slice(8)}일 진료분까지 반영된 중간 집계예요.</p>` : (!cur.length ? '<p class="fresh warn">⚠️ 이 기간의 덴트웹 자료가 아직 없어요. 일계표에 진료일 기준 파일을 올려 주세요.</p>' : '');
   const rt = Object.entries(A.routes).filter(([k]) => k !== '(미입력)').sort((a, b) => b[1] - a[1]);
@@ -2064,15 +2071,20 @@ async function renderMeet() {
   if (mode === 'week') {
     const dl = Array.from({ length: 7 }, (_, i) => { const d = new Date(st); d.setDate(d.getDate() + i); const id = ymd(d); const x = cur.find((c) => c.id === id); return { id, d, fee: num(x?.dw?.fee), v: num(x?.dw?.patients), np: num(x?.dw?.newPatients) }; }).filter((x) => x.fee || x.v || x.d.getDay() !== 0);
     const wk = ['일', '월', '화', '수', '목', '금', '토'];
-    detail = `<div class="dashGrid two"><div class="card"><h4>요일별 매출 <small class="muted">(만원)</small></h4>${vbars(dl.map((x) => ({ label: wk[x.d.getDay()], v: x.fee })), { zero: true, color: 'var(--ch1)', fmt: (v) => comma(Math.round(v / 1e4)) })}</div>
-      <div class="card"><h4>요일별 내원 수 <small class="muted">(명)</small></h4>${vbars(dl.map((x) => ({ label: wk[x.d.getDay()], v: x.v })), { zero: true, color: 'var(--ch4)', fmt: (v) => comma(v) })}</div></div>`;
+    detail = `<div class="dashGrid two"><div class="card"><h4>요일별 매출 <small class="muted">(${P[3].lbl}, 만원)</small></h4>${vbars(dl.map((x) => ({ label: wk[x.d.getDay()], v: x.fee })), { zero: true, color: 'var(--ch1)', fmt: (v) => comma(Math.round(v / 1e4)) })}</div>
+      <div class="card"><h4>요일별 내원 수 <small class="muted">(${P[3].lbl}, 명)</small></h4>${vbars(dl.map((x) => ({ label: wk[x.d.getDay()], v: x.v })), { zero: true, color: 'var(--ch4)', fmt: (v) => comma(v) })}</div></div>`;
   } else {
     const weeks = []; const d = new Date(st);
     while (d <= en) { const ws = new Date(d); const we = new Date(d); we.setDate(we.getDate() + (6 - ((we.getDay() + 6) % 7))); if (we > en) we.setTime(en.getTime());
       const days = cur.filter((x) => x.id >= ymd(ws) && x.id <= ymd(we)); weeks.push({ lbl: `${ws.getDate()}~${we.getDate()}일`, ...agg(days) }); d.setTime(we.getTime()); d.setDate(d.getDate() + 1); }
-    detail = `<div class="card"><h4>주차별 흐름</h4><div class="tbl"><table class="mt incT"><tr><th>기간</th><th class="r">총매출</th><th class="r">비급여</th><th class="r">내원 수</th><th class="r">신환</th></tr>
+    detail = `<div class="card"><h4>주차별 흐름 <small class="muted">(${P[3].lbl})</small></h4><div class="tbl"><table class="mt incT"><tr><th>기간</th><th class="r">총매출</th><th class="r">비급여</th><th class="r">내원 수</th><th class="r">신환</th></tr>
       ${weeks.map((w, i) => `<tr><td>${i + 1}주 <small class="muted">${w.lbl}</small></td><td class="r">${won(w.fee)}</td><td class="r">${won(w.nonpay)}</td><td class="r">${comma(w.visits)}</td><td class="r">${comma(w.np)}</td></tr>`).join('')}</table></div></div>`;
   }
+  const resvChgHtml = () => { const a = resv[resvWeeks[4]], b = resv[resvWeeks[3]]; return a === '' || a == null || b === '' || b == null ? '<span class="muted">-</span>' : chg(num(a), num(b)); };
+  const resvCard = mode === 'week' ? `<div class="card resvCard"><h4>📅 주간 예약 수 <small class="muted">매주 월요일 오전 9시에 덴트웹에서 확인한 그 주 예약 수를 적어요</small></h4>
+    <div class="tbl"><table class="mt incT meetT"><tr>${resvWeeks.map((w, i) => { const d0 = new Date(w + 'T00:00:00'), d1 = new Date(d0); d1.setDate(d1.getDate() + 6); return `<th class="r ${i === 3 ? 'curCol' : ''}">${d0.getMonth() + 1}/${d0.getDate()}~${d1.getMonth() + 1}/${d1.getDate()}${i === 4 ? '<br><small>이번 주</small>' : i === 3 ? '<br><small>보는 주</small>' : ''}</th>`; }).join('')}<th class="r">변화</th></tr>
+      <tr>${resvWeeks.map((w) => `<td class="r"><input class="numBox resvIn" data-w="${w}" inputmode="numeric" value="${resv[w] ?? ''}" placeholder="-" style="width:5em">건</td>`).join('')}<td class="r" id="resvChg">${resvChgHtml()}</td></tr></table></div>
+    <p class="muted sm">입력하면 바로 저장돼요. '변화'는 보는 주와 그다음 주(이번 주)를 비교해요.</p></div>` : '';
   const shiftAt = (n) => { const d = new Date(st); if (mode === 'week') d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n); return ymd(d); };
   shell(`
     <div class="row between"><div><p class="eyebrow">MEETING</p><h1>회의 자료</h1></div>
@@ -2085,21 +2097,21 @@ async function renderMeet() {
       <div class="kpi"><span>비급여</span><b>${comma(Math.round(A.nonpay / 1e4))}<small>만원</small></b>${chg(A.nonpay, B.nonpay)}</div>
       <div class="kpi"><span>신환</span><b>${comma(A.np)}<small>명</small></b>${chg(A.np, B.np)}</div>
       <div class="kpi"><span>일평균 내원</span><b>${dec('')(A.avg)}<small>명</small></b>${chg(A.avg, B.avg)}</div></div>
-    <div class="dashGrid two">
-      <div class="card"><h4>💰 매출 현황</h4><div class="tbl"><table class="mt incT meetT">${head}
-        ${tr('총 매출 (총진료비)', A.fee, B.fee, won, true)}${tr('비급여', A.nonpay, B.nonpay, won)}${tr('공단 청구액', A.claim, B.claim, won)}${tr('본인부담', A.copay, B.copay, won)}</table></div></div>
-      <div class="card"><h4>👥 환자 현황</h4><div class="tbl"><table class="mt incT meetT">${head}
-        ${mode === 'month' ? tr('총 환자 수 (실인원)', num(MC.patients), num(MP.patients), ppl('명'), true) : ''}
-        ${tr('내원 수 (연인원)', A.visits, B.visits, ppl('명'), mode === 'week')}${tr('신환', A.np, B.np, ppl('명'))}${tr('진료일수', A.work, B.work, ppl('일'))}${tr('일평균 내원', A.avg, B.avg, dec('명'))}</table></div></div>
-    </div>
-    <div class="dashGrid two">
-      <div class="card"><h4>🦷 진료 현황</h4><div class="tbl"><table class="mt incT meetT">${head}
-        ${kpiItems.map((k) => tr(`<small class="muted">${esc(k.cat || '')}</small> ${esc(k.name)}`, num(A.kpi[k.name]), num(B.kpi[k.name]), ppl(k.by === 'teeth' ? '개' : '건'))).join('')}</table></div></div>
-      <div class="card"><h4>🧭 신환 내원경로</h4>${rt.map(([k, v]) => `<div class="hbar"><span>${esc(k)}</span><i style="width:${Math.round(v / rtMax * 100)}%"></i><b>${v}</b></div>`).join('') || '<p class="muted sm">입력된 내원경로가 없어요.</p>'}
-        ${rtMiss ? `<p class="muted sm">미입력(가까워서 내원) ${rtMiss}명은 빼고 보여요.</p>` : ''}
-        <h4 style="margin-top:1rem">📅 예약 현황</h4><p class="muted sm">예약 수·예약 이행률·워크인은 덴트웹 예약 파일을 연결하면 여기에 나와요.</p></div>
-    </div>
+    ${resvCard}
+    <div class="card"><h4>💰 매출 현황 <small class="muted">(만원)</small></h4><div class="tbl"><table class="mt incT meetT">${head}
+      ${tr('총 매출 (총진료비)', V('fee'), man, true)}${tr('비급여', V('nonpay'), man)}${tr('공단 청구액', V('claim'), man)}${tr('본인부담', V('copay'), man)}</table></div></div>
+    <div class="card"><h4>👥 환자 현황</h4><div class="tbl"><table class="mt incT meetT">${head}
+      ${mode === 'month' ? tr('총 환자 수 (실인원)', MM.map((x) => num(x.patients)), ppl('명'), true) : ''}
+      ${tr('내원 수 (연인원)', V('visits'), ppl('명'), mode === 'week')}${tr('신환', V('np'), ppl('명'))}${tr('진료일수', V('work'), ppl('일'))}${tr('일평균 내원', V('avg'), dec('명'))}</table></div></div>
+    <div class="card"><h4>🦷 진료 현황</h4><div class="tbl"><table class="mt incT meetT">${head}
+        ${kpiItems.map((k) => tr(`<small class="muted">${esc(k.cat || '')}</small> ${esc(k.name)}`, G.map((g) => num(g.kpi[k.name])), ppl(k.by === 'teeth' ? '개' : '건'))).join('')}</table></div></div>
+    <div class="card"><h4>🧭 신환 내원경로 <small class="muted">(${P[3].lbl})</small></h4>${rt.map(([k, v]) => `<div class="hbar"><span>${esc(k)}</span><i style="width:${Math.round(v / rtMax * 100)}%"></i><b>${v}</b></div>`).join('') || '<p class="muted sm">입력된 내원경로가 없어요.</p>'}
+        ${rtMiss ? `<p class="muted sm">미입력(가까워서 내원) ${rtMiss}명은 빼고 보여요.</p>` : ''}</div>
     ${detail}`);
+  $app.querySelectorAll('.resvIn').forEach((el) => el.onchange = async () => {
+    const v = el.value.trim() === '' ? null : num(el.value);
+    try { await setDoc(doc(db, 'meetWeek', el.dataset.w), { resv: v, by: me.name, at: serverTimestamp() }, { merge: true }); resv[el.dataset.w] = v ?? ''; const c = document.getElementById('resvChg'); if (c) c.innerHTML = resvChgHtml(); toast('예약 수를 저장했어요'); } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => go('meet', { mode: b.dataset.mode }));
   document.getElementById('pPrev').onclick = () => go('meet', { mode, at: shiftAt(-1) });
   document.getElementById('pNext').onclick = () => go('meet', { mode, at: shiftAt(1) });
