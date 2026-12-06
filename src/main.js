@@ -5604,7 +5604,14 @@ const DOW = '일월화수목금토';
 async function loadRoutines() {
   const today = ymd(new Date());
   const [rs, dn] = await Promise.all([getDocs(collection(db, 'routines')), getDoc(doc(db, 'routineDone', today)).catch(() => null)]);
-  return { list: rs.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ko')), done: dn?.exists() ? dn.data() : {}, today };
+  return { list: sortRoutines(rs.docs.map((d) => ({ id: d.id, ...d.data() }))), done: dn?.exists() ? dn.data() : {}, today };
+}
+// 기본 순서: 전직원 대상(담당 비었거나 '전직원') → 데스크 → 나머지. 직접 ▲▼로 바꾸면 ord 순서를 따라요
+const routineRank = (r) => { const w = (r.who || '').replace(/\s/g, ''); return !w || /전직원|전체|모두|공통/.test(w) ? 0 : /데스크/.test(w) ? 1 : 2; };
+const FREQ_ORD = { daily: 0, weekly: 1, monthly: 2 };
+function sortRoutines(list) {
+  const key = (r) => (typeof r.ord === 'number' ? r.ord : 1e6 + routineRank(r) * 1e4);
+  return list.sort((a, b) => (FREQ_ORD[a.freq] ?? 9) - (FREQ_ORD[b.freq] ?? 9) || key(a) - key(b) || routineRank(a) - routineRank(b) || (a.title || '').localeCompare(b.title || '', 'ko'));
 }
 function isRoutineOn(r, d = new Date()) {
   if (r.freq === 'daily') return true;
@@ -5647,7 +5654,7 @@ function bindRoutines(after) {
 async function renderRoutine() {
   const { list, done } = await loadRoutines();
   const editing = sub?.edit !== undefined ? (list.find((r) => r.id === sub.edit) || { freq: 'daily', dows: [] }) : null;
-  const group = (f, l) => { const xs = list.filter((r) => r.freq === f); return xs.length ? `<h3 class="catHead sub">${l}</h3>${xs.map((r) => `<div class="row between rEdit"><span><b>${esc(r.title)}</b> <small class="muted">${freqLabel(r)}${r.who ? ' · ' + esc(r.who) : ''}</small></span>${canRoutine() ? `<span class="row"><button class="ghost sm" data-red="${r.id}">수정</button><button class="ghost sm" data-rdel="${r.id}">삭제</button></span>` : ''}</div>`).join('')}` : ''; };
+  const group = (f, l) => { const xs = list.filter((r) => r.freq === f); return xs.length ? `<div class="rGroup rg-${f}"><h4 class="rgHead">${l} <small>${xs.length}개</small></h4>${xs.map((r, i) => `<div class="row between rEdit"><span>${canRoutine() ? `<span class="rMove"><button class="ghost xs" data-rup="${r.id}" ${i ? '' : 'disabled'} title="위로">▲</button><button class="ghost xs" data-rdn="${r.id}" ${i < xs.length - 1 ? '' : 'disabled'} title="아래로">▼</button></span>` : ''}<b>${esc(r.title)}</b> <small class="muted">${freqLabel(r)} · ${r.who ? esc(r.who) : '전직원'}</small></span>${canRoutine() ? `<span class="row"><button class="ghost sm" data-red="${r.id}">수정</button><button class="ghost sm" data-rdel="${r.id}">삭제</button></span>` : ''}</div>`).join('')}</div>` : ''; };
   shell(`
     <div class="row between"><div><p class="eyebrow">ROUTINE</p><h1>🔁 반복 업무</h1></div>${canRoutine() && !editing ? '<button class="primary" id="rNew">+ 반복 업무 추가</button>' : ''}</div>
     ${editing ? `<section class="card"><h3>${editing.id ? '반복 업무 수정' : '새 반복 업무'}</h3>
@@ -5659,7 +5666,7 @@ async function renderRoutine() {
       <div class="row"><button class="primary" id="rSave">저장</button><button class="ghost" id="rCancel">취소</button></div></section>` : ''}
     <section class="card"><h3>오늘 (${new Date().getMonth() + 1}/${new Date().getDate()} ${DOW[new Date().getDay()]})</h3>${routineList(todayRoutines(list), done)}</section>
     ${['admin', 'chief'].includes(me.role) ? '<section class="card" id="rHist"><p class="muted sm">지난 기록을 불러오는 중…</p></section>' : ''}
-    <section class="card"><h3>전체 반복 업무</h3>${list.length ? group('daily', '매일') + group('weekly', '매주') + group('monthly', '매월') : `<p class="muted sm">아직 없어요.${canRoutine() ? ' "+ 반복 업무 추가"를 눌러 만들어 보세요.' : ''}</p>`}</section>`);
+    <section class="card"><h3>전체 반복 업무</h3>${canRoutine() && list.length ? '<p class="muted sm">▲▼로 순서를 바꿀 수 있어요. 바꾼 순서는 홈 화면과 오늘 목록에도 똑같이 적용돼요.</p>' : ''}${list.length ? group('daily', '매일') + group('weekly', '매주') + group('monthly', '매월') : `<p class="muted sm">아직 없어요.${canRoutine() ? ' "+ 반복 업무 추가"를 눌러 만들어 보세요.' : ''}</p>`}</section>`);
   bindRoutines(() => go('routine', { wk: sub?.wk }));
   if (document.getElementById('rHist')) routineHistory(list, sub?.wk || 0);
   document.getElementById('rNew')?.addEventListener('click', () => go('routine', { edit: null }));
@@ -5672,9 +5679,24 @@ async function renderRoutine() {
     const dows = [...$app.querySelectorAll('#rWk .chip.on')].map((x) => Number(x.dataset.d));
     if (freq === 'weekly' && !dows.length) return alert('요일을 하나 이상 골라 주세요.');
     const d = { title, who: document.getElementById('rW').value.trim(), freq, dows: freq === 'weekly' ? dows : [], dom: freq === 'monthly' ? document.getElementById('rD').value : '' };
-    try { if (editing.id) await updateDoc(doc(db, 'routines', editing.id), d); else await addDoc(collection(db, 'routines'), { ...d, by: me.uid, at: serverTimestamp() }); hcache = null; toast('저장했어요'); go('routine'); }
+    try { if (editing.id) await updateDoc(doc(db, 'routines', editing.id), d); else {
+      const xs = list.filter((r) => r.freq === freq && typeof r.ord === 'number'); const rk = routineRank(d);
+      const before = xs.filter((r) => routineRank(r) <= rk).map((r) => r.ord);
+      const extra = xs.length ? { ord: before.length ? Math.max(...before) + 0.5 : Math.min(...xs.map((r) => r.ord)) - 0.5 } : {};
+      await addDoc(collection(db, 'routines'), { ...d, ...extra, by: me.uid, at: serverTimestamp() });
+    } hcache = null; toast('저장했어요'); go('routine'); }
     catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
+  // 순서 바꾸기: 같은 반복(매일·매주·매월) 안에서 위아래로. 처음 바꿀 때 지금 보이는 순서대로 번호를 매겨요
+  const move = async (id, dir) => {
+    const r0 = list.find((r) => r.id === id); const xs = list.filter((r) => r.freq === r0.freq); const i = xs.indexOf(r0), j = i + dir;
+    if (j < 0 || j >= xs.length) return;
+    [xs[i], xs[j]] = [xs[j], xs[i]];
+    try { await Promise.all(xs.map((r, k) => (r.ord === k ? null : updateDoc(doc(db, 'routines', r.id), { ord: k }))).filter(Boolean)); hcache = null; go('routine', { wk: sub?.wk }); }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  };
+  $app.querySelectorAll('[data-rup]').forEach((b) => b.onclick = () => move(b.dataset.rup, -1));
+  $app.querySelectorAll('[data-rdn]').forEach((b) => b.onclick = () => move(b.dataset.rdn, 1));
   $app.querySelectorAll('[data-red]').forEach((b) => b.onclick = () => go('routine', { edit: b.dataset.red }));
   $app.querySelectorAll('[data-rdel]').forEach((b) => b.onclick = async () => { if (!confirm('이 반복 업무를 지울까요?')) return; await deleteDoc(doc(db, 'routines', b.dataset.rdel)); hcache = null; go('routine'); });
 }
