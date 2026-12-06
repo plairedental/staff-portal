@@ -997,3 +997,25 @@ section.task.unread { border-left: 4px solid var(--c); }
 .auth .brand.brandImg .logoV { width: 210px; height: auto; }
 .welcome img.mark { border-radius: 0; object-fit: contain; }
 @media (max-width: 760px) { .brand.small.brandImg img { height: 28px; } .brand.small.brandImg span { display: none; } }
+/* ---------- 플레르 네이비·금색 ---------- */
+:root { --navy: #0f1a33; --gold: #b8904f; --gold2: #d9b67e; }
+header.top { background: var(--navy); border-bottom-color: var(--navy); }
+header.top .brand.small span { color: rgba(255,255,255,.6); }
+nav.cats button { color: rgba(255,255,255,.72); }
+nav.cats button:hover { color: #fff; }
+nav.cats button.on { color: var(--gold2); border-bottom-color: var(--gold2); }
+.who a { color: #fff; }
+.who small { color: rgba(255,255,255,.6); }
+.who button.ghost { color: #fff; border-color: rgba(255,255,255,.28); background: transparent; }
+.who button.on { background: rgba(255,255,255,.14); }
+.eyebrow { color: var(--gold); }
+aside.side button.on { box-shadow: inset 3px 0 0 var(--gold); }
+.welcome.sm2 p b { color: var(--navy); }
+.hBox h3 a:hover { color: var(--gold); }
+/* 로그인 화면 */
+body:has(.auth) { background: linear-gradient(180deg, var(--navy) 0, var(--navy) 300px, var(--bg) 300px); }
+.auth .brand.brandImg span { color: rgba(255,255,255,.7); }
+.auth .brand.brandImg { margin-bottom: 2rem; }
+@media (max-width: 760px) { header.top { padding-bottom: 0; } nav.cats { border-top: 1px solid rgba(255,255,255,.08); } }
+html { background: var(--bg); }
+body:has(.auth) { min-height: 100vh; }
