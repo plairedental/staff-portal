@@ -19,7 +19,10 @@ const app = initializeApp({
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-const ROLES = { admin: '관리자', doctor: '원장', chief: '총괄실장', leader: '팀장', staff: '직원' };
+const ROLES = { admin: '관리자', doctor: '원장', chief: '총괄실장', leader: '팀장', staff: '직원', common: '공용 PC' };
+// 공용 PC 계정: 공지·근무표·조직도·매뉴얼만 봐요 (개인 메뉴·직원 목록에서 빠져요)
+const isCommon = () => me?.role === 'common';
+const PERSONAL = ['work:leave', 'slips', 'docreq', 'mymeet', 'my', 'edu', 'eduprog', 'm:notes'];
 const WORK = ['재직', '휴직', '퇴사'];
 
 // ---------- 화면 설정 (글씨체·크기·색·이름·로고) ----------
@@ -215,7 +218,7 @@ function categories() {
       ['m:gloss', '용어 설명', '📚', '기본기구·레진카처럼 묶음 이름을 누르면 구성품이 보이게 해요.', can.editManual]
     ] }
   ].filter((c) => !c.show || c.show())
-   .map((c) => ({ ...c, items: f(c.items), admin: f(c.admin) }));
+   .map((c) => ({ ...c, items: f(c.items).filter((i) => !isCommon() || !PERSONAL.includes(i[0])), admin: f(c.admin) }));
 }
 // 좌측 아래: 관리자 메뉴(카테고리마다 다름) → 맨 아래 내 계정
 const GLOBAL_ADMIN = () => [];
@@ -276,7 +279,7 @@ function shell(content) {
         </div>
         <div class="sideBottom">
           ${[...cat.admin, ...GLOBAL_ADMIN()].length ? `<div class="sideGroup"><div class="sideTitle">🔒 관리자 메뉴</div>${[...cat.admin, ...GLOBAL_ADMIN()].map((i) => i[0] === 'docs' && docPending ? btn(i).replace('</button>', ` <span class="badgeN">${docPending}</span></button>`) : i[0] === 'meet1' && meetPending && canMeet() ? btn(i).replace('</button>', ` <span class="badgeN">${meetPending}</span></button>`) : btn(i)).join('')}</div>` : ''}
-          <div class="sideGroup"><div class="sideTitle">👤 내 계정</div>${MY_ITEMS.map(btn).join('')}</div>
+          <div class="sideGroup"><div class="sideTitle">👤 내 계정</div>${MY_ITEMS.filter((i) => !isCommon() || !PERSONAL.includes(i[0])).map(btn).join('')}</div>
         </div>
       </aside>
       <main class="${['work:schedule', 'payroll', 'work:all', 'org', 'm:log', 'docs', 'incentive', 'dash', 'meet', 'daily', 'goods', 'perf', 'edu', 'eduprog'].includes(key) ? 'wide' : ''}">${content}</main>
@@ -311,11 +314,11 @@ window.addEventListener('popstate', (e) => {
 
 function renderHome() {
   const cats = [...categories().map((c) => ({ ...c, items: [...c.items, ...c.admin.map((i) => [i[0], '🔒 ' + i[1], i[2], i[3]])] })),
-    { label: '내 계정', icon: '👤', items: [...MY_ITEMS, ...GLOBAL_ADMIN()] }];
+    { label: '내 계정', icon: '👤', items: [...MY_ITEMS, ...GLOBAL_ADMIN()].filter((i) => !isCommon() || !PERSONAL.includes(i[0])) }];
   const now = new Date();
   shell(`
     <div class="welcome sm2">${theme.logo ? `<img src="${theme.logo}" alt="">` : `<span class="badge">${esc((theme.clinicName || '치')[0])}</span>`}
-      <p><b>${esc(me.name)}</b> ${ROLES[me.role]}님, 안녕하세요.<br><span class="muted sm">${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일</span></p></div>
+      <p>${isCommon() ? `<b>${esc(theme.clinicName || '')}</b> 공용 화면이에요.` : `<b>${esc(me.name)}</b> ${ROLES[me.role]}님, 안녕하세요.`}<br><span class="muted sm">${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일</span></p></div>
     <div id="today"><section class="card"><p class="muted">오늘 소식을 불러오는 중…</p></section></div>
     <h2 class="catHead">전체 메뉴</h2>
     ${cats.map((c) => `
@@ -333,7 +336,7 @@ async function loadToday() {
   const closedToday = !!isOff(d); while (isOff(d)) d.setDate(d.getDate() + 1);
   const ds = ymd(d), month = ds.slice(0, 7), day = d.getDate();
   const safe = (p) => p.catch(() => null);
-  const mentor = isMentor(), lvMine = me.role !== 'admin' && !noLeave(me);
+  const mentor = isMentor(), lvMine = !['admin', 'common'].includes(me.role) && !noLeave(me);
   const [sch, nt, myLv, pendLv, pendEdu, pendUsers, ppl] = await Promise.all([
     safe(getDoc(doc(db, 'schedules', month))), safe(loadNotices()),
     lvMine ? safe(getDocs(query(collection(db, 'leaves'), where('uid', '==', me.uid)))) : null,
@@ -366,12 +369,12 @@ async function fillToday() {
   const t = await loadToday(); const box = document.getElementById('today'); if (!box || view !== 'home') return;
   const d = new Date(t.ds + 'T00:00:00');
   const offTitle = t.closedToday ? `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]}) 쉬는 사람 <small class="muted">· 오늘은 휴진</small>` : '오늘 쉬는 사람';
-  const unread = t.notices.filter((n) => n.by !== me.uid && !t.reads['n_' + n.id]);
+  const unread = isCommon() ? [] : t.notices.filter((n) => n.by !== me.uid && !t.reads['n_' + n.id]);
   const show = [...t.notices.filter((n) => n.pin), ...unread.filter((n) => !n.pin)].slice(0, 3);
   const lvTxt = t.bal?.period ? `<b class="${t.bal.left < 0 ? 'neg' : 'accent'}">${fmtD(t.bal.left)}</b><small>사용기한 ${t.bal.period.last}</small>` : '<b>-</b><small>입사일 등록 필요</small>';
   box.innerHTML = `
     ${show.length ? `<section class="card hNotice"><div class="row between"><h3>📢 공지${unread.length ? ` <span class="badgeN">${unread.length}</span>` : ''}</h3><a href="#" data-k="notice" class="sm">전체 보기 →</a></div>
-      ${show.map((n) => { const rd = n.by === me.uid || t.reads['n_' + n.id]; return `<button class="hnRow ${rd ? '' : 'unread'}" data-nopen="${n.id}"><span>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</span><small>${rd ? nDate(n.at) : '<span class="newDot">NEW</span>'}</small></button>`; }).join('')}</section>` : ''}
+      ${show.map((n) => { const rd = isCommon() || n.by === me.uid || t.reads['n_' + n.id]; return `<button class="hnRow ${rd ? '' : 'unread'}" data-nopen="${n.id}"><span>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</span><small>${rd ? nDate(n.at) : '<span class="newDot">NEW</span>'}</small></button>`; }).join('')}</section>` : ''}
     <div class="todayGrid">
       <section class="card tdCard" data-k="work:schedule"><h4>🗓️ ${offTitle}</h4>
         ${t.off.length ? `<div class="offList">${t.off.map((o) => `<span>${esc(o.name)} <em>${esc(o.code)}</em></span>`).join('')}</div>` : '<p class="big2">모두 근무</p><small class="muted">근무표 기준</small>'}</section>
@@ -385,6 +388,7 @@ async function fillToday() {
 
 async function render() {
   shell('<p class="muted">불러오는 중…</p>');
+  if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || (view === 'manual' && sub?.tab === 'notes') || view === 'prac')) { view = 'home'; sub = null; }
   try {
     if (view === 'hr' && can.hr()) return await renderHr();
     if (view === 'manual') return await renderManual();
@@ -488,17 +492,17 @@ function tenure(hire) {
   const y = Math.floor(m / 12), r = m % 12;
   return y ? `${y}년${r ? ` ${r}개월` : ''}` : `${r}개월`;
 }
-async function loadPeople() {
+async function loadPeople(all = false) {
   const col = collection(db, 'users');
   const q = me.role === 'leader' ? query(col, where('team', '==', me.team || '')) : col;
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ uid: d.id, ...d.data() }))
+  return snap.docs.map((d) => ({ uid: d.id, ...d.data() })).filter((p) => all || p.role !== 'common')
     .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ko'));
 }
 
 async function renderHr() {
   if (sub?.uid) return renderPerson(sub.uid);
-  const people = await loadPeople();
+  const people = await loadPeople(true);
   const pending = people.filter((p) => p.status === 'pending');
   const roster = people.filter((p) => p.status === 'roster');
   const staff = people.filter((p) => p.status === 'active' || p.status === 'roster');
@@ -2976,7 +2980,7 @@ async function renderManualPage(id) {
       ${can.editManual() ? '<button id="edit">✏️ 편집</button>' : ''}</div>
     <p class="muted sm">${p.updatedAt ? '최종 수정 ' + dstr(p.updatedAt) : ''}${p.updatedBy ? ' · ' + esc(p.updatedBy) : ''}<span class="chkProg"></span></p>
     <article class="mdoc" id="mdoc">${cleanHtml(p.body)}</article>
-    ${special ? '' : `<div class="row mfoot"><button id="note">📝 이 매뉴얼로 성찰노트 쓰기</button><button id="req" class="ghost">💬 개선 요청하기</button></div>
+    ${special ? '' : `<div class="row mfoot">${isCommon() ? '' : '<button id="note">📝 이 매뉴얼로 성찰노트 쓰기</button>'}<button id="req" class="ghost">💬 개선 요청하기</button></div>
     <section class="card"><h3>🔄 이 페이지 업데이트 기록</h3><div id="plog" class="muted sm">불러오는 중…</div></section>`}`);
   document.getElementById('backBtn')?.addEventListener('click', () => navDepth > 0 ? history.back() : go('eduprog'));
   const root = document.getElementById('mdoc');
@@ -4913,7 +4917,7 @@ async function loadNotices(force = false) {
   const list = ns.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || tsMs(b.at) - tsMs(a.at));
   const reads = rd?.exists() ? rd.data() : {};
   ncache = { at: Date.now(), list, reads };
-  noticeUnread = list.filter((n) => n.by !== me.uid && !reads['n_' + n.id]).length;
+  noticeUnread = isCommon() ? 0 : list.filter((n) => n.by !== me.uid && !reads['n_' + n.id]).length;
   return ncache;
 }
 const tsMs = (t) => (t?.toDate ? t.toDate().getTime() : t?.seconds ? t.seconds * 1000 : t?.__ts ? new Date(t.__ts).getTime() : 0);
@@ -4934,7 +4938,7 @@ async function renderNotice() {
   }
   const editing = sub?.edit !== undefined ? (list.find((n) => n.id === sub.edit) || {}) : null;
   const card = (n) => {
-    const mine = reads['n_' + n.id]; const own = n.by === me.uid;
+    const mine = reads['n_' + n.id]; const own = n.by === me.uid || isCommon();
     const targets = people.filter((p) => p.uid !== n.by);
     const done = targets.filter((p) => allReads[p.uid]?.['n_' + n.id]); const not = targets.filter((p) => !allReads[p.uid]?.['n_' + n.id]);
     const open = n.pin || (!mine && !own) || sub?.open === n.id;
