@@ -5165,12 +5165,17 @@ function isRoutineOn(r, d = new Date()) {
       while (x.getDay() === 0 || HOLIDAYS[ymd(x)]) x.setDate(x.getDate() - 1);
       return d.getDate() === x.getDate();
     }
+    if (r.dom === 'first') {   // 첫 근무일: 그 달 1일부터 일요일·공휴일을 건너뛰어요
+      const x = new Date(d.getFullYear(), d.getMonth(), 1);
+      while (x.getDay() === 0 || HOLIDAYS[ymd(x)]) x.setDate(x.getDate() + 1);
+      return d.getDate() === x.getDate();
+    }
     return Number(r.dom) === d.getDate() || (Number(r.dom) > last && d.getDate() === last);
   }
   return false;
 }
 const todayRoutines = (list) => list.filter((r) => isRoutineOn(r));
-const freqLabel = (r) => r.freq === 'daily' ? '매일' : r.freq === 'weekly' ? `매주 ${(r.dows || []).sort().map((x) => DOW[x]).join('·')}` : `매월 ${r.dom === 'last' ? '마지막 근무일' : r.dom + '일'}`;
+const freqLabel = (r) => r.freq === 'daily' ? '매일' : r.freq === 'weekly' ? `매주 ${(r.dows || []).sort().map((x) => DOW[x]).join('·')}` : `매월 ${r.dom === 'last' ? '마지막 근무일' : r.dom === 'first' ? '첫 근무일' : r.dom + '일'}`;
 function routineList(list, done) {
   if (!list.length) return '<p class="muted sm">오늘 할 반복 업무가 없어요.</p>';
   return `<div class="rList">${list.map((r) => { const d = done[r.id]; return `<button class="rRow ${d ? 'done' : ''}" data-rck="${r.id}" data-on="${d ? 1 : 0}">
@@ -5195,7 +5200,7 @@ async function renderRoutine() {
       <label>담당 <span class="muted sm">(선택 · 예: 데스크, 진료실, 김하나)</span><input id="rW" value="${esc(editing.who || '')}"></label>
       <label>반복</label><div class="chips" id="rF">${[['daily', '매일'], ['weekly', '매주'], ['monthly', '매월']].map(([k, l]) => `<button type="button" class="chip ${editing.freq === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
       <div id="rWk" class="chips" ${editing.freq === 'weekly' ? '' : 'hidden'}>${[1, 2, 3, 4, 5, 6, 0].map((x) => `<button type="button" class="chip ${(editing.dows || []).includes(x) ? 'on' : ''}" data-d="${x}">${DOW[x]}</button>`).join('')}</div>
-      <label id="rMo" ${editing.freq === 'monthly' ? '' : 'hidden'}>매월 며칠<select id="rD">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${String(editing.dom) === String(i + 1) ? 'selected' : ''}>${i + 1}일</option>`).join('')}<option value="last" ${editing.dom === 'last' ? 'selected' : ''}>말일 (마지막 근무일)</option></select></label>
+      <label id="rMo" ${editing.freq === 'monthly' ? '' : 'hidden'}>매월 며칠<select id="rD"><option value="first" ${editing.dom === 'first' ? 'selected' : ''}>첫 근무일</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${String(editing.dom) === String(i + 1) ? 'selected' : ''}>${i + 1}일</option>`).join('')}<option value="last" ${editing.dom === 'last' ? 'selected' : ''}>말일 (마지막 근무일)</option></select></label>
       <div class="row"><button class="primary" id="rSave">저장</button><button class="ghost" id="rCancel">취소</button></div></section>` : ''}
     <section class="card"><h3>오늘 (${new Date().getMonth() + 1}/${new Date().getDate()} ${DOW[new Date().getDay()]})</h3>${routineList(todayRoutines(list), done)}</section>
     ${['admin', 'chief'].includes(me.role) ? '<section class="card" id="rHist"><p class="muted sm">지난 기록을 불러오는 중…</p></section>' : ''}
