@@ -264,6 +264,13 @@ service cloud.firestore {
         || (active() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneBy', 'doneAt']));
       allow delete: if hasRole(['admin', 'chief', 'leader']) || (active() && resource.data.by == request.auth.uid);
     }
+    // 근무표 신청(비번): 직원끼리 서로 볼 수 있고, 본인 것만 쓰기. 승인·반려와 근무표 반영은 원장·총괄실장
+    match /offReqs/{id} {
+      allow read: if staffOnly();
+      allow create: if hasRole(['admin', 'chief']) || (staffOnly() && request.resource.data.uid == request.auth.uid);
+      allow update: if hasRole(['admin', 'chief']) || (staffOnly() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid);
+      allow delete: if hasRole(['admin', 'chief']);
+    }
     // 면담 전 셀프체크: 본인이 쓰고 관리자가 읽음
     match /meetSelf/{uid} {
       allow read: if canMeet() || (active() && request.auth.uid == uid);

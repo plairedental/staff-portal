@@ -22,7 +22,7 @@ const db = getFirestore(app);
 const ROLES = { admin: '관리자', doctor: '원장', chief: '총괄실장', leader: '팀장', staff: '직원', common: '공용 PC' };
 // 공용 PC 계정: 공지·근무표·조직도·매뉴얼만 봐요 (개인 메뉴·직원 목록에서 빠져요)
 const isCommon = () => me?.role === 'common';
-const PERSONAL = ['work:leave', 'slips', 'docreq', 'mymeet', 'my', 'edu', 'eduprog', 'm:notes'];
+const PERSONAL = ['work:offreq', 'work:leave', 'slips', 'docreq', 'mymeet', 'my', 'edu', 'eduprog', 'm:notes'];
 const WORK = ['재직', '휴직', '퇴사'];
 
 // ---------- 화면 설정 (글씨체·크기·색·이름·로고) ----------
@@ -191,6 +191,7 @@ function categories() {
     ], admin: [] },
     { key: 'work', label: '업무·연차', icon: '🗓️', items: [
       ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
+      ['work:offreq', '근무표 신청', '📝', '달력에서 내 비번일을 골라 신청해요.'],
       ['work:leave', '내 연차', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
       ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.']
     ], admin: [
@@ -261,6 +262,7 @@ function goKey(key) {
   if (key === 'work:schedule') return go('work', { tab: 'schedule' });
   if (key === 'work:leave') return go('work', { tab: 'leave' });
   if (key === 'work:all') return go('work', { tab: 'all' });
+  if (key === 'work:offreq') return go('work', { tab: 'offreq' });
   if (key === 'm:new') return go('manual', { edit: null });
   if (key.startsWith('mp:')) return go('manual', { id: key.slice(3) });
   if (key.startsWith('m:')) return go('manual', { tab: key.slice(2) });
@@ -354,7 +356,7 @@ async function loadToday() {
   const [sch, nt, tk, rt, lb, myLv, pendLv, pendEdu, pendUsers, ppl] = await Promise.all([
     safe(getDoc(doc(db, 'schedules', month))), safe(loadNotices()), safe(loadTasks()), safe(loadRoutines()), safe(loadLabs()),
     lvMine ? safe(getDocs(query(collection(db, 'leaves'), where('uid', '==', me.uid)))) : null,
-    canApprove() ? safe(getDocs(query(collection(db, 'leaves'), where('status', '==', '대기')))) : null,
+    canApprove() ? safe(Promise.all([getDocs(query(collection(db, 'leaves'), where('status', '==', '대기'))), getDocs(query(collection(db, 'offReqs'), where('pending', '>', 0)))]).then(([a, b]) => { a.offPending = b.docs.reduce((s2, x) => s2 + num(x.data().pending), 0); return a; })) : null,
     mentor ? safe(getDocs(query(collection(db, 'eduStatus'), where('status', 'in', ['신청', '일정 확정', '확인 요청'])))) : null,
     me.role === 'admin' ? safe(getDocs(query(collection(db, 'users'), where('status', '==', 'pending')))) : null,
     me.role === 'leader' ? safe(loadPeople()) : null]);
@@ -375,6 +377,7 @@ async function loadToday() {
   if (rLeft) todo.push(['routine', '🔁', '오늘 반복 업무 · 남은 일', rLeft]);
   if (pendUsers?.size) todo.push(['hr', '👤', '가입 승인 대기', pendUsers.size]);
   if (pendLv?.size) todo.push(['work:all', '🌴', '연차 승인 대기', pendLv.size]);
+  if (pendLv?.offPending) todo.push(['work:offreq', '📝', '비번 신청 승인 대기', pendLv.offPending]);
   if (me.role === 'admin' && docPending) todo.push(['docs', '📨', '서류 발급 신청', docPending]);
   if (meetPending) todo.push([canMeet() ? 'meet1' : 'mymeet', '🗣️', canMeet() ? '면담 요청 · 답이 필요해요' : '면담 일정 · 내 답이 필요해요', meetPending]);
   if (pendEdu) {
@@ -3977,7 +3980,78 @@ async function renderWork() {
   const tab = sub?.tab || 'schedule';
   if (tab === 'leave') return renderMyLeave();
   if (tab === 'all' && canApprove()) return renderLeaveAll();
+  if (tab === 'offreq' && !isCommon()) return renderOffReq();
   return renderSchedule();
+}
+
+// ---------- 근무표 신청 (비번) ----------
+// offReqs/{YYYY-MM}__{uid}: { month, uid, name, days: { "7": '대기'|'승인'|'반려' }, pending: 대기 수 }
+// 승인되면 근무표(schedules)에 '비번'으로 들어가요. 근무표에는 승인된 것만 보여요
+async function renderOffReq() {
+  const now = new Date(); const nx = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const month = sub?.month || `${nx.getFullYear()}-${pad(nx.getMonth() + 1)}`;
+  const [y, m] = month.split('-').map(Number); const last = new Date(y, m, 0).getDate();
+  const shift = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+  const [ss, rs] = await Promise.all([getDoc(doc(db, 'schedules', month)), getDocs(query(collection(db, 'offReqs'), where('month', '==', month)))]);
+  const sch = ss.exists() ? ss.data() : { people: [], cells: {}, holidays: {} }; sch.cells ||= {}; sch.people ||= []; sch.holidays ||= {};
+  const reqs = rs.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const mine = reqs.find((r) => r.uid === me.uid) || { id: `${month}__${me.uid}`, month, uid: me.uid, name: me.name, days: {} };
+  const boss = canApprove();
+  const hol = (d) => sch.holidays[d] || HOLIDAYS[`${month}-${pad(d)}`] || '';
+  const nm = (uid) => sch.people.find((p) => p.uid === uid)?.name || reqs.find((r) => r.uid === uid)?.name || '?';
+  const first = new Date(y, m - 1, 1).getDay(); const cells = [];
+  for (let i = 0; i < first; i++) cells.push(null); for (let d = 1; d <= last; d++) cells.push(d); while (cells.length % 7) cells.push(null);
+  const dayHtml = (d) => {
+    if (!d) return '<td class="cd out"></td>';
+    const dw = new Date(y, m - 1, d).getDay(), h = hol(d), closed = dw === 0 || !!h;
+    const lines = LINES.map(([label, codes]) => { const ns = Object.keys(sch.cells).filter((u) => codes.includes(codeOf(sch.cells[u]?.[d])));
+      return ns.length ? `<div class="ln l-${label}"><span>${label}</span>${ns.map((u) => `<em class="${u === me.uid ? 'mine' : ''}">${esc(nm(u))}</em>`).join('')}</div>` : ''; }).join('');
+    const waits = reqs.filter((r) => r.days?.[d] === '대기');
+    const my = mine.days?.[d];
+    return `<td class="cd ${dw === 0 ? 'sun' : dw === 6 ? 'sat' : ''} ${h ? 'hol' : ''} ${closed ? '' : 'pick'} ${my === '대기' ? 'myWait' : ''}" data-day="${d}">
+      <div class="dn"><b>${d}</b>${h ? `<small>${esc(h)}</small>` : ''}</div>${closed && !lines ? '<div class="muted sm closed">휴진</div>' : lines}
+      ${waits.length ? `<div class="ln l-wait"><span>신청</span>${waits.map((r) => `<em class="${r.uid === me.uid ? 'mine' : ''}">${esc(r.name)}</em>`).join('')}</div>` : ''}
+      ${my === '반려' ? '<div class="sm neg">내 신청 반려</div>' : ''}</td>`;
+  };
+  const pend = reqs.filter((r) => Object.values(r.days || {}).includes('대기'));
+  shell(`
+    <div class="row between"><div><p class="eyebrow">OFF REQUEST</p><h1>📝 근무표 신청</h1></div></div>
+    <div class="row between month"><button id="prev" class="ghost">◀</button><b>${y}년 ${m}월</b><button id="next" class="ghost">▶</button></div>
+    <p class="muted sm">날짜를 누르면 그날 <b>내 비번</b>을 신청하고, 다시 누르면 취소돼요. 점선 칸은 다른 사람이 신청 중인 비번이라 겹치는지 미리 볼 수 있어요. 승인되면 근무표에 들어가요.</p>
+    ${boss && pend.length ? `<section class="card warn"><h2>승인 대기 (${pend.reduce((s2, r) => s2 + Object.values(r.days).filter((v) => v === '대기').length, 0)}일)</h2>
+      ${pend.map((r) => { const ds = Object.entries(r.days).filter(([, v]) => v === '대기').map(([d]) => +d).sort((a, b) => a - b);
+        return `<div class="offRow"><b>${esc(r.name)}</b><span class="row">${ds.map((d) => { const clash = reqs.some((o) => o.uid !== r.uid && o.days?.[d] === '대기') || Object.keys(sch.cells).some((u) => u !== r.uid && codeOf(sch.cells[u]?.[d]));
+          return `<span class="offDay ${clash ? 'clash' : ''}" title="${clash ? '같은 날 쉬는 사람이 있어요' : ''}">${m}/${d}(${'일월화수목금토'[new Date(y, m - 1, d).getDay()]}) <button class="ghost sm" data-oa="${r.id}:${d}">승인</button><button class="ghost sm" data-or="${r.id}:${d}">반려</button></span>`; }).join('')}</span>
+          <button class="primary sm" data-oall="${r.id}">모두 승인</button></div>`; }).join('')}
+      <p class="muted sm">빨간 테두리 날짜는 같은 날 이미 쉬거나 신청한 사람이 있는 날이에요.</p></section>` : ''}
+    <div class="calWrap"><table class="cal"><tr>${'일월화수목금토'.split('').map((w, i) => `<th class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</th>`).join('')}</tr>
+      ${Array.from({ length: cells.length / 7 }, (_, w) => `<tr>${cells.slice(w * 7, w * 7 + 7).map(dayHtml).join('')}</tr>`).join('')}</table></div>
+    <div class="legend sm"><span class="ln l-비번"><span>비번</span></span> 승인된 비번 <span class="ln l-연차"><span>연차</span></span> 승인된 휴가 <span class="ln l-wait"><span>신청</span></span> 승인 대기 · <em class="mine">내 이름</em></div>
+    <section class="card"><h3>내 신청 (${m}월)</h3><p>${Object.entries(mine.days || {}).sort((a, b) => a[0] - b[0]).map(([d, v]) => `<span class="offDay ${v === '승인' ? 'ok' : v === '반려' ? 'no' : ''}">${m}/${d} ${v}</span>`).join(' ') || '<span class="muted">아직 없어요.</span>'}</p></section>`);
+  document.getElementById('prev').onclick = () => go('work', { tab: 'offreq', month: shift(-1) });
+  document.getElementById('next').onclick = () => go('work', { tab: 'offreq', month: shift(1) });
+  const saveReq = async (r) => { const pending = Object.values(r.days).filter((v) => v === '대기').length;
+    await setDoc(doc(db, 'offReqs', r.id), { month, uid: r.uid, name: r.name, days: r.days, pending, updatedAt: serverTimestamp() }); };
+  $app.querySelectorAll('td.pick').forEach((td) => td.onclick = async () => {
+    const d = td.dataset.day; const cur = mine.days?.[d]; const sc = codeOf(sch.cells[me.uid]?.[d]);
+    if (cur === '승인' || sc) return toast(sc ? `이미 근무표에 ${sc}(으)로 들어가 있어요. 바꾸려면 총괄실장님께 말씀해 주세요` : '이미 승인된 날이에요');
+    const days = { ...(mine.days || {}) }; if (cur === '대기') delete days[d]; else days[d] = '대기';
+    try { await saveReq({ ...mine, days }); hcache = null; toast(cur === '대기' ? '신청을 취소했어요' : `${m}/${d} 비번을 신청했어요`); go('work', { tab: 'offreq', month }); }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+  const decide = async (id, ds, ok) => {
+    const r = reqs.find((x) => x.id === id); const days = { ...r.days }; ds.forEach((d) => { days[d] = ok ? '승인' : '반려'; });
+    if (ok) { // 근무표에 비번 넣기
+      const ref = doc(db, 'schedules', month); const cur = (await getDoc(ref)).data() || { people: [], cells: {}, holidays: {} };
+      cur.people ||= []; cur.cells ||= {}; if (!cur.people.some((p) => p.uid === r.uid)) cur.people.push({ uid: r.uid, name: r.name, team: '' });
+      cur.cells[r.uid] = { ...(cur.cells[r.uid] || {}) }; ds.forEach((d) => { cur.cells[r.uid][d] = '비번'; });
+      await setDoc(ref, { ...cur, updatedAt: serverTimestamp(), updatedBy: me.name });
+    }
+    await saveReq({ ...r, days }); hcache = null; toast(ok ? '승인했어요 · 근무표에 넣었어요' : '반려했어요'); go('work', { tab: 'offreq', month });
+  };
+  $app.querySelectorAll('[data-oa]').forEach((b) => b.onclick = () => { const [id, d] = b.dataset.oa.split(':'); decide(id, [d], true); });
+  $app.querySelectorAll('[data-or]').forEach((b) => b.onclick = () => { const [id, d] = b.dataset.or.split(':'); decide(id, [d], false); });
+  $app.querySelectorAll('[data-oall]').forEach((b) => b.onclick = () => { const r = reqs.find((x) => x.id === b.dataset.oall); decide(r.id, Object.entries(r.days).filter(([, v]) => v === '대기').map(([d]) => d), true); });
 }
 
 // 연차 대시보드 (한 사람)
