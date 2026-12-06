@@ -5096,8 +5096,9 @@ async function renderNotice() {
   const boss = canNotice();
   let people = [], allReads = {};
   if (boss) {
-    const [ps, rs] = await Promise.all([loadPeople(), getDocs(collection(db, 'noticeReads'))]);
-    people = ps.filter((p) => p.status === 'active' && (p.work || '재직') !== '퇴사');
+    // 읽음 현황 대상: 가입·재직 중인 직원 (직원 이름 목록 — 팀장도 읽을 수 있어요)
+    const [ps, rs] = await Promise.all([loadStaffList(), getDocs(collection(db, 'noticeReads')).catch(() => ({ docs: [] }))]);
+    people = ps;
     rs.docs.forEach((d) => { allReads[d.id] = d.data(); });
   }
   const editing = sub?.edit !== undefined ? (list.find((n) => n.id === sub.edit) || {}) : null;
