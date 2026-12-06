@@ -3995,6 +3995,20 @@ async function renderOffReq() {
   const [ss, rs] = await Promise.all([getDoc(doc(db, 'schedules', month)), getDocs(query(collection(db, 'offReqs'), where('month', '==', month)))]);
   const sch = ss.exists() ? ss.data() : { people: [], cells: {}, holidays: {} }; sch.cells ||= {}; sch.people ||= []; sch.holidays ||= {};
   const reqs = rs.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const gsnap = await getDoc(doc(db, 'settings', 'leaveGroups')).catch(() => null);
+  const groups = gsnap?.exists() ? (gsnap.data().groups || []) : [];
+  const boss0 = canApprove();
+  const lvAll = boss0 && groups.length ? (await loadLeaves()).filter((l) => ['승인', '대기'].includes(l.status) && l.start <= `${month}-31` && (l.end || l.start) >= `${month}-01`) : [];
+  // 업무 겹침 묶음: 그날 같은 묶음 사람이 비번(승인·신청)이나 휴가(승인·신청)인지
+  const groupClash = (uid, d) => { const ds = `${month}-${pad(d)}`, out = [];
+    groups.filter((g) => (g.uids || []).includes(uid)).forEach((g) => g.uids.filter((u) => u !== uid).forEach((u) => {
+      const who = sch.people.find((p) => p.uid === u)?.name || reqs.find((r) => r.uid === u)?.name || lvAll.find((l) => l.uid === u)?.name || '';
+      const c = codeOf(sch.cells[u]?.[d]);
+      if (c) out.push(`${g.name}: ${who} ${c}`);
+      else if (reqs.find((r) => r.uid === u && r.days?.[d] === '대기')) out.push(`${g.name}: ${who} 비번 신청 중`);
+      else { const l = lvAll.find((x) => x.uid === u && x.status === '대기' && x.start <= ds && (x.end || x.start) >= ds); if (l) out.push(`${g.name}: ${who} ${l.type} 신청 중`); }
+    }));
+    return [...new Set(out)]; };
   const mine = reqs.find((r) => r.uid === me.uid) || { id: `${month}__${me.uid}`, month, uid: me.uid, name: me.name, days: {} };
   const boss = canApprove();
   const hol = (d) => sch.holidays[d] || HOLIDAYS[`${month}-${pad(d)}`] || '';
@@ -4020,9 +4034,11 @@ async function renderOffReq() {
     <p class="muted sm">날짜를 누르면 그날 <b>내 비번</b>을 신청하고, 다시 누르면 취소돼요. 비번은 <b>한 주(월~토)에 1개</b>까지예요. 점선 칸은 다른 사람이 신청 중인 비번이라 겹치는지 미리 볼 수 있어요. 승인되면 근무표에 들어가요.</p>
     ${boss && pend.length ? `<section class="card warn"><h2>승인 대기 (${pend.reduce((s2, r) => s2 + Object.values(r.days).filter((v) => v === '대기').length, 0)}일)</h2>
       ${pend.map((r) => { const ds = Object.entries(r.days).filter(([, v]) => v === '대기').map(([d]) => +d).sort((a, b) => a - b);
+        const gw = ds.map((d) => ({ d, w: groupClash(r.uid, d) })).filter((x) => x.w.length);
         return `<div class="offRow"><b>${esc(r.name)}</b><span class="row">${ds.map((d) => { const clash = reqs.some((o) => o.uid !== r.uid && o.days?.[d] === '대기') || Object.keys(sch.cells).some((u) => u !== r.uid && codeOf(sch.cells[u]?.[d]));
           return `<span class="offDay ${clash ? 'clash' : ''}" title="${clash ? '같은 날 쉬는 사람이 있어요' : ''}">${m}/${d}(${'일월화수목금토'[new Date(y, m - 1, d).getDay()]}) <button class="ghost sm" data-oa="${r.id}:${d}">승인</button><button class="ghost sm" data-or="${r.id}:${d}">반려</button></span>`; }).join('')}</span>
-          <button class="primary sm" data-oall="${r.id}">모두 승인</button></div>`; }).join('')}
+          <button class="primary sm" data-oall="${r.id}">모두 승인</button></div>
+          ${gw.length ? `<div class="lvWarn">⚠️ 업무가 겹쳐요: ${gw.map((x) => `${m}/${x.d} — ${x.w.map(esc).join(', ')}`).join(' · ')}</div>` : ''}`; }).join('')}
       <p class="muted sm">빨간 테두리 날짜는 같은 날 이미 쉬거나 신청한 사람이 있는 날이에요.</p></section>` : ''}
     <div class="calWrap"><table class="cal"><tr>${'일월화수목금토'.split('').map((w, i) => `<th class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</th>`).join('')}</tr>
       ${Array.from({ length: cells.length / 7 }, (_, w) => `<tr>${cells.slice(w * 7, w * 7 + 7).map(dayHtml).join('')}</tr>`).join('')}</table></div>
@@ -4047,6 +4063,7 @@ async function renderOffReq() {
         return codeOf(src.cells[dd]) === '비번' || ['대기', '승인'].includes(src.days[dd]); });
       if (taken.length) { const t = taken[0]; return alert(`비번은 한 주(월~토)에 1개만 신청할 수 있어요.\n이번 주에는 ${t.getMonth() + 1}/${t.getDate()}에 이미 비번이 있어요. 바꾸려면 그 날을 먼저 눌러 취소해 주세요.`); }
     }
+    if (cur !== '대기') { const w = groupClash(me.uid, +d); if (w.length && !confirm(`업무가 겹치는 사람이 그날 쉬어요.\n${w.join('\n')}\n\n그래도 신청할까요? (승인할 때 확인돼요)`)) return; }
     const days = { ...(mine.days || {}) }; if (cur === '대기') delete days[d]; else days[d] = '대기';
     try { await saveReq({ ...mine, days }); hcache = null; toast(cur === '대기' ? '신청을 취소했어요' : `${m}/${d} 비번을 신청했어요`); go('work', { tab: 'offreq', month }); }
     catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
@@ -4352,12 +4369,23 @@ async function renderLeaveAll() {
   const pending = leaves.filter((l) => l.status === '대기');
   const gs = await getDoc(doc(db, 'settings', 'leaveGroups')).catch(() => null);
   const groups = gs?.exists() ? (gs.data().groups || []) : [];
+  // 대기 중인 휴가 기간의 근무표 비번(승인)과 비번 신청(대기)도 같이 봐요
+  const pMonths = [...new Set(pending.flatMap((l) => dayRange(l.start, l.end || l.start).map((d) => d.slice(0, 7))))];
+  const offInfo = {};
+  if (groups.length) await Promise.all(pMonths.map(async (mo) => { const [sc, rq] = await Promise.all([getDoc(doc(db, 'schedules', mo)).catch(() => null), getDocs(query(collection(db, 'offReqs'), where('month', '==', mo))).catch(() => ({ docs: [] }))]);
+    offInfo[mo] = { cells: sc?.exists() ? (sc.data().cells || {}) : {}, reqs: rq.docs.map((x) => x.data()) }; }));
   const conflictsOf = (l) => { const out = [];
-    groups.filter((g) => (g.uids || []).includes(l.uid)).forEach((g) => leaves.forEach((o) => {
-      if (o.id === l.id || o.uid === l.uid || !g.uids.includes(o.uid) || !['승인', '대기'].includes(o.status)) return;
-      if (o.start <= (l.end || l.start) && (o.end || o.start) >= l.start) out.push({ g, o }); }));
-    return out; };
-  const warnHtml = (l) => { const c = conflictsOf(l); return c.length ? `<div class="lvWarn">⚠️ 업무가 겹쳐요: ${c.map(({ g, o }) => `<b>${esc(g.name)}</b> 묶음의 ${esc(o.name)} 님 ${o.start}${o.end && o.end !== o.start ? '~' + o.end : ''} ${esc(o.type)} (${o.status === '승인' ? '승인됨' : '신청 중'})`).join(' · ')}</div>` : ''; };
+    groups.filter((g) => (g.uids || []).includes(l.uid)).forEach((g) => {
+      leaves.forEach((o) => {
+        if (o.id === l.id || o.uid === l.uid || !g.uids.includes(o.uid) || !['승인', '대기'].includes(o.status)) return;
+        if (o.start <= (l.end || l.start) && (o.end || o.start) >= l.start) out.push(`<b>${esc(g.name)}</b> 묶음의 ${esc(o.name)} 님 ${o.start}${o.end && o.end !== o.start ? '~' + o.end : ''} ${esc(o.type)} (${o.status === '승인' ? '승인됨' : '신청 중'})`); });
+      dayRange(l.start, l.end || l.start).forEach((ds) => { const info = offInfo[ds.slice(0, 7)]; if (!info) return; const dd = String(+ds.slice(8));
+        g.uids.filter((u) => u !== l.uid).forEach((u) => {
+          if (codeOf(info.cells[u]?.[dd]) === '비번') out.push(`<b>${esc(g.name)}</b> 묶음의 ${esc(info.reqs.find((r) => r.uid === u)?.name || people.find((p) => p.uid === u)?.name || '')} 님 ${ds} 비번 (승인됨)`);
+          const rq = info.reqs.find((r) => r.uid === u && r.days?.[dd] === '대기'); if (rq) out.push(`<b>${esc(g.name)}</b> 묶음의 ${esc(rq.name)} 님 ${ds} 비번 (신청 중)`); }); });
+    });
+    return [...new Set(out)]; };
+  const warnHtml = (l) => { const c = conflictsOf(l); return c.length ? `<div class="lvWarn">⚠️ 업무가 겹쳐요: ${c.join(' · ')}</div>` : ''; };
   const org = await loadOrg();
   const tm = {}, deptOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { tm[m.name] = m.title || ''; deptOf[m.name] = g.name; }));
   const rows = people.filter((p) => !noLeave(p, tm)).map((p) => ({ p, b: balanceOf(p, leaves) }))
