@@ -230,7 +230,6 @@ function categories() {
     { key: 'manual', label: '원내매뉴얼', icon: '📘', show: isBiz, items: [   // 준비 중: 관리자·총괄실장만
       ['manual', '홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
       ['eduprog', '원내 교육 프로그램', '🎓', '원내 교육 목록에서 수강 여부를 체크하고 신청해요.'],
-      ['m:check', '진료 준비 체크리스트', '✅', '접수부터 환자 교체까지 순서대로 확인해요.'],
       ['m:notes', '직원 성찰노트', '📝', '실수와 개선 계획을 함께 나눠요.'],
       ['m:log', '매뉴얼 업데이트 리뷰', '🔄', '언제 무엇이 바뀌었는지 봐요.'],
       ['m:req', '개선 요청', '💬', '매뉴얼에 대한 의견을 남겨요.']
@@ -3097,9 +3096,10 @@ function manualSide(key) {
   try { open = JSON.parse(localStorage.getItem('mOpen') || '{}'); } catch (e) { /* 무시 */ }
   const curId = key.startsWith('mp:') ? key.slice(3) : null;
   const curG = curId && c.pages[curId]?.group;
+  const checkGroup = (c.tree.groups.find((g) => g.name.replace(/\s/g, '') === '공통') || c.tree.groups.find((g) => /공통/.test(g.name)) || c.tree.groups[0])?.name;
   const groups = c.tree.groups.map((g) => {
     const ps = mPages().filter((p) => p.group === g.name).sort(mSort);
-    if (!ps.length && !can.editManual()) return '';
+    if (!ps.length && g.name !== checkGroup && !can.editManual()) return '';
     // 작은 제목(sub)별로 한 번 더 열고 닫기
     const runs = [];
     ps.forEach((p) => { const sname = p.sub || ''; const last = runs[runs.length - 1]; if (last && last.sub === sname) last.ps.push(p); else runs.push({ sub: sname, ps: [p] }); });
@@ -3110,8 +3110,10 @@ function manualSide(key) {
       const sOpen = open[k] || r.ps.some((p) => p.id === curId);
       return `<details class="msubg" data-g="${esc(k)}" ${sOpen ? 'open' : ''}><summary>${esc(r.sub)} <small>${r.ps.length}</small></summary>${r.ps.map((p) => pbtn(p, 'deep')).join('')}</details>`;
     }).join('');
-    const isOpen = open[g.name] || curG === g.name;
-    return `<details class="mgrp" data-g="${esc(g.name)}" ${isOpen ? 'open' : ''}><summary>${esc(g.name)} <small>${ps.length}</small></summary>${items || '<p class="muted sm">페이지 없음</p>'}</details>`;
+    // 진료 준비 체크리스트는 '공통' 묶음 맨 위에 둬요
+    const chk = g.name === checkGroup ? `<button data-k="m:check" class="mi ${key === 'm:check' ? 'on' : ''}">✅ ${esc(c.pages._check?.title || '진료 준비 체크리스트')}</button>` : '';
+    const isOpen = open[g.name] || curG === g.name || (chk && key === 'm:check');
+    return `<details class="mgrp" data-g="${esc(g.name)}" ${isOpen ? 'open' : ''}><summary>${esc(g.name)} <small>${ps.length + (chk ? 1 : 0)}</small></summary>${chk}${items || (chk ? '' : '<p class="muted sm">페이지 없음</p>')}</details>`;
   }).join('');
   return `<div class="mtree"><details class="mtreeWrap" open><summary class="mtreeHead">📚 매뉴얼 목차</summary>
     <input class="msearch" id="msearch" placeholder="🔍 매뉴얼 검색">
