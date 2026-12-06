@@ -5505,7 +5505,7 @@ async function renderLog() {
     <div class="row between"><div><p class="eyebrow">WORK LOG</p><h1>📋 업무일지</h1></div>${!editing && !isCommon() ? '<button class="primary" id="tNew">+ 업무 올리기</button>' : ''}</div>
     <p class="muted sm">전직원 업무는 모두 "확인"하면, 담당자를 정한 업무는 담당자가 "완료"하면 자동으로 완료 업무로 옮겨져요.</p>
     ${editing ? `<section class="card"><h3>${editing.id ? '업무 수정' : '새 업무'}</h3>
-      <label>구분<select id="tC">${TASK_CATS.map((c) => `<option ${c === (editing.cat || '업무관련') ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label>구분<select id="tC">${[...TASK_CATS, ...(editing.cat && !TASK_CATS.includes(editing.cat) ? [editing.cat] : [])].map((c) => `<option ${c === (editing.cat || '업무관련') ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
       <label>내용<textarea id="tT" rows="5" placeholder="예) 디톡시온 재고 1앰플 남음. 주문 부탁드려요.">${esc(editing.text || '')}</textarea></label>
       <label>담당자</label>
       <div class="chips" id="tTo"><button type="button" class="chip ${editing.to === 'all' ? 'on' : ''}" data-to="all">전직원</button>${staff.map((p) => `<button type="button" class="chip ${sel.has(p.uid) ? 'on' : ''}" data-to="${p.uid}">${esc(p.name)}</button>`).join('')}</div>
