@@ -5131,7 +5131,7 @@ async function renderOrg() {
     const person = (m, gid, mi) => `<div class="op ${moving ? 'dragOn' : ''}" data-gid="${gid}" data-mi="${mi}"><div>${moving ? '<span class="grip">⠿</span>' : ''}<b>${esc(m.name)}</b>${m.title ? `<span class="tag">${esc(m.title)}</span>` : ''}</div>
       ${m.rr ? `<p>${esc(m.rr)}</p>` : ''}${m.duty ? `<p class="muted">🔧 ${esc(m.duty)}</p>` : ''}${m.backup ? `<p class="muted">🤝 휴무 시 인계: ${esc(m.backup)}</p>` : ''}</div>`;
     const T = orgTree(org);
-    const card = (g, cls) => `<div class="og ${cls} ${moving ? 'dropOn' : ''}" data-gid="${g.id}"><div class="ogh">${esc(g.name)} <small>${(g.members || []).length}명</small></div>${(g.members || []).map((m, mi) => person(m, g.id, mi)).join('')}${moving && !(g.members || []).length ? '<div class="op empty muted sm">여기로 끌어다 놓으세요</div>' : ''}</div>`;
+    const card = (g, cls) => `<div class="og ${cls} ${moving ? 'dropOn' : ''}" data-gid="${g.id}"><div class="ogh">${esc(g.name)}${(g.members || []).length ? ` <small>${(g.members || []).length}명</small>` : ''}</div>${(g.members || []).map((m, mi) => person(m, g.id, mi)).join('')}${moving && !(g.members || []).length ? '<div class="op empty muted sm">여기로 끌어다 놓으세요</div>' : ''}</div>`;
     const node = (g, depth) => {
       const kids = T.kids(g.id), sides = T.sides(g.id);
       return `<li><div class="nodeBox">${card(g, depth === 0 ? 'doc' : '')}
