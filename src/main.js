@@ -60,7 +60,11 @@ async function loadTheme() {
   applyTheme();
 }
 function brand(cls = '') {
-  return `<div class="brand ${cls}">${theme.logo ? `<img src="${theme.logo}" alt="">` : ''}${esc(theme.clinicName)}<span>직원포털</span></div>`;
+  // 화면 설정에서 로고를 따로 올리지 않았으면 플레르치과 기본 로고를 써요
+  if (!theme.logo) return cls === 'small'
+    ? `<div class="brand small brandImg"><img src="logo-h.png" alt="${esc(theme.clinicName)}"><span>직원포털</span></div>`
+    : `<div class="brand brandImg ${cls}"><img class="logoV" src="logo-v.png" alt="${esc(theme.clinicName)}"><span>직원포털</span></div>`;
+  return `<div class="brand ${cls}"><img src="${theme.logo}" alt="">${esc(theme.clinicName)}<span>직원포털</span></div>`;
 }
 
 const $app = document.getElementById('app');
@@ -323,7 +327,7 @@ function renderHome() {
     { label: '내 계정', icon: '👤', items: [...MY_ITEMS, ...GLOBAL_ADMIN()].filter((i) => !isCommon() || !PERSONAL.includes(i[0])) }];
   const now = new Date();
   shell(`
-    <div class="welcome sm2">${theme.logo ? `<img src="${theme.logo}" alt="">` : `<span class="badge">${esc((theme.clinicName || '치')[0])}</span>`}
+    <div class="welcome sm2"><img class="${theme.logo ? '' : 'mark'}" src="${theme.logo || 'mark.png'}" alt="">
       <p>${isCommon() ? `<b>${esc(theme.clinicName || '')}</b> 공용 화면이에요.` : `<b>${esc(me.name)}</b> ${ROLES[me.role]}님, 안녕하세요.`}<br><span class="muted sm">${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일</span></p></div>
     <div id="today"><section class="card"><p class="muted">오늘 소식을 불러오는 중…</p></section></div>
     <h2 class="catHead">전체 메뉴</h2>

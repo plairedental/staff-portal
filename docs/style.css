@@ -989,3 +989,11 @@ section.task.unread { border-left: 4px solid var(--c); }
 .rhTbl td.no { color: #dc2626; font-weight: 800; background: #fef2f2; }
 .rhTbl td.na { color: #cbd5e1; }
 .rhTbl th.sun { color: #dc2626; }
+/* 기본 로고 */
+.brandImg img { border-radius: 0; margin: 0; }
+.brand.small.brandImg { display: flex; align-items: center; gap: .5rem; }
+.brand.small.brandImg img { width: auto; height: 40px; }
+.brand.brandImg .logoV { display: block; width: 210px; height: auto; margin: 0 auto .6rem; }
+.auth .brand.brandImg .logoV { width: 210px; height: auto; }
+.welcome img.mark { border-radius: 0; object-fit: contain; }
+@media (max-width: 760px) { .brand.small.brandImg img { height: 28px; } .brand.small.brandImg span { display: none; } }
