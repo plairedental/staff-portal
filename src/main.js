@@ -3211,7 +3211,7 @@ async function renderManualPage(id) {
     <p class="muted sm">${p.updatedAt ? '최종 수정 ' + dstr(p.updatedAt) : ''}${p.updatedBy ? ' · ' + esc(p.updatedBy) : ''}<span class="chkProg"></span></p>
     <article class="mdoc" id="mdoc">${cleanHtml(p.body)}</article>
     ${special ? '' : `<div class="row mfoot">${isCommon() ? '' : '<button id="note">📝 이 매뉴얼로 성찰노트 쓰기</button>'}<button id="req" class="ghost">💬 개선 요청하기</button></div>
-    <section class="card"><h3>🔄 이 페이지 업데이트 기록</h3><div id="plog" class="muted sm">불러오는 중…</div></section>`}`);
+    ${can.editManual() ? '<section class="card"><h3>🔄 이 페이지 업데이트 기록 <small class="muted">(관리자만 보여요)</small></h3><div id="plog" class="muted sm">불러오는 중…</div></section>' : ''}`}`);
   document.getElementById('backBtn')?.addEventListener('click', () => navDepth > 0 ? history.back() : go('eduprog'));
   const root = document.getElementById('mdoc');
   const n = bindChecks(root, id);
@@ -3221,7 +3221,7 @@ async function renderManualPage(id) {
   document.getElementById('edit')?.addEventListener('click', () => go('manual', { edit: id }));
   document.getElementById('note')?.addEventListener('click', () => go('manual', { tab: 'notes', write: id }));
   document.getElementById('req')?.addEventListener('click', () => go('manual', { tab: 'req', write: id }));
-  if (!special) {
+  if (!special && document.getElementById('plog')) {
     const logs = await getMLogs();
     const mine = logs.filter((l) => l.pageId === id && l.status === 'applied');
     document.getElementById('plog').innerHTML = mine.map((l) => `<div class="logRow"><b>${dstr(l.at)}</b> ${esc(l.summary)}${l.basis ? ` <span class="cite2">(근거: ${esc(l.basis)})</span>` : ''} <span class="muted">· ${esc(l.by || '')}</span></div>`).join('') || '아직 기록이 없어요.';
