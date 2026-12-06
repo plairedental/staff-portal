@@ -1,5 +1,5 @@
 // 플레르치과 직원 포털 — 휴대폰 알림 보내기 (Cloud Run functions, 진입점: notify)
-// 포털에서 공지를 올린 사람이 호출해요. 로그인 정보를 확인하고, 공지 작성 권한이 있을 때만 보내요.
+// 포털에서 공지를 올리거나(공지 권한자) 연차·비번·서류·면담을 신청한 사람이 호출해요. 로그인과 권한을 서버에서 다시 확인해요.
 const functions = require('@google-cloud/functions-framework');
 const admin = require('firebase-admin');
 admin.initializeApp();
@@ -7,6 +7,18 @@ const db = admin.firestore();
 const ORIGIN = 'https://plairedental.github.io';
 const PORTAL = ORIGIN + '/staff-portal/';
 const SENDERS = ['admin', 'chief', 'leader'];
+// 신청 종류: 어느 컬렉션, 기다리는 상태인지, 누구에게 보낼지
+const REQ = {
+  leave: { col: 'leaves', to: ['admin', 'chief'], hash: 'leave', title: '🌴 연차 승인 요청', waiting: (x) => x.status === '대기', key: () => 'new',
+    body: (x) => `${x.name || ''} · ${x.type || ''} ${x.start || ''}${x.end && x.end !== x.start ? '~' + x.end : ''}` },
+  offreq: { col: 'offReqs', to: ['admin', 'chief'], hash: 'offreq', title: '📝 비번 신청', waiting: (x) => (x.pending || 0) > 0, every: 2 * 60 * 1000,
+    key: (x) => Object.keys(x.days || {}).filter((d) => x.days[d] === '대기').sort().join(','),
+    body: (x) => `${x.name || ''} · ${String(x.month || '').slice(5).replace(/^0/, '')}월 ${Object.keys(x.days || {}).filter((d) => x.days[d] === '대기').sort((a, b) => a - b).join(', ')}일 승인 대기` },
+  doc: { col: 'docReqs', to: ['admin'], hash: 'docs', title: '📨 서류 발급 신청', waiting: (x) => x.status === '신청', key: () => 'new',
+    body: (x) => `${x.name || ''} · ${x.type || ''}${x.needDate ? ' (' + x.needDate + '까지)' : ''}` },
+  meet: { col: 'meetReqs', to: ['admin'], hash: 'meet', title: '🗣️ 면담 신청', waiting: (x) => x.turn === 'admin' && x.status !== '완료', key: (x) => 'm' + (x.msgs || []).length,
+    body: (x) => `${x.name || ''}${(x.msgs || []).length ? ' · 일정에 답했어요' : ' · 새 면담 신청'}${x.topic ? ' — ' + String(x.topic).slice(0, 40) : ''}` }
+};
 
 functions.http('notify', async (req, res) => {
   res.set('Access-Control-Allow-Origin', ORIGIN);
@@ -19,11 +31,23 @@ functions.http('notify', async (req, res) => {
     const u = await admin.auth().verifyIdToken(idToken);
     const meDoc = await db.doc('users/' + u.uid).get();
     const me = meDoc.data() || {};
-    if (me.status !== 'active' || !SENDERS.includes(me.role)) return res.status(403).json({ error: 'forbidden' });
+    if (me.status !== 'active' || me.role === 'common') return res.status(403).json({ error: 'forbidden' });
 
     const { kind, id, test } = req.body || {};
-    let title, body, link = PORTAL, tag;
-    if (test) { title = '🔔 알림 시험'; body = '포털 알림이 잘 도착했어요.'; tag = 'test'; }
+    let title, body, link = PORTAL, tag, toRoles = null;
+    if ((test || kind === 'notice') && !SENDERS.includes(me.role)) return res.status(403).json({ error: 'forbidden' });
+    const R = REQ[kind];
+    if (R) {
+      // 신청 알림: 신청한 본인만 부를 수 있고, 같은 신청은 한 번만 (비번은 바뀐 날짜가 있을 때, 2분에 한 번까지)
+      if (typeof id !== 'string' || !id || id.includes('/')) return res.status(400).json({ error: 'bad id' });
+      const ref = db.doc(R.col + '/' + id);
+      const x = (await ref.get()).data();
+      if (!x || x.uid !== u.uid || !R.waiting(x)) return res.json({ sent: 0, skip: true });
+      const key = R.key(x);
+      if (x.pushedKey === key && (!R.every || Date.now() - (x.pushedAt?.toMillis?.() || 0) < R.every)) return res.json({ sent: 0, already: true });
+      await ref.update({ pushedKey: key, pushedAt: admin.firestore.FieldValue.serverTimestamp() });
+      title = R.title; body = R.body(x, me); link = PORTAL + '#' + R.hash; tag = kind + '_' + id; toRoles = R.to;
+    } else if (test) { title = '🔔 알림 시험'; body = '포털 알림이 잘 도착했어요.'; tag = 'test'; }
     else if (kind === 'notice' && typeof id === 'string' && id) {
       const ref = db.doc('notices/' + id);
       const n = (await ref.get()).data();
@@ -38,6 +62,11 @@ functions.http('notify', async (req, res) => {
     const snap = await db.collection('pushTokens').get();
     let docs = snap.docs;
     if (test) docs = docs.filter((d) => d.data().uid === u.uid);   // 시험은 나에게만
+    if (toRoles) {   // 신청은 처리할 사람(원장·총괄실장)에게만
+      const us = await db.collection('users').where('role', 'in', toRoles).get();
+      const ok = new Set(us.docs.filter((d) => d.data().status === 'active').map((d) => d.id));
+      docs = docs.filter((d) => ok.has(d.data().uid));
+    }
     const tokens = docs.map((d) => d.id);
     if (!tokens.length) return res.json({ sent: 0, fail: 0 });
     let sent = 0, fail = 0;

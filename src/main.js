@@ -68,6 +68,11 @@ async function sendPush(payload) {
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 }
+// 신청 알림(연차·비번·서류·면담): 조용히 보내고, 실패해도 신청은 그대로 돼요
+const pushReq = (kind, id) => { if (pushOn()) sendPush({ kind, id }).catch((e) => console.warn('push', e)); };
+let offPushT = null, offPushId = null;
+const flushOffPush = () => { if (offPushT) { clearTimeout(offPushT); offPushT = null; pushReq('offreq', offPushId); } };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOffPush(); });
 function pushBanner() {
   const st = pushState();
   if (localStorage.getItem('pushHide') === '1') return '';
@@ -1817,7 +1822,9 @@ function bindReqCards(list, side, again) {
   const find = (id) => list.find((x) => x.id === id);
   const upd = async (id, data, msg) => {
     const r = find(id); const msgs = [...(r.msgs || [])]; if (msg) msgs.push({ by: name, text: msg, at: new Date().toISOString() });
-    await updateDoc(doc(db, 'meetReqs', id), { ...data, msgs, updatedAt: serverTimestamp() }); await countMeetPending(); again();
+    await updateDoc(doc(db, 'meetReqs', id), { ...data, msgs, updatedAt: serverTimestamp() });
+    if (data.turn === 'admin' && r.uid === me.uid) pushReq('meet', id);
+    await countMeetPending(); again();
   };
   $app.querySelectorAll('[data-rq-ok]').forEach((b) => b.onclick = () => { const id = b.dataset.rqOk; const v = $app.querySelector(`input[name="pick_${id}"]:checked`)?.value; if (!v) return toast('시간을 골라 주세요'); upd(id, { status: '확정', chosen: v, turn: '' }, `${fmtSlot(v)}로 확정했어요`).then(() => toast('확정했어요')); });
   $app.querySelectorAll('[data-rq-other]').forEach((b) => b.onclick = () => document.getElementById('other_' + b.dataset.rqOther).classList.toggle('hide'));
@@ -1842,7 +1849,8 @@ function bindReqForm(targets, again) {
     if (!uid) return toast('직원을 골라 주세요'); if (!sl.length) return toast('가능한 시간을 하나 이상 넣어 주세요');
     const p = targets ? targets.find((x) => x.uid === uid) : me;
     try {
-      await addDoc(collection(db, 'meetReqs'), { uid, name: p?.name || '', from: targets ? 'admin' : 'staff', topic: document.getElementById('rqTopic').value.trim(), options: sl, turn: targets ? 'staff' : 'admin', status: '조율 중', msgs: [], at: serverTimestamp(), by: me.name });
+      const mref = await addDoc(collection(db, 'meetReqs'), { uid, name: p?.name || '', from: targets ? 'admin' : 'staff', topic: document.getElementById('rqTopic').value.trim(), options: sl, turn: targets ? 'staff' : 'admin', status: '조율 중', msgs: [], at: serverTimestamp(), by: me.name });
+      if (!targets) pushReq('meet', mref.id);
       toast(targets ? '면담 요청을 보냈어요' : '면담을 신청했어요'); await countMeetPending(); again();
     } catch (e) { console.error(e); alert('보내지 못했어요: ' + (e.code || e.message)); }
   };
@@ -3028,7 +3036,8 @@ async function renderDocReq() {
     </section>`);
   document.getElementById('dsend').onclick = async () => {
     const purpose = val('dp'); if (!purpose) return toast('용도를 적어 주세요');
-    await addDoc(collection(db, 'docReqs'), { uid: me.uid, name: me.name, type: val('dt'), purpose, needDate: val('dd'), copies: Number(val('dc')) || 1, note: val('dn'), status: '신청', date: today(), at: serverTimestamp() });
+    const dref = await addDoc(collection(db, 'docReqs'), { uid: me.uid, name: me.name, type: val('dt'), purpose, needDate: val('dd'), copies: Number(val('dc')) || 1, note: val('dn'), status: '신청', date: today(), at: serverTimestamp() });
+    pushReq('doc', dref.id);
     toast('신청했어요. 관리자가 확인 후 발급해 드려요'); renderDocReq();
   };
   $app.querySelectorAll('[data-cancel]').forEach((b) => b.onclick = async () => {
@@ -4188,7 +4197,9 @@ async function renderOffReq() {
   document.getElementById('prev').onclick = () => go('work', { tab: 'offreq', month: shift(-1) });
   document.getElementById('next').onclick = () => go('work', { tab: 'offreq', month: shift(1) });
   const saveReq = async (r) => { const pending = Object.values(r.days).filter((v) => v === '대기').length;
-    await setDoc(doc(db, 'offReqs', r.id), { month, uid: r.uid, name: r.name, days: r.days, pending, updatedAt: serverTimestamp() }); };
+    await setDoc(doc(db, 'offReqs', r.id), { month, uid: r.uid, name: r.name, days: r.days, pending, updatedAt: serverTimestamp() });
+    // 여러 날을 연달아 고를 수 있어서 15초 모았다가 한 번에 알려요
+    if (r.uid === me.uid && pending) { clearTimeout(offPushT); offPushId = r.id; offPushT = setTimeout(flushOffPush, 15000); } };
   $app.querySelectorAll('td.pick').forEach((td) => td.onclick = async () => {
     const d = td.dataset.day; const cur = mine.days?.[d]; const sc = codeOf(sch.cells[me.uid]?.[d]);
     if (cur === '승인' || sc) return toast(sc ? `이미 근무표에 ${sc}(으)로 들어가 있어요. 바꾸려면 총괄실장님께 말씀해 주세요` : '이미 승인된 날이에요');
@@ -4438,6 +4449,7 @@ function bindLeaveForm({ admin, people, after }) {
     const ref = await addDoc(collection(db, 'leaves'), data);
     for (const f of files) await saveLeaveFile(ref.id, p.uid, f);
     if (instant) await stampLeave({ ...data, id: ref.id }, stampCode(data));
+    else if (p.uid === me.uid) pushReq('leave', ref.id);
     toast(instant ? '등록하고 근무표에 반영했어요' : '신청했어요'); after();
   };
 }
@@ -5896,12 +5908,15 @@ async function loadMe(user, rerender = true) {
   if (!rerender) return;
   if (me.status !== 'active' || me.work === '퇴사') return renderWaiting();
   await Promise.all([countDocPending(), countMeetPending(), loadNotices().catch(() => null), loadTasks().catch(() => null), syncStaffList().catch(() => null)]);
-  if (location.hash === '#notice') { history.replaceState(null, '', location.pathname); view = 'notice'; sub = null; }
+  const hk = HASH_KEY[location.hash.slice(1)];
+  if (hk) history.replaceState(null, '', location.pathname);
   render();
+  if (hk) goKey(hk);
   enablePush(false).catch(() => null);   // 이미 허용한 기기는 알림 주소를 새로 고쳐 둬요
 }
 // 알림을 눌러 이미 열린 포털로 들어올 때
-window.addEventListener('hashchange', () => { if (me && location.hash === '#notice') { history.replaceState(null, '', location.pathname); go('notice', { fresh: 1 }); } });
+const HASH_KEY = { notice: 'notice', leave: 'work:all', offreq: 'work:offreq', docs: 'docs', meet: 'meet1' };
+window.addEventListener('hashchange', () => { const hk = HASH_KEY[location.hash.slice(1)]; if (me && hk) { history.replaceState(null, '', location.pathname); goKey(hk); } });
 
 applyTheme();
 loadTheme().then(() => document.querySelectorAll('.brand').forEach((b) => { if (!b.closest('.preview')) b.outerHTML = brand(b.classList.contains('small') ? 'small' : ''); }));
