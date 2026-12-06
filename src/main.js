@@ -231,10 +231,10 @@ function categories() {
       ['manual', '홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
       ['eduprog', '원내 교육 프로그램', '🎓', '원내 교육 목록에서 수강 여부를 체크하고 신청해요.'],
       ['m:notes', '직원 성찰노트', '📝', '실수와 개선 계획을 함께 나눠요.'],
-      ['m:log', '매뉴얼 업데이트 리뷰', '🔄', '언제 무엇이 바뀌었는지 봐요.'],
       ['m:req', '개선 요청', '💬', '매뉴얼에 대한 의견을 남겨요.']
     ], admin: [
       ['m:new', '새 매뉴얼 페이지', '✏️', '새 페이지를 직접 써요.', can.editManual],
+      ['m:log', '매뉴얼 업데이트', '🔄', '언제 무엇이 바뀌었는지 보고 수정 제안을 검토해요.', can.editManual],
       ['m:admin', '목차·가져오기', '🗂️', '목차 순서를 바꾸고 매뉴얼 파일을 가져와요.', can.editManual],
       ['m:gloss', '용어 설명', '📚', '기본기구·레진카처럼 묶음 이름을 누르면 구성품이 보이게 해요.', can.editManual]
     ] },
@@ -3024,7 +3024,7 @@ async function applyRosterRows(rows) {
 // notes: 직원 성찰노트 · manualReqs: 개선 요청
 let mcache = null;            // { pages:{id:page}, tree, pending }
 const mimg = {};              // 이미지 캐시 id → dataURL
-const MTABS = { check: '진료 준비 체크리스트', notes: '직원 성찰노트', log: '매뉴얼 업데이트 리뷰', req: '개선 요청', admin: '목차·가져오기' };
+const MTABS = { check: '진료 준비 체크리스트', notes: '직원 성찰노트', log: '매뉴얼 업데이트', req: '개선 요청', admin: '목차·가져오기' };
 const REQ_ST = ['접수', '검토 중', '반영', '보류'];
 const today = () => ymd(new Date());
 const dstr = (t) => (t?.toDate ? ymd(t.toDate()) : t?.__ts ? ymd(new Date(t.__ts)) : typeof t === 'string' ? t : '');
@@ -3185,7 +3185,7 @@ async function renderManual() {
   const t = sub?.tab;
   if (t === 'check') return renderManualPage('_check');
   if (t === 'notes') return renderNotes();
-  if (t === 'log') return renderMLog();
+  if (t === 'log') return can.editManual() ? renderMLog() : go('manual');
   if (t === 'req') return renderReqs();
   if (t === 'admin' && can.editManual()) return renderMAdmin();
   if (t === 'gloss' && can.editManual()) return renderGloss();
@@ -3397,7 +3397,7 @@ async function renderManualEdit(id) {
     ${editorToolbar()}
     <div class="mdoc editor" id="ed" contenteditable="true">${cleanHtml(p.body)}</div>
     <section class="card form">
-      <label>무엇이 바뀌었나요? <small class="muted">(매뉴얼 업데이트 리뷰에 기록돼요)</small><input id="msum" placeholder="${isNew ? '새 페이지 추가' : '예: 러버댐 클램프 선택 기준 추가'}"></label>
+      <label>무엇이 바뀌었나요? <small class="muted">(매뉴얼 업데이트에 기록돼요)</small><input id="msum" placeholder="${isNew ? '새 페이지 추가' : '예: 러버댐 클램프 선택 기준 추가'}"></label>
       <label>근거 (선택)<input id="mbasis" placeholder="예: 성찰노트 11/20, 원장님 지시, 제품 설명서"></label>
     </section>
     <div class="row"><button class="primary" id="save">저장</button><button class="ghost" id="cancel">취소</button>${!isNew && !special ? '<button class="ghost danger" id="del">🗑️ 페이지 삭제</button>' : ''}</div>`);
@@ -3482,7 +3482,7 @@ async function renderMLog() {
   const pageLink = (l) => mcache.pages[l.pageId] ? `<a href="#" data-pg="${l.pageId}">${esc(l.title || mcache.pages[l.pageId].title)}</a>` : esc(l.title || '');
   shell(`
     <div class="crumb">원내매뉴얼</div>
-    <div class="row between"><div><h1>🔄 매뉴얼 업데이트 리뷰</h1>
+    <div class="row between"><div><h1>🔄 매뉴얼 업데이트</h1>
       <p class="muted">언제, 어떤 내용이, 왜 바뀌었는지 기록돼요.${admin ? ' AI가 제안한 내용은 승인해야 매뉴얼에 반영돼요.' : ''}</p></div>
       ${admin ? '<button class="primary" id="ai">🤖 AI로 내용 추가</button>' : ''}</div>
     ${admin ? `<section class="card"><div class="row between"><h3>승인 대기 ${pend.length}건</h3>${pend.length > 1 ? '<button class="primary sm" id="allOk">전체 승인</button>' : ''}</div>
