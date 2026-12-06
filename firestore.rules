@@ -222,10 +222,21 @@ service cloud.firestore {
         && request.resource.data.status in ['조율 중', '확정', '취소']);
       allow delete: if canMeet();
     }
-    // 공지사항: 모두 읽고, 원장·총괄실장이 써요
+    // 공지사항: 모두 읽고, 원장·총괄실장·팀장이 써요
     match /notices/{id} {
       allow read: if active();
-      allow write: if hasRole(['admin', 'chief']);
+      allow write: if hasRole(['admin', 'chief', 'leader']);
+    }
+    // 업무일지: 모두 읽기, 직원은 누구나 올리기. 수정·삭제는 작성자와 원장·총괄실장,
+    // 다른 사람은 자기 확인 표시(checks의 자기 칸)와 완료 상태만 바꿀 수 있어요
+    match /tasks/{id} {
+      allow read: if active();
+      allow create: if isAdmin() || (staffOnly() && request.resource.data.by == request.auth.uid && request.resource.data.status == '진행중');
+      allow update: if hasRole(['admin', 'chief'])
+        || (staffOnly() && resource.data.by == request.auth.uid)
+        || (staffOnly() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checks', 'status', 'doneAt'])
+            && request.resource.data.checks.diff(resource.data.checks).affectedKeys().hasOnly([request.auth.uid]));
+      allow delete: if hasRole(['admin', 'chief']) || (staffOnly() && resource.data.by == request.auth.uid);
     }
     // 공지 확인 기록: 본인만 쓰고, 본인과 원장·총괄실장이 읽어요
     match /noticeReads/{uid} {
