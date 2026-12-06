@@ -5440,7 +5440,8 @@ async function renderNotice() {
 // ---------- 업무일지 ----------
 // tasks/{id}: cat(구분), text, by/byName(작성자), to('all' 또는 uid 목록), targets(확인할 사람 uid), checks{uid: 시각}, status(진행중/완료), at, doneAt
 // 전직원 업무는 모두 '확인'하면, 담당자 지정 업무는 담당자가 모두 '완료'하면 자동으로 완료 업무로 옮겨져요
-const TASK_CATS = ['업무관련', '기공관련', '요청', '재료/주문', '환자관련', '결제관련', '수리관련', '건의사항', '협업요청', '기타'];
+// 기공은 '원내 기공' 화면에서 따로 관리해요 (예전 '기공관련' 글은 그대로 보여요)
+const TASK_CATS = ['업무관련', '요청', '재료/주문', '환자관련', '결제관련', '수리관련', '건의사항', '협업요청', '기타'];
 let tcache = null, taskMine = 0;
 // 직원 이름 목록(담당자 고르기용): 직원은 다른 사람 정보를 못 읽어서, 원장님이 접속할 때 이름·uid만 따로 저장해 둬요
 async function loadStaffList() { const d = await getDoc(doc(db, 'settings', 'staffList')).catch(() => null); return d?.exists() ? (d.data().list || []) : []; }
