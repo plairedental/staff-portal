@@ -221,6 +221,16 @@ service cloud.firestore {
       allow delete: if canMeet();
     }
     // 면담 전 셀프체크: 본인이 쓰고 관리자가 읽음
+    // 공지사항: 모두 읽고, 원장·총괄실장이 써요
+    match /notices/{id} {
+      allow read: if active();
+      allow write: if hasRole(['admin', 'chief']);
+    }
+    // 공지 확인 기록: 본인만 쓰고, 본인과 원장·총괄실장이 읽어요
+    match /noticeReads/{uid} {
+      allow read: if active() && (request.auth.uid == uid || hasRole(['admin', 'chief']));
+      allow write: if active() && request.auth.uid == uid;
+    }
     match /meetSelf/{uid} {
       allow read: if canMeet() || (active() && request.auth.uid == uid);
       allow create, update: if active() && request.auth.uid == uid;

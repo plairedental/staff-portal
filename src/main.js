@@ -5,7 +5,7 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection,
-  getDocs, query, where, orderBy, serverTimestamp
+  getDocs, query, where, orderBy, limit, serverTimestamp
 } from 'firebase/firestore/lite';
 
 const app = initializeApp({
@@ -184,11 +184,10 @@ function categories() {
       ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', () => me.role === 'admin']
     ] },
     { key: 'perf', label: '성과', icon: '🏅', show: isBiz, items: [   // 미완성: 관리자·총괄실장만
-      ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.'],
-      ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.'],
-      ['eduprog', '원내 교육 프로그램', '🎓', '원내 교육 목록에서 수강 여부를 체크하고 신청해요.']
+      ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.']
     ], admin: [] },
     { key: 'hr', label: '인사관리', icon: '👥', items: [
+      ['notice', '공지사항', '📢', '원내 공지를 보고 확인 버튼을 눌러요.'],
       ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
       ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.'],
       ['work:leave', '내 연차', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
@@ -204,6 +203,8 @@ function categories() {
     ] },
     { key: 'manual', label: '원내매뉴얼', icon: '📘', items: [
       ['manual', '홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
+      ['eduprog', '원내 교육 프로그램', '🎓', '원내 교육 목록에서 수강 여부를 체크하고 신청해요.'],
+      ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.'],
       ['m:check', '진료 준비 체크리스트', '✅', '접수부터 환자 교체까지 순서대로 확인해요.'],
       ['m:notes', '직원 성찰노트', '📝', '실수와 개선 계획을 함께 나눠요.'],
       ['m:log', '매뉴얼 업데이트 리뷰', '🔄', '언제 무엇이 바뀌었는지 봐요.'],
@@ -270,7 +271,7 @@ function shell(content) {
       <aside class="side ${cat.key === 'manual' ? 'mcat' : ''}">
         <div class="sideTop">
           <div class="sideTitle">${cat.icon} ${cat.label}</div>
-          ${cat.items.map((i) => i[0] === 'm:log' && mcache?.pending ? btn(i).replace('</button>', ` <span class="badgeN">${mcache.pending}</span></button>`) : i[0] === 'mymeet' && meetPending && !canMeet() ? btn(i).replace('</button>', ` <span class="badgeN">${meetPending}</span></button>`) : btn(i)).join('')}
+          ${cat.items.map((i) => { const n = { 'm:log': mcache?.pending, mymeet: !canMeet() && meetPending, notice: noticeUnread }[i[0]]; return n ? btn(i).replace('</button>', ` <span class="badgeN">${n}</span></button>`) : btn(i); }).join('')}
           ${cat.key === 'manual' ? manualSide(key) : ''}
         </div>
         <div class="sideBottom">
@@ -311,13 +312,75 @@ window.addEventListener('popstate', (e) => {
 function renderHome() {
   const cats = [...categories().map((c) => ({ ...c, items: [...c.items, ...c.admin.map((i) => [i[0], '🔒 ' + i[1], i[2], i[3]])] })),
     { label: '내 계정', icon: '👤', items: [...MY_ITEMS, ...GLOBAL_ADMIN()] }];
+  const now = new Date();
   shell(`
-    <div class="welcome">${theme.logo ? `<img src="${theme.logo}" alt="">` : `<span class="badge">${esc((theme.clinicName || '치')[0])}</span>`}
-      <p><b>${esc(me.name)}</b> ${ROLES[me.role]}님,<br>${esc(theme.clinicName)}에 오신 것을 환영합니다.</p></div>
+    <div class="welcome sm2">${theme.logo ? `<img src="${theme.logo}" alt="">` : `<span class="badge">${esc((theme.clinicName || '치')[0])}</span>`}
+      <p><b>${esc(me.name)}</b> ${ROLES[me.role]}님, 안녕하세요.<br><span class="muted sm">${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일</span></p></div>
+    <div id="today"><section class="card"><p class="muted">오늘 소식을 불러오는 중…</p></section></div>
+    <h2 class="catHead">전체 메뉴</h2>
     ${cats.map((c) => `
-      <h2 class="catHead">${c.icon} ${c.label}</h2>
+      <h3 class="catHead sub">${c.icon} ${c.label}</h3>
       <div class="cards">${c.items.map(([k, t, i, d]) => `<button class="hcard" data-k="${k}"><span class="ic">${i}</span><b>${t}</b><small>${d}</small></button>`).join('')}</div>`).join('')}`);
   $app.querySelectorAll('main [data-k]').forEach((b) => b.onclick = () => goKey(b.dataset.k));
+  fillToday().catch((e) => { console.error(e); const t = document.getElementById('today'); if (t) t.innerHTML = ''; });
+}
+// 홈 '오늘' — 쉬는 사람 · 내 연차 · 공지 · 처리할 일. 1분 안에 다시 오면 저장해 둔 값을 써요 (읽기 줄이기)
+let hcache = null;
+async function loadToday() {
+  if (hcache && hcache.uid === me.uid && Date.now() - hcache.at < 60000) return hcache;
+  // 오늘이 휴진(일요일·공휴일)이면 다음 진료일 기준으로 보여 줘요
+  const d = new Date(); const isOff = (x) => x.getDay() === 0 || HOLIDAYS[ymd(x)];
+  const closedToday = !!isOff(d); while (isOff(d)) d.setDate(d.getDate() + 1);
+  const ds = ymd(d), month = ds.slice(0, 7), day = d.getDate();
+  const safe = (p) => p.catch(() => null);
+  const mentor = isMentor(), lvMine = me.role !== 'admin' && !noLeave(me);
+  const [sch, nt, myLv, pendLv, pendEdu, pendUsers, ppl] = await Promise.all([
+    safe(getDoc(doc(db, 'schedules', month))), safe(loadNotices()),
+    lvMine ? safe(getDocs(query(collection(db, 'leaves'), where('uid', '==', me.uid)))) : null,
+    canApprove() ? safe(getDocs(query(collection(db, 'leaves'), where('status', '==', '대기')))) : null,
+    mentor ? safe(getDocs(query(collection(db, 'eduStatus'), where('status', 'in', ['신청', '일정 확정', '확인 요청'])))) : null,
+    me.role === 'admin' ? safe(getDocs(query(collection(db, 'users'), where('status', '==', 'pending')))) : null,
+    me.role === 'leader' ? safe(loadPeople()) : null]);
+  // 오늘 쉬는 사람
+  const off = [];
+  if (sch?.exists()) { const sd = sch.data(); (sd.people || []).forEach((p) => { const c = codeOf(sd.cells?.[p.uid]?.[day]); if (c) off.push({ name: p.name, code: c }); }); }
+  // 내 연차
+  let bal = null;
+  if (myLv) bal = balanceOf(me, myLv.docs.map((x) => ({ id: x.id, ...x.data() })));
+  // 처리할 일
+  const todo = [];
+  if (pendUsers?.size) todo.push(['hr', '👤', '가입 승인 대기', pendUsers.size]);
+  if (pendLv?.size) todo.push(['work:all', '🌴', '연차 승인 대기', pendLv.size]);
+  if (me.role === 'admin' && docPending) todo.push(['docs', '📨', '서류 발급 신청', docPending]);
+  if (meetPending) todo.push([canMeet() ? 'meet1' : 'mymeet', '🗣️', canMeet() ? '면담 요청 · 답이 필요해요' : '면담 일정 · 내 답이 필요해요', meetPending]);
+  if (pendEdu) {
+    const team = me.role === 'leader' && me.team ? new Set((ppl || []).filter((p) => p.team === me.team).map((p) => p.uid)) : null;
+    const n = pendEdu.docs.map((x) => x.data()).filter((x) => x.uid !== me.uid && (!team || team.has(x.uid))).length;
+    if (n) todo.push(['eduprog', '🎓', '교육 신청 · 이수 확인 요청', n]);
+  }
+  if (can.editManual() && mcache?.pending) todo.push(['m:log', '🔄', '매뉴얼 수정 제안', mcache.pending]);
+  hcache = { uid: me.uid, at: Date.now(), ds, closedToday, off, bal, todo, notices: nt?.list || [], reads: nt?.reads || {} };
+  return hcache;
+}
+async function fillToday() {
+  const t = await loadToday(); const box = document.getElementById('today'); if (!box || view !== 'home') return;
+  const d = new Date(t.ds + 'T00:00:00');
+  const offTitle = t.closedToday ? `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]}) 쉬는 사람 <small class="muted">· 오늘은 휴진</small>` : '오늘 쉬는 사람';
+  const unread = t.notices.filter((n) => n.by !== me.uid && !t.reads['n_' + n.id]);
+  const show = [...t.notices.filter((n) => n.pin), ...unread.filter((n) => !n.pin)].slice(0, 3);
+  const lvTxt = t.bal?.period ? `<b class="${t.bal.left < 0 ? 'neg' : 'accent'}">${fmtD(t.bal.left)}</b><small>사용기한 ${t.bal.period.last}</small>` : '<b>-</b><small>입사일 등록 필요</small>';
+  box.innerHTML = `
+    ${show.length ? `<section class="card hNotice"><div class="row between"><h3>📢 공지${unread.length ? ` <span class="badgeN">${unread.length}</span>` : ''}</h3><a href="#" data-k="notice" class="sm">전체 보기 →</a></div>
+      ${show.map((n) => { const rd = n.by === me.uid || t.reads['n_' + n.id]; return `<button class="hnRow ${rd ? '' : 'unread'}" data-nopen="${n.id}"><span>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</span><small>${rd ? nDate(n.at) : '<span class="newDot">NEW</span>'}</small></button>`; }).join('')}</section>` : ''}
+    <div class="todayGrid">
+      <section class="card tdCard" data-k="work:schedule"><h4>🗓️ ${offTitle}</h4>
+        ${t.off.length ? `<div class="offList">${t.off.map((o) => `<span>${esc(o.name)} <em>${esc(o.code)}</em></span>`).join('')}</div>` : '<p class="big2">모두 근무</p><small class="muted">근무표 기준</small>'}</section>
+      ${t.bal ? `<section class="card tdCard" data-k="work:leave"><h4>🌴 내 남은 연차</h4><div class="lvNum">${lvTxt}</div></section>` : ''}
+      ${t.todo.length ? `<section class="card tdCard todo"><h4>✅ 처리할 일</h4>
+        ${t.todo.map(([k, i, l, n]) => `<button class="todoRow" data-k="${k}"><span>${i} ${l}</span><b>${n}</b></button>`).join('')}</section>` : ''}
+    </div>`;
+  box.querySelectorAll('[data-k]').forEach((b) => b.onclick = (e) => { e.preventDefault(); goKey(b.dataset.k); });
+  box.querySelectorAll('[data-nopen]').forEach((b) => b.onclick = () => go('notice', { open: b.dataset.nopen }));
 }
 
 async function render() {
@@ -331,9 +394,9 @@ async function render() {
     if (view === 'dash' && isBiz()) return await renderDash();
     if (view === 'meet' && isBiz()) return await renderMeet();
     if (view === 'perf' && isBiz()) return await renderPerfDash();
-    if (view === 'edu' && isBiz()) return await renderEdu();
-    if (view === 'eduprog' && isBiz()) return await renderEduProg();
-    if (view === 'prac' && isBiz()) return await renderPractice();
+    if (view === 'edu') return await renderEdu();
+    if (view === 'eduprog') return await renderEduProg();
+    if (view === 'prac') return await renderPractice();
     if (view === 'daily' && isBiz()) return await renderDaily();
     if (view === 'goods' && isBiz()) return await renderGoods();
     if (view === 'payroll' && me.role === 'admin') return await renderPayroll();
@@ -341,6 +404,7 @@ async function render() {
     if (view === 'docreq') return await renderDocReq();
     if (view === 'meet1' && canMeet()) return await renderMeet1();
     if (view === 'mymeet') return await renderMyMeet();
+    if (view === 'notice') return await renderNotice();
     if (view === 'slips') return await renderMySlips();
     if (view === 'security') return renderSecurity();
     if (view === 'org') return await renderOrg();
@@ -2906,7 +2970,7 @@ async function renderManualPage(id) {
   }
   const crumb = special ? '원내매뉴얼' : `원내매뉴얼 / ${esc(p.group)}${p.sub ? ' / ' + esc(p.sub) : ''}`;
   shell(`
-    ${sub?.back && isBiz() ? `<button id="backBtn" class="ghost sm backBtn">← ${esc(sub.back)}(으)로 돌아가기</button>` : ''}
+    ${sub?.back ? `<button id="backBtn" class="ghost sm backBtn">← ${esc(sub.back)}(으)로 돌아가기</button>` : ''}
     <div class="crumb">${crumb}</div>
     <div class="row between mhead"><h1>${esc(p.title)}${p.code ? ` <small class="code">${esc(p.code)}</small>` : ''}</h1>
       ${can.editManual() ? '<button id="edit">✏️ 편집</button>' : ''}</div>
@@ -4837,6 +4901,87 @@ function shrinkImage(file, max) {
   });
 }
 
+// ---------- 공지사항 ----------
+// notices/{id}: 제목·내용·고정·중요 (원장·총괄실장이 써요)
+// noticeReads/{uid}: n_<공지id> = 확인한 시각 (본인만 쓰고, 원장·총괄실장이 읽음 현황을 봐요)
+const canNotice = () => ['admin', 'chief'].includes(me?.role);
+let ncache = null;          // { at, list, reads } — 한 번 불러오면 2분 동안 다시 읽지 않아요 (읽기 줄이기)
+let noticeUnread = 0;
+async function loadNotices(force = false) {
+  if (!force && ncache && Date.now() - ncache.at < 120000) return ncache;
+  const [ns, rd] = await Promise.all([getDocs(query(collection(db, 'notices'), orderBy('at', 'desc'), limit(30))), getDoc(doc(db, 'noticeReads', me.uid)).catch(() => null)]);
+  const list = ns.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || tsMs(b.at) - tsMs(a.at));
+  const reads = rd?.exists() ? rd.data() : {};
+  ncache = { at: Date.now(), list, reads };
+  noticeUnread = list.filter((n) => n.by !== me.uid && !reads['n_' + n.id]).length;
+  return ncache;
+}
+const tsMs = (t) => (t?.toDate ? t.toDate().getTime() : t?.seconds ? t.seconds * 1000 : t?.__ts ? new Date(t.__ts).getTime() : 0);
+const nDate = (t) => { const ms = tsMs(t); if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`; };
+const linkify = (t) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g, '<br>');
+async function readNotice(id) {
+  await setDoc(doc(db, 'noticeReads', me.uid), { ['n_' + id]: serverTimestamp(), name: me.name }, { merge: true });
+  if (ncache) { ncache.reads['n_' + id] = { __ts: new Date().toISOString() }; noticeUnread = Math.max(0, noticeUnread - 1); }
+}
+async function renderNotice() {
+  const { list, reads } = await loadNotices(!!sub?.fresh);
+  const boss = canNotice();
+  let people = [], allReads = {};
+  if (boss) {
+    const [ps, rs] = await Promise.all([loadPeople(), getDocs(collection(db, 'noticeReads'))]);
+    people = ps.filter((p) => p.status === 'active' && (p.work || '재직') !== '퇴사');
+    rs.docs.forEach((d) => { allReads[d.id] = d.data(); });
+  }
+  const editing = sub?.edit !== undefined ? (list.find((n) => n.id === sub.edit) || {}) : null;
+  const card = (n) => {
+    const mine = reads['n_' + n.id]; const own = n.by === me.uid;
+    const targets = people.filter((p) => p.uid !== n.by);
+    const done = targets.filter((p) => allReads[p.uid]?.['n_' + n.id]); const not = targets.filter((p) => !allReads[p.uid]?.['n_' + n.id]);
+    const open = n.pin || (!mine && !own) || sub?.open === n.id;
+    return `<details class="card notice ${n.imp ? 'imp' : ''} ${!mine && !own ? 'unread' : ''}" ${open ? 'open' : ''} id="n_${n.id}">
+      <summary><div><b>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</b>
+        <div class="muted sm">${nDate(n.at)} · ${esc(n.byName || '')}${n.editedAt ? ' · 수정됨' : ''}</div></div>
+        <span class="nState">${own ? '' : mine ? '✅ 확인' : '<span class="newDot">NEW</span>'}</span></summary>
+      <div class="nBody">${linkify(n.body || '')}</div>
+      <div class="row between nFoot">
+        <div>${!own && !mine ? `<button class="primary" data-read="${n.id}">확인했어요</button>` : !own ? `<span class="muted sm">${nDate(mine)}에 확인했어요</span>` : ''}</div>
+        ${boss ? `<div class="row"><button class="ghost sm" data-ned="${n.id}">수정</button><button class="ghost sm" data-ndel="${n.id}">삭제</button></div>` : ''}</div>
+      ${boss ? `<details class="mtog nRead"><summary>읽음 ${done.length}/${targets.length}명${not.length ? ` · 아직 안 읽은 사람 ${not.length}명` : ' · 모두 확인'}</summary>
+        <p class="sm">${not.length ? `<b>안 읽음</b> ${not.map((p) => esc(p.name)).join(', ')}<br>` : ''}${done.length ? `<span class="muted"><b>확인</b> ${done.map((p) => esc(p.name)).join(', ')}</span>` : ''}</p></details>` : ''}
+    </details>`;
+  };
+  shell(`
+    <div class="row between"><div><p class="eyebrow">NOTICE</p><h1>📢 공지사항</h1></div>${boss && !editing ? '<button class="primary" id="nNew">+ 새 공지</button>' : ''}</div>
+    ${editing ? `<section class="card"><h3>${editing.id ? '공지 수정' : '새 공지'}</h3>
+      <label>제목<input id="nT" value="${esc(editing.title || '')}" maxlength="80"></label>
+      <label>내용<textarea id="nB" rows="8" placeholder="링크를 붙여 넣으면 누를 수 있게 바뀌어요.">${esc(editing.body || '')}</textarea></label>
+      <div class="row"><label class="chk"><input type="checkbox" id="nP" ${editing.pin ? 'checked' : ''}> 📌 맨 위에 고정</label>
+        <label class="chk"><input type="checkbox" id="nI" ${editing.imp ? 'checked' : ''}> 중요 표시</label></div>
+      <div class="row"><button class="primary" id="nSave">${editing.id ? '저장' : '올리기'}</button><button class="ghost" id="nCancel">취소</button></div>
+      ${editing.id ? '<p class="muted sm">내용을 크게 바꿨다면, 아래 "다시 확인 받기"를 켜면 모두 다시 확인 버튼을 눌러야 해요.</p><label class="chk"><input type="checkbox" id="nRe"> 다시 확인 받기</label>' : ''}</section>` : ''}
+    ${list.length ? list.map(card).join('') : '<section class="card"><p class="muted">아직 공지가 없어요.</p></section>'}
+    <p class="muted sm">최근 공지 30개까지 보여요.</p>`);
+  document.getElementById('nNew')?.addEventListener('click', () => go('notice', { edit: null }));
+  document.getElementById('nCancel')?.addEventListener('click', () => go('notice'));
+  document.getElementById('nSave')?.addEventListener('click', async () => {
+    const title = document.getElementById('nT').value.trim(), body = document.getElementById('nB').value.trim();
+    if (!title) return alert('제목을 써 주세요.');
+    const d = { title, body, pin: document.getElementById('nP').checked, imp: document.getElementById('nI').checked };
+    try {
+      if (editing.id) {
+        const re = document.getElementById('nRe')?.checked;
+        if (re) { const x = { ...editing, ...d, at: serverTimestamp(), editedAt: serverTimestamp() }; delete x.id; await addDoc(collection(db, 'notices'), x); await deleteDoc(doc(db, 'notices', editing.id)); }
+        else await updateDoc(doc(db, 'notices', editing.id), { ...d, editedAt: serverTimestamp() });
+      } else await addDoc(collection(db, 'notices'), { ...d, at: serverTimestamp(), by: me.uid, byName: me.name });
+      toast(editing.id ? '저장했어요' : '공지를 올렸어요'); go('notice', { fresh: 1 });
+    } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+  $app.querySelectorAll('[data-read]').forEach((b) => b.onclick = async () => { b.disabled = true; try { await readNotice(b.dataset.read); toast('확인했어요'); go('notice', { open: b.dataset.read }); } catch (e) { b.disabled = false; alert('저장하지 못했어요: ' + (e.code || e.message)); } });
+  $app.querySelectorAll('[data-ned]').forEach((b) => b.onclick = () => go('notice', { edit: b.dataset.ned }));
+  $app.querySelectorAll('[data-ndel]').forEach((b) => b.onclick = async () => { if (!confirm('이 공지를 지울까요? 되돌릴 수 없어요.')) return; await deleteDoc(doc(db, 'notices', b.dataset.ndel)); toast('지웠어요'); go('notice', { fresh: 1 }); });
+  if (sub?.open) document.getElementById('n_' + sub.open)?.scrollIntoView({ block: 'start' });
+}
+
 // ---------- 시작 ----------
 async function loadMe(user, rerender = true) {
   const d = await getDoc(doc(db, 'users', user.uid));
@@ -4845,8 +4990,7 @@ async function loadMe(user, rerender = true) {
   applyTheme();
   if (!rerender) return;
   if (me.status !== 'active' || me.work === '퇴사') return renderWaiting();
-  await countDocPending();
-  await countMeetPending();
+  await Promise.all([countDocPending(), countMeetPending(), loadNotices().catch(() => null)]);
   render();
 }
 
