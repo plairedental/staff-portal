@@ -19,6 +19,72 @@ const app = initializeApp({
 const auth = getAuth(app);
 const db = getFirestore(app);
 
+// ---------- 휴대폰 알림 (웹 푸시) ----------
+// VAPID: Firebase 콘솔 > 프로젝트 설정 > 클라우드 메시징 > 웹 푸시 인증서 · URL: 알림 보내는 함수 주소
+const PUSH = { vapid: '', url: '' };
+const pushOn = () => !!(PUSH.vapid && PUSH.url);
+const pushSupported = () => 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+// 상태: off(준비 안 됨) | ios-home(아이폰은 홈 화면 추가 필요) | unsupported | denied | ask | on
+function pushState() {
+  if (!pushOn()) return 'off';
+  if (!pushSupported()) return isIOS() && !isStandalone() ? 'ios-home' : 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  if (Notification.permission === 'granted') return 'on';
+  return 'ask';
+}
+async function enablePush(ask) {
+  if (!pushOn() || !pushSupported() || !me) return false;
+  if (Notification.permission !== 'granted') {
+    if (!ask) return false;
+    if ((await Notification.requestPermission()) !== 'granted') return false;
+  }
+  const { getMessaging, getToken } = await import('firebase/messaging');
+  const reg = await navigator.serviceWorker.register('./sw.js');
+  await navigator.serviceWorker.ready;
+  const token = await getToken(getMessaging(app), { vapidKey: PUSH.vapid, serviceWorkerRegistration: reg });
+  if (!token) return false;
+  const old = localStorage.getItem('pushTok');
+  if (old !== token + '|' + me.uid) {
+    await setDoc(doc(db, 'pushTokens', token), { uid: me.uid, name: me.name || '', role: me.role || '', at: serverTimestamp(), dev: isIOS() ? 'iOS' : /Android/.test(navigator.userAgent) ? 'Android' : 'PC' });
+    localStorage.setItem('pushTok', token + '|' + me.uid);
+  }
+  return true;
+}
+async function disablePush() {
+  const v = localStorage.getItem('pushTok'); if (!v) return;
+  const token = v.split('|')[0];
+  try { const { getMessaging, deleteToken } = await import('firebase/messaging'); await deleteToken(getMessaging(app)); } catch (e) { /* 무시 */ }
+  try { await deleteDoc(doc(db, 'pushTokens', token)); } catch (e) { /* 무시 */ }
+  localStorage.removeItem('pushTok');
+}
+// 공지를 올린 뒤 직원들에게 알림 보내기 (권한은 서버가 다시 확인해요)
+async function sendPush(payload) {
+  if (!pushOn()) return null;
+  const idToken = await auth.currentUser.getIdToken();
+  const r = await fetch(PUSH.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + idToken }, body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+function pushBanner() {
+  const st = pushState();
+  if (localStorage.getItem('pushHide') === '1') return '';
+  if (st === 'ask') return `<section class="card pushBan"><b>🔔 새 공지가 올라오면 휴대폰으로 알려 드릴까요?</b><div class="row"><button class="primary" id="pushOn">알림 켜기</button><button class="ghost sm" id="pushLater">나중에</button></div></section>`;
+  if (st === 'ios-home') return `<section class="card pushBan"><b>🔔 아이폰은 홈 화면에 추가해야 알림을 받을 수 있어요</b><p class="sm muted">사파리 아래 공유 버튼(□↑) → '홈 화면에 추가' → 홈 화면의 플레르치과 아이콘으로 다시 열어 주세요.</p><button class="ghost sm" id="pushLater">닫기</button></section>`;
+  return '';
+}
+function bindPushBanner(after) {
+  document.getElementById('pushOn')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try { const ok = await enablePush(true); toast(ok ? '알림을 켰어요' : '알림이 허용되지 않았어요'); }
+    catch (err) { console.error(err); alert('알림을 켜지 못했어요: ' + (err.code || err.message)); }
+    after?.();
+  });
+  document.getElementById('pushLater')?.addEventListener('click', () => { localStorage.setItem('pushHide', '1'); document.querySelector('.pushBan')?.remove(); });
+}
+
 const ROLES = { admin: '관리자', doctor: '원장', chief: '총괄실장', leader: '팀장', staff: '직원', common: '공용 PC' };
 // 공용 PC 계정: 공지·근무표·조직도·매뉴얼만 봐요 (개인 메뉴·직원 목록에서 빠져요)
 const isCommon = () => me?.role === 'common';
@@ -190,7 +256,7 @@ function renderWaiting() {
       </div>
     </div>`;
   document.getElementById('reload').onclick = () => location.reload();
-  document.getElementById('out').onclick = () => { idb.clear(); mcache = null; signOut(auth); };
+  document.getElementById('out').onclick = async () => { await disablePush().catch(() => null); idb.clear(); mcache = null; signOut(auth); };
 }
 
 // ---------- 화면 틀: 상단 카테고리 + 좌측 메뉴 ----------
@@ -321,7 +387,7 @@ function shell(content) {
   if (cat.key === 'manual') bindManualSide();
   document.getElementById('home').onclick = (e) => { e.preventDefault(); go('home'); };
   document.getElementById('me').onclick = (e) => { e.preventDefault(); go('my'); };
-  document.getElementById('out').onclick = () => { idb.clear(); mcache = null; signOut(auth); };
+  document.getElementById('out').onclick = async () => { await disablePush().catch(() => null); idb.clear(); mcache = null; signOut(auth); };
 }
 // 앱 안 이동을 브라우저 기록에 남겨서, 휴대폰·브라우저 '뒤로가기'로 이전 화면에 돌아가게 함
 let navDepth = 0;
@@ -406,6 +472,7 @@ async function loadToday() {
 }
 async function fillToday() {
   const t = await loadToday(); const box = document.getElementById('today'); if (!box || view !== 'home') return;
+  if (!document.querySelector('.pushBan')) { const pb = pushBanner(); if (pb) { box.insertAdjacentHTML('beforebegin', pb); bindPushBanner(() => document.querySelector('.pushBan')?.remove()); } }
   const d = new Date(t.ds + 'T00:00:00');
   const offTitle = t.closedToday ? `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]}) 쉬는 사람 <small class="muted">· 오늘은 휴진</small>` : '오늘 쉬는 사람';
   const unread = isCommon() ? [] : t.notices.filter((n) => n.by !== me.uid && !t.reads['n_' + n.id]);
@@ -542,7 +609,22 @@ async function renderMy() {
         ${[['', '기본'], ...Object.entries(SIZES).map(([k, v]) => [k, v[0]])].map(([k, t]) => `<button data-s="${k}" class="${(me.fontSize || '') === k ? 'on' : ''}">${t}</button>`).join('')}
       </div>
       <p class="muted sm">이 기기와 내 계정에만 적용돼요. '기본'은 관리자가 정한 크기예요.</p>
-    </section>`);
+    </section>
+    ${pushOn() ? `<section class="card"><h2>🔔 휴대폰 알림</h2>${{
+      on: `<p>이 기기에서 알림을 받고 있어요.</p><div class="row"><button class="ghost" id="pushTest">시험 알림 보내기</button><button class="ghost" id="pushOff">이 기기 알림 끄기</button></div>`,
+      ask: '<p>새 공지가 올라오면 이 기기로 알려 드려요.</p><button class="primary" id="pushOn">알림 켜기</button>',
+      denied: '<p>이 기기에서 알림이 막혀 있어요.</p><p class="muted sm">휴대폰 설정 → 알림(또는 브라우저 사이트 설정)에서 플레르치과 포털 알림을 허용한 뒤 다시 열어 주세요.</p>',
+      'ios-home': '<p>아이폰은 홈 화면에 추가해야 알림을 받을 수 있어요.</p><p class="muted sm">사파리 아래 공유 버튼(□↑) → \'홈 화면에 추가\' → 홈 화면 아이콘으로 열어서 여기서 알림을 켜 주세요. (iOS 16.4 이상)</p>',
+      unsupported: '<p class="muted">이 브라우저는 알림을 지원하지 않아요. 크롬이나 사파리(홈 화면 추가)로 열어 주세요.</p>'
+    }[pushState()] || ''}</section>` : ''}`);
+  bindPushBanner(() => go('my'));
+  document.getElementById('pushOff')?.addEventListener('click', async () => { await disablePush(); toast('이 기기 알림을 껐어요'); go('my'); });
+  document.getElementById('pushTest')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try { await enablePush(false); const r = await sendPush({ test: true }); toast(r?.sent ? '시험 알림을 보냈어요. 곧 도착해요' : '보낼 기기가 없어요'); }
+    catch (err) { alert('보내지 못했어요: ' + err.message + (me.role === 'staff' ? '\n(시험 알림은 공지 작성 권한이 있는 사람만 보낼 수 있어요)' : '')); }
+    e.target.disabled = false;
+  });
   document.getElementById('savePhone').onclick = async () => {
     await updateDoc(doc(db, 'users', me.uid), { phone: val('phone') });
     me.phone = val('phone'); toast('저장했어요');
@@ -5462,6 +5544,7 @@ async function renderNotice() {
       <div class="row"><label class="chk"><input type="checkbox" id="nP" ${editing.pin ? 'checked' : ''}> 📌 맨 위에 고정</label>
         <label class="chk"><input type="checkbox" id="nI" ${editing.imp ? 'checked' : ''}> 중요 표시</label></div>
       <div class="row"><button class="primary" id="nSave">${editing.id ? '저장' : '올리기'}</button><button class="ghost" id="nCancel">취소</button></div>
+      ${pushOn() && !editing.id ? '<label class="chk"><input type="checkbox" id="nPush" checked> 🔔 직원들 휴대폰으로 알림 보내기</label>' : ''}
       ${editing.id ? '<p class="muted sm">내용을 크게 바꿨다면, 아래 "다시 확인 받기"를 켜면 모두 다시 확인 버튼을 눌러야 해요.</p><label class="chk"><input type="checkbox" id="nRe"> 다시 확인 받기</label>' : ''}</section>` : ''}
     ${list.length ? list.map(card).join('') : '<section class="card"><p class="muted">아직 공지가 없어요.</p></section>'}
     <p class="muted sm">최근 공지 30개까지 보여요.</p>`);
@@ -5476,7 +5559,10 @@ async function renderNotice() {
         const re = document.getElementById('nRe')?.checked;
         if (re) { const x = { ...editing, ...d, at: serverTimestamp(), editedAt: serverTimestamp() }; delete x.id; await addDoc(collection(db, 'notices'), x); await deleteDoc(doc(db, 'notices', editing.id)); }
         else await updateDoc(doc(db, 'notices', editing.id), { ...d, editedAt: serverTimestamp() });
-      } else await addDoc(collection(db, 'notices'), { ...d, ord: Date.now(), at: serverTimestamp(), by: me.uid, byName: me.name });
+      } else {
+        const ref = await addDoc(collection(db, 'notices'), { ...d, ord: Date.now(), at: serverTimestamp(), by: me.uid, byName: me.name });
+        if (document.getElementById('nPush')?.checked) sendPush({ kind: 'notice', id: ref.id }).then((r) => r && toast(`📲 ${r.sent}대 기기에 알림을 보냈어요`)).catch((e) => alert('공지는 올렸지만 알림을 보내지 못했어요: ' + e.message));
+      }
       toast(editing.id ? '저장했어요' : '공지를 올렸어요'); go('notice', { fresh: 1 });
     } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
@@ -5810,8 +5896,12 @@ async function loadMe(user, rerender = true) {
   if (!rerender) return;
   if (me.status !== 'active' || me.work === '퇴사') return renderWaiting();
   await Promise.all([countDocPending(), countMeetPending(), loadNotices().catch(() => null), loadTasks().catch(() => null), syncStaffList().catch(() => null)]);
+  if (location.hash === '#notice') { history.replaceState(null, '', location.pathname); view = 'notice'; sub = null; }
   render();
+  enablePush(false).catch(() => null);   // 이미 허용한 기기는 알림 주소를 새로 고쳐 둬요
 }
+// 알림을 눌러 이미 열린 포털로 들어올 때
+window.addEventListener('hashchange', () => { if (me && location.hash === '#notice') { history.replaceState(null, '', location.pathname); go('notice', { fresh: 1 }); } });
 
 applyTheme();
 loadTheme().then(() => document.querySelectorAll('.brand').forEach((b) => { if (!b.closest('.preview')) b.outerHTML = brand(b.classList.contains('small') ? 'small' : ''); }));

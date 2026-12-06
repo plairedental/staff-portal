@@ -271,6 +271,12 @@ service cloud.firestore {
       allow update: if hasRole(['admin', 'chief']) || (staffOnly() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid);
       allow delete: if hasRole(['admin', 'chief']);
     }
+    // 휴대폰 알림 받을 기기 목록: 본인 기기만 등록·삭제, 보내는 건 서버(함수)가 해요
+    match /pushTokens/{t} {
+      allow create, update: if active() && request.resource.data.uid == request.auth.uid;
+      allow delete: if active() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow read: if isAdmin();
+    }
     // 회의 자료: 주간 예약 수(직접 입력) — 원장·총괄실장
     match /meetWeek/{id} {
       allow read, write: if hasRole(['admin', 'chief']);
