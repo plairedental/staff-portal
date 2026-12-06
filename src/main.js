@@ -5178,7 +5178,7 @@ function bindRoutines(after) {
 }
 async function renderRoutine() {
   const { list, done } = await loadRoutines();
-  const editing = sub?.edit !== undefined ? (list.find((r) => r.id === sub.edit) || { freq: 'weekly', dows: [1] }) : null;
+  const editing = sub?.edit !== undefined ? (list.find((r) => r.id === sub.edit) || { freq: 'daily', dows: [] }) : null;
   const group = (f, l) => { const xs = list.filter((r) => r.freq === f); return xs.length ? `<h3 class="catHead sub">${l}</h3>${xs.map((r) => `<div class="row between rEdit"><span><b>${esc(r.title)}</b> <small class="muted">${freqLabel(r)}${r.who ? ' · ' + esc(r.who) : ''}</small></span>${canRoutine() ? `<span class="row"><button class="ghost sm" data-red="${r.id}">수정</button><button class="ghost sm" data-rdel="${r.id}">삭제</button></span>` : ''}</div>`).join('')}` : ''; };
   shell(`
     <div class="row between"><div><p class="eyebrow">ROUTINE</p><h1>🔁 반복 업무</h1></div>${canRoutine() && !editing ? '<button class="primary" id="rNew">+ 반복 업무 추가</button>' : ''}</div>
@@ -5190,8 +5190,10 @@ async function renderRoutine() {
       <label id="rMo" ${editing.freq === 'monthly' ? '' : 'hidden'}>매월 며칠<select id="rD">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${String(editing.dom) === String(i + 1) ? 'selected' : ''}>${i + 1}일</option>`).join('')}<option value="last" ${editing.dom === 'last' ? 'selected' : ''}>말일</option></select></label>
       <div class="row"><button class="primary" id="rSave">저장</button><button class="ghost" id="rCancel">취소</button></div></section>` : ''}
     <section class="card"><h3>오늘 (${new Date().getMonth() + 1}/${new Date().getDate()} ${DOW[new Date().getDay()]})</h3>${routineList(todayRoutines(list), done)}</section>
+    ${['admin', 'chief'].includes(me.role) ? '<section class="card" id="rHist"><p class="muted sm">지난 기록을 불러오는 중…</p></section>' : ''}
     <section class="card"><h3>전체 반복 업무</h3>${list.length ? group('daily', '매일') + group('weekly', '매주') + group('monthly', '매월') : `<p class="muted sm">아직 없어요.${canRoutine() ? ' "+ 반복 업무 추가"를 눌러 만들어 보세요.' : ''}</p>`}</section>`);
-  bindRoutines(() => go('routine'));
+  bindRoutines(() => go('routine', { wk: sub?.wk }));
+  if (document.getElementById('rHist')) routineHistory(list, sub?.wk || 0);
   document.getElementById('rNew')?.addEventListener('click', () => go('routine', { edit: null }));
   document.getElementById('rCancel')?.addEventListener('click', () => go('routine'));
   $app.querySelectorAll('#rF .chip').forEach((b) => b.onclick = () => { $app.querySelectorAll('#rF .chip').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('rWk').hidden = b.dataset.f !== 'weekly'; document.getElementById('rMo').hidden = b.dataset.f !== 'monthly'; });
@@ -5207,6 +5209,26 @@ async function renderRoutine() {
   });
   $app.querySelectorAll('[data-red]').forEach((b) => b.onclick = () => go('routine', { edit: b.dataset.red }));
   $app.querySelectorAll('[data-rdel]').forEach((b) => b.onclick = async () => { if (!confirm('이 반복 업무를 지울까요?')) return; await deleteDoc(doc(db, 'routines', b.dataset.rdel)); hcache = null; go('routine'); });
+}
+
+// 지난 반복 업무 확인 (원장·총괄실장): 한 주씩 날짜별 완료 여부
+async function routineHistory(list, wk) {
+  const box = document.getElementById('rHist'); if (!box) return;
+  const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() - 1 - wk * 7);   // 어제부터 7일
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(end); d.setDate(end.getDate() - 6 + i); return d; });
+  const snaps = await Promise.all(days.map((d) => getDoc(doc(db, 'routineDone', ymd(d))).catch(() => null)));
+  const done = snaps.map((x) => (x?.exists() ? x.data() : {}));
+  let miss = 0, tot = 0;
+  const rows = list.map((r) => { const born = tsMs(r.at); return `<tr><th>${esc(r.title)}<br><small class="muted">${freqLabel(r)}</small></th>${days.map((d, i) => {
+    const closed = d.getDay() === 0 || HOLIDAYS[ymd(d)];
+    if (!isRoutineOn(r, d) || (born && born > d.getTime() + 86400000)) return '<td class="na">·</td>';
+    const x = done[i][r.id]; if (!closed || x) { tot++; if (!x) miss++; }
+    return x ? `<td class="ok" title="${esc(x.name || '')}">✓<small>${esc((x.name || '').slice(-2))}</small></td>` : `<td class="${closed ? 'na' : 'no'}">${closed ? '휴진' : '✗'}</td>`; }).join('')}</tr>`; }).join('');
+  box.innerHTML = `<div class="row between"><h3>📅 지난 반복 업무 확인</h3><div class="row"><button class="ghost sm" id="rhPrev">◀ 이전 주</button>${wk ? '<button class="ghost sm" id="rhNext">다음 주 ▶</button>' : ''}</div></div>
+    <p class="muted sm">${days[0].getMonth() + 1}/${days[0].getDate()} ~ ${days[6].getMonth() + 1}/${days[6].getDate()} · 해야 할 일 ${tot}건 중 안 된 것 <b class="${miss ? 'neg' : 'accent'}">${miss}건</b></p>
+    ${list.length ? `<div class="tblWrap"><table class="rhTbl"><thead><tr><th></th>${days.map((d) => `<th class="${d.getDay() === 0 ? 'sun' : ''}">${d.getMonth() + 1}/${d.getDate()}<br>${DOW[d.getDay()]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted sm">반복 업무가 없어요.</p>'}`;
+  document.getElementById('rhPrev').onclick = () => go('routine', { wk: wk + 1 });
+  document.getElementById('rhNext')?.addEventListener('click', () => go('routine', { wk: wk - 1 }));
 }
 
 // ---------- 원내 기공 ----------

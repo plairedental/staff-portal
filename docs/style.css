@@ -979,3 +979,13 @@ section.task.unread { border-left: 4px solid var(--c); }
 .labTxt { flex: 1; }
 .labRow.done .labTxt, .labRow.done .labTxt b { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--muted); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+[hidden] { display: none !important; }
+.tblWrap { overflow-x: auto; }
+.rhTbl { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.rhTbl th, .rhTbl td { border: 1px solid var(--line, #e5e7eb); padding: .4rem .3rem; text-align: center; }
+.rhTbl tbody th { text-align: left; font-weight: 600; min-width: 9rem; }
+.rhTbl td.ok { color: #16a34a; font-weight: 800; }
+.rhTbl td.ok small { display: block; font-weight: 400; color: var(--muted); font-size: .72rem; }
+.rhTbl td.no { color: #dc2626; font-weight: 800; background: #fef2f2; }
+.rhTbl td.na { color: #cbd5e1; }
+.rhTbl th.sun { color: #dc2626; }
