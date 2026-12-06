@@ -2166,8 +2166,8 @@ async function dashData(month) {
   const sal = {}; salSnap.docs.forEach((x) => { sal[x.id] = x.data(); });
   const monthly = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
   const tmap = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { tmap[mm.name] = mm.title || ''; }));
-  const working = people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && !noPay(p, tmap));
-  const staff = working.filter((p) => p.role !== 'doctor'), doctors = working.filter((p) => p.role === 'doctor');
+  const cands = payCandidates(people);
+  const staff = cands.filter((p) => inPay(p, inc?.payIn, tmap)), doctors = cands.filter((p) => p.role === 'doctor' && !noPay(p, tmap));
   const gmap = orgGroupMap(org);
   const teamOf = (p) => gmap[(p.name || '').trim()] || (p.team || '').trim();
   const ratio = num(inc?.ratio) || 20;
@@ -2201,7 +2201,7 @@ async function dashData(month) {
     return { t, i, tg, rev, a, over, amt, lm, mem };
   });
   const unitRes = (inc?.units || []).filter((u) => num(u.rate) > 0).map((u) => ({ name: u.name, amt: Math.max(0, totalOver) * num(u.rate) / 100, rate: u.rate }));
-  const docRes = doctors.map((p) => { const r = num(inc?.doctorRatios?.[p.uid]) || ratio, tg = monthly(p.uid) / (r / 100), rev = byDoctor[p.name] || 0;
+  const docRes = !inc?.useDoctors ? [] : doctors.map((p) => { const r = num(inc?.doctorRatios?.[p.uid]) || ratio, tg = monthly(p.uid) / (r / 100), rev = byDoctor[p.name] || 0;
     return { p, tg, rev, amt: Math.max(0, rev - tg) * num(inc?.doctorRates?.[p.uid]) / 100 }; });
   // 구강용품: 판매 마진 × 비율 → 판매한 어시스트에게
   const goodsBy = {};
@@ -2448,6 +2448,10 @@ const isClinicTeam = (t) => /^진료\s*\d*\s*팀$|^진료\s*\d+$/.test((t || '')
 // 저장된 진료팀 목록 중 지금 조직도에 있는 팀만. 하나도 없으면(진료팀을 나누거나 합친 경우) 조직도의 진료팀을 자동으로
 const clinicTeamsNow = (saved, teams) => { const keep = (saved || []).filter((t) => teams.includes(t)); return keep.length ? keep : teams.filter(isClinicTeam); };
 
+// 인건비에 넣을 사람: 저장된 선택(payIn)이 있으면 그대로, 없으면 원장·급여 관리 대상 아님은 빼고 모두
+const payCandidates = (people) => people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
+const inPay = (p, payIn, tmap) => (payIn && p.uid in payIn ? !!payIn[p.uid] : p.role !== 'doctor' && !noPay(p, tmap));
+
 // ---------- 목표매출·인센티브 (관리자) ----------
 // incentive/{YYYY-MM}: { ratio, clinicTeams:[팀], clinicRate, leaderMax, units:[{name, rate}], doctorRates:{uid:%} }
 const INC_UNITS = ['경영실장', '총괄실장', '진료지원팀', '고객지원팀'];
@@ -2461,16 +2465,18 @@ async function renderIncentive() {
   const sal = {}; salSnap.docs.forEach((d) => { sal[d.id] = d.data(); });
   const saved = {}; incSnap.docs.forEach((d) => { saved[d.id] = d.data(); });
   const prevKey = Object.keys(saved).filter((k) => k < month).sort().pop();
-  const st = { ...INC_DEFAULT, ...JSON.parse(JSON.stringify(saved[month] || (prevKey ? saved[prevKey] : {}))) };
-  const fromPrev = !saved[month] && prevKey;
+  const st = { ...INC_DEFAULT, ...JSON.parse(JSON.stringify(sub?.draft || saved[month] || (prevKey ? saved[prevKey] : {}))) };
+  const fromPrev = !saved[month] && prevKey && !sub?.draft;
+  st.payIn ||= {};
   if (!st.units) st.units = INC_UNITS.map((name) => ({ name, rate: st.teamRates?.[name] ?? 0 }));
   st.doctorRates ||= {}; st.doctorRatios ||= {};
   const tmap = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { tmap[mm.name] = mm.title || ''; }));
   const monthly = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
-  const working = people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && !noPay(p, tmap));
-  // 인건비 = 원장(치과의사)을 뺀 재직 직원의 세전 월급여 합
-  const staff = working.filter((p) => p.role !== 'doctor');
-  const doctors = working.filter((p) => p.role === 'doctor');
+  const cands = payCandidates(people);
+  // 인건비 = 체크한 사람의 세전 월급여 합 (처음엔 원장·급여 관리 대상 아님을 뺀 재직 직원)
+  const staff = cands.filter((p) => inPay(p, st.payIn, tmap));
+  const doctors = cands.filter((p) => p.role === 'doctor');
+  const working = staff;
   const gmap = orgGroupMap(org);
   const teamOf = (p) => gmap[(p.name || '').trim()] || (p.team || '').trim() || '(팀 없음)';
   const teams = [...new Set(staff.map(teamOf))].sort((a, b) => a.localeCompare(b, 'ko'));
@@ -2496,10 +2502,12 @@ async function renderIncentive() {
       <h3>① 인건비 → 목표 매출</h3>
       <div class="incFormula"><div><span>전체 인건비</span><b>${fmtW(totalPay)}</b></div><i>÷</i><div><span>인건비 비율</span><b id="rView"></b></div><i>=</i><div><span>목표 매출</span><b class="accent" id="tView"></b></div></div>
       <div class="sliderRow"><input type="range" id="ratio" min="5" max="50" step="0.5" value="${st.ratio}"><input id="ratioN" class="numBox" inputmode="decimal" value="${st.ratio}"><span>%</span></div>
-      <p class="muted sm">인건비 비율을 낮출수록 목표 매출은 높아져요. 인건비 = 원장을 제외한 재직 직원의 세전 월급여(직원 명부 연봉÷12) 합계예요.</p>
-      <details><summary class="sm">인건비에 들어간 직원 ${staff.length}명 보기</summary>
-        <table class="mt"><tr><th>이름</th><th>팀</th><th class="r">세전 월급여</th></tr>
-        ${staff.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(teamOf(p))}</td><td class="r">${monthly(p.uid) ? comma(monthly(p.uid)) : '<span class="warnTxt">연봉 없음</span>'}</td></tr>`).join('')}</table></details>
+      <p class="muted sm">인건비 비율을 낮출수록 목표 매출은 높아져요. 인건비 = 아래에서 체크한 사람의 세전 월급여(직원 명부 연봉÷12) 합계예요.</p>
+      <details class="payPick" open><summary class="sm"><b>인건비에 넣을 사람 고르기</b> · ${staff.length}명 포함 / ${cands.length - staff.length}명 제외</summary>
+        <p class="muted sm">체크한 사람의 세전 월급여만 인건비에 들어가요. 바꾼 뒤 위의 <b>저장</b>을 눌러야 이 달에 적용돼요.</p>
+        <table class="mt"><tr><th></th><th>이름</th><th>팀</th><th class="r">세전 월급여</th></tr>
+        ${cands.map((p) => { const on = inPay(p, st.payIn, tmap); return `<tr class="${on ? '' : 'off'}"><td><input type="checkbox" data-pay="${p.uid}" ${on ? 'checked' : ''}></td><td>${esc(p.name)}${p.role === 'doctor' ? ' <small class="muted">원장</small>' : ''}</td><td>${esc(teamOf(p))}</td><td class="r">${monthly(p.uid) ? comma(monthly(p.uid)) : '<span class="warnTxt">연봉 없음</span>'}</td></tr>`; }).join('')}</table></details>
+      ${sub?.draft ? '<p class="reqNow">인건비에 넣을 사람을 바꿨어요. <b>저장</b>을 눌러야 적용돼요.</p>' : ''}
       ${noSal.length ? `<p class="warnTxt">⚠️ 연봉이 비어 있어 0원으로 계산된 사람: ${noSal.map((p) => esc(p.name)).join(', ')}</p>` : ''}
     </section>
 
@@ -2511,14 +2519,14 @@ async function renderIncentive() {
       <div class="tbl"><table class="mt incT" id="clinicT"></table></div>
     </section>
 
-    <section class="card">
-      <h3>③ 원장 목표 매출</h3>
+    <section class="card" ${st.useDoctors ? '' : 'hidden'}>
+      <h3>원장 목표 매출</h3>
       <p class="muted sm">원장 목표 매출 = 본인 세전 월급여 ÷ 원장 인건비 비율. 원장마다 인건비 비율과 초과 매출 인센티브 비율을 따로 정해요.</p>
       <div class="tbl"><table class="mt incT" id="docT"></table></div>
     </section>
 
     <section class="card">
-      <h3>④ 인센티브 비율</h3>
+      <h3>③ 인센티브 비율</h3>
       <div class="rateList" id="clinicRate">
         ${rateRow('__clinic', '진료팀', st.clinicRate, 50, `각 진료팀 <b>초과 매출</b>의 <b class="rv" data-k="__clinic">${st.clinicRate}</b>%를 그 팀 인센티브로`, '', 'main')}
         <div class="rateRow main"><b>└ 팀장 최대 몫</b><input type="range" id="lmax" min="30" max="100" step="5" value="${st.leaderMax}"><span class="nb"><b id="lmaxV">${st.leaderMax}%</b></span>
@@ -2559,7 +2567,7 @@ async function renderIncentive() {
       ${rows.map((r) => `<tr><td><b>${esc(r.t)}</b></td><td class="r">${comma(r.pay)}</td><td class="r">${(r.share * 100).toFixed(1)}%</td><td class="r accent"><b>${comma(target() * r.share)}</b></td></tr>`).join('') || '<tr><td colspan="4" class="muted">위에서 진료팀을 골라 주세요.</td></tr>'}
       ${rows.length ? `<tr class="sum"><th>합계</th><th class="r">${comma(clinicPay())}</th><th class="r">100%</th><th class="r">${comma(target())}</th></tr>` : ''}`;
     const dt = document.getElementById('docT');
-    if (!dt.dataset.built) {
+    if (st.useDoctors && !dt.dataset.built) {
       dt.innerHTML = `<tr><th>원장</th><th class="r">세전 월급여</th><th style="width:26%">인건비 비율</th><th class="r">목표 매출</th><th style="width:26%">초과 매출 인센티브 비율</th></tr>
         ${doctors.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td class="r">${monthly(p.uid) ? comma(monthly(p.uid)) : '<span class="warnTxt">연봉 없음</span>'}</td>
           <td>${slider('dr:' + p.uid, st.doctorRatios[p.uid] ?? st.ratio, 50, 0.5, 5)}</td><td class="r accent"><b data-dt="${p.uid}"></b></td>
@@ -2581,6 +2589,7 @@ async function renderIncentive() {
     const t = b.dataset.ct; st.clinicTeams = st.clinicTeams.includes(t) ? st.clinicTeams.filter((x) => x !== t) : [...st.clinicTeams, t];
     b.classList.toggle('on'); draw();
   });
+  $app.querySelectorAll('[data-pay]').forEach((c) => c.onchange = () => { st.payIn[c.dataset.pay] = c.checked; go('incentive', { month, draft: JSON.parse(JSON.stringify(st)) }); });
   document.getElementById('unitAdd').onclick = () => { const n = val('unitNew'); if (!n) return; st.units.push({ name: n, rate: 0 }); document.getElementById('unitNew').value = ''; drawUnits(); };
   document.getElementById('mPrev').onclick = () => go('incentive', { month: shift(-1) });
   document.getElementById('mNext').onclick = () => go('incentive', { month: shift(1) });
