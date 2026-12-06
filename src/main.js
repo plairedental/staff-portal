@@ -5011,7 +5011,9 @@ async function syncStaffList() {
   if (JSON.stringify(cur) !== JSON.stringify(list)) await setDoc(doc(db, 'settings', 'staffList'), { list, at: serverTimestamp() });
   if (tcache) tcache.staff = list;
 }
-const needMe = (t) => !isCommon() && (t.targets || []).includes(me.uid) && !t.checks?.[me.uid];
+// 전직원 업무의 확인 대상은 '지금 가입·재직 중인 직원' 기준이에요 (나중에 가입한 직원도 포함)
+const tgOf = (t) => (t.to === 'all' ? (tcache?.staff || []).map((s) => s.uid) : (t.targets || []));
+const needMe = (t) => !isCommon() && tgOf(t).includes(me.uid) && !t.checks?.[me.uid];
 const toLabel = (t) => t.to === 'all' ? '전직원' : (t.toNames || []).join(', ') || '-';
 async function loadTasks(force = false) {
   if (!force && tcache && Date.now() - tcache.at < 120000) return tcache;
@@ -5024,7 +5026,7 @@ async function loadTasks(force = false) {
 const canTaskEdit = (t) => ['admin', 'chief'].includes(me.role) || t.by === me.uid;
 function taskCard(t, staff, done = false) {
   const nm = (u) => staff.find((s) => s.uid === u)?.name || t.names?.[u] || '?';
-  const tg = t.targets || []; const ok = tg.filter((u) => t.checks?.[u]); const no = tg.filter((u) => !t.checks?.[u]);
+  const tg = t.to === 'all' ? staff.map((s) => s.uid) : (t.targets || []); const ok = tg.filter((u) => t.checks?.[u]); const no = tg.filter((u) => !t.checks?.[u]);
   const all = t.to === 'all'; const mine = tg.includes(me.uid) && !isCommon();
   const btns = [];
   if (!done && mine) btns.push(t.checks?.[me.uid] ? `<button class="ghost sm" data-tun="${t.id}">✅ ${all ? '확인함' : '완료함'} · 취소</button>` : `<button class="primary" data-tck="${t.id}">${all ? '확인했어요' : '완료했어요'}</button>`);
@@ -5042,7 +5044,7 @@ function bindTasks(list, after) {
   const save = async (id, data, msg) => { try { await updateDoc(doc(db, 'tasks', id), data); toast(msg); tcache = null; hcache = null; after(id); } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); } };
   $app.querySelectorAll('[data-tck]').forEach((b) => b.onclick = () => {
     const t = find(b.dataset.tck); const checks = { ...(t.checks || {}), [me.uid]: new Date() };
-    const finished = (t.targets || []).every((u) => checks[u]);
+    const finished = tgOf(t).every((u) => checks[u]);
     b.disabled = true;
     save(t.id, finished ? { checks, status: '완료', doneAt: serverTimestamp() } : { checks }, finished ? '모두 확인해서 완료 업무로 옮겼어요' : '확인했어요');
   });
@@ -5056,7 +5058,7 @@ async function renderLog() {
   const { list, staff } = await loadTasks(!!sub?.fresh);
   const f = sub?.f || 'all';
   const editing = sub?.edit !== undefined ? (list.find((x) => x.id === sub.edit) || { to: 'all' }) : null;
-  const shown = list.filter((t) => f === 'mine' ? needMe(t) || (t.targets || []).includes(me.uid) && t.to !== 'all' : f === 'by' ? t.by === me.uid : true);
+  const shown = list.filter((t) => f === 'mine' ? needMe(t) || tgOf(t).includes(me.uid) && t.to !== 'all' : f === 'by' ? t.by === me.uid : true);
   const sel = new Set(editing && editing.to !== 'all' ? editing.to : []);
   shell(`
     <div class="row between"><div><p class="eyebrow">WORK LOG</p><h1>📋 업무일지</h1></div>${!editing && !isCommon() ? '<button class="primary" id="tNew">+ 업무 올리기</button>' : ''}</div>
@@ -5083,7 +5085,7 @@ async function renderLog() {
     const picks = [...$app.querySelectorAll('#tTo .chip.on')].map((x) => x.dataset.to).filter((x) => x !== 'all');
     const all = !picks.length;
     const d = { cat: document.getElementById('tC').value, text, to: all ? 'all' : picks, toNames: all ? [] : picks.map((u) => staff.find((s) => s.uid === u)?.name || ''),
-      targets: all ? (editing.to === 'all' && editing.targets?.length ? editing.targets : staff.map((s) => s.uid)) : picks };
+      targets: all ? [] : picks };
     try {
       if (editing.id) await updateDoc(doc(db, 'tasks', editing.id), d);
       else await addDoc(collection(db, 'tasks'), { ...d, checks: {}, status: '진행중', by: me.uid, byName: me.name, at: serverTimestamp() });
@@ -5105,7 +5107,6 @@ async function renderLogDone() {
 async function importBoard(d) {
   if (me.role !== 'admin' || d?.type !== 'plaire-board-import') return alert('가져오기 파일이 아니에요.');
   const people = await loadPeople(); const uidOf = (n) => people.find((p) => p.name === n)?.uid;
-  const staff = await loadStaffList();
   const [{ list: nl }, { list: tl }] = await Promise.all([loadNotices(true), loadTasks(true)]);
   let n = 0, t = 0;
   for (const x of d.notices || []) {
@@ -5115,8 +5116,8 @@ async function importBoard(d) {
   for (const x of d.tasks || []) {
     if (tl.some((y) => y.text === x.text)) continue;
     const all = x.to === 'all'; const to = all ? 'all' : x.to.map(uidOf).filter(Boolean);
-    const targets = all ? staff.map((s) => s.uid) : to;
-    const checks = {}; (x.checks || []).forEach((nm) => { const u = uidOf(nm); if (u && targets.includes(u)) checks[u] = new Date(); });
+    const targets = all ? [] : to;
+    const checks = {}; (x.checks || []).forEach((nm) => { const u = uidOf(nm); if (u && (all || targets.includes(u))) checks[u] = new Date(); });
     await addDoc(collection(db, 'tasks'), { cat: x.cat || '업무관련', text: x.text, to, toNames: all ? [] : x.to, targets, checks, status: '진행중', by: uidOf(x.byName) || '', byName: x.byName || '', at: new Date(x.at) }); t++;
   }
   toast(`공지 ${n}건, 업무 ${t}건을 가져왔어요`); tcache = null; ncache = null; hcache = null; go('log', { fresh: 1 });
