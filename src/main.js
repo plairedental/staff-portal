@@ -4017,7 +4017,7 @@ async function renderOffReq() {
   shell(`
     <div class="row between"><div><p class="eyebrow">OFF REQUEST</p><h1>📝 근무표 신청</h1></div></div>
     <div class="row between month"><button id="prev" class="ghost">◀</button><b>${y}년 ${m}월</b><button id="next" class="ghost">▶</button></div>
-    <p class="muted sm">날짜를 누르면 그날 <b>내 비번</b>을 신청하고, 다시 누르면 취소돼요. 점선 칸은 다른 사람이 신청 중인 비번이라 겹치는지 미리 볼 수 있어요. 승인되면 근무표에 들어가요.</p>
+    <p class="muted sm">날짜를 누르면 그날 <b>내 비번</b>을 신청하고, 다시 누르면 취소돼요. 비번은 <b>한 주(월~토)에 1개</b>까지예요. 점선 칸은 다른 사람이 신청 중인 비번이라 겹치는지 미리 볼 수 있어요. 승인되면 근무표에 들어가요.</p>
     ${boss && pend.length ? `<section class="card warn"><h2>승인 대기 (${pend.reduce((s2, r) => s2 + Object.values(r.days).filter((v) => v === '대기').length, 0)}일)</h2>
       ${pend.map((r) => { const ds = Object.entries(r.days).filter(([, v]) => v === '대기').map(([d]) => +d).sort((a, b) => a - b);
         return `<div class="offRow"><b>${esc(r.name)}</b><span class="row">${ds.map((d) => { const clash = reqs.some((o) => o.uid !== r.uid && o.days?.[d] === '대기') || Object.keys(sch.cells).some((u) => u !== r.uid && codeOf(sch.cells[u]?.[d]));
@@ -4035,6 +4035,18 @@ async function renderOffReq() {
   $app.querySelectorAll('td.pick').forEach((td) => td.onclick = async () => {
     const d = td.dataset.day; const cur = mine.days?.[d]; const sc = codeOf(sch.cells[me.uid]?.[d]);
     if (cur === '승인' || sc) return toast(sc ? `이미 근무표에 ${sc}(으)로 들어가 있어요. 바꾸려면 총괄실장님께 말씀해 주세요` : '이미 승인된 날이에요');
+    if (cur !== '대기') {   // 비번은 한 주(월~토)에 1개까지 — 신청 중 + 승인(근무표의 비번)을 같이 셈
+      const day0 = new Date(y, m - 1, +d); const mon = new Date(day0); mon.setDate(day0.getDate() - ((day0.getDay() + 6) % 7));
+      const week = Array.from({ length: 6 }, (_, i) => { const x = new Date(mon); x.setDate(mon.getDate() + i); return x; });
+      const other = {};
+      for (const x of week) { const mo = `${x.getFullYear()}-${pad(x.getMonth() + 1)}`; if (mo === month || other[mo]) continue;
+        const [s2, r2] = await Promise.all([getDoc(doc(db, 'schedules', mo)).catch(() => null), getDoc(doc(db, 'offReqs', `${mo}__${me.uid}`)).catch(() => null)]);
+        other[mo] = { cells: s2?.exists() ? (s2.data().cells?.[me.uid] || {}) : {}, days: r2?.exists() ? (r2.data().days || {}) : {} }; }
+      const taken = week.filter((x) => { const mo = `${x.getFullYear()}-${pad(x.getMonth() + 1)}`, dd = String(x.getDate());
+        const src = mo === month ? { cells: sch.cells[me.uid] || {}, days: mine.days || {} } : other[mo];
+        return codeOf(src.cells[dd]) === '비번' || ['대기', '승인'].includes(src.days[dd]); });
+      if (taken.length) { const t = taken[0]; return alert(`비번은 한 주(월~토)에 1개만 신청할 수 있어요.\n이번 주에는 ${t.getMonth() + 1}/${t.getDate()}에 이미 비번이 있어요. 바꾸려면 그 날을 먼저 눌러 취소해 주세요.`); }
+    }
     const days = { ...(mine.days || {}) }; if (cur === '대기') delete days[d]; else days[d] = '대기';
     try { await saveReq({ ...mine, days }); hcache = null; toast(cur === '대기' ? '신청을 취소했어요' : `${m}/${d} 비번을 신청했어요`); go('work', { tab: 'offreq', month }); }
     catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
