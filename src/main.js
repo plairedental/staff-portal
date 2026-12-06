@@ -4052,6 +4052,8 @@ const approverActions = (l) => l.status === '대기' ? `<button data-ok="${l.id}
 // ---------- 휴가 구분 · 신청서 · 첨부파일 ----------
 const LEAVE_KINDS = ['연차', '오전반차', '오후반차', '무급', '군소집훈련', '여성보건', '출산전후', '출산전후(다태아)', '출산전후(미숙아)', '유산(사산)',
   '배우자출산', '육아휴직', '난임치료휴가(유급)', '난임치료휴가(무급)', '임산부 건강진단', '경조', '기타', '병가'];
+// 신청할 때 고르는 구분은 단순하게: 그 밖의 휴가(병가·경조사·예비군 등)는 '기타' + 사유
+const LEAVE_PICK = [['연차', '연차'], ['오전반차', '오전 반차'], ['오후반차', '오후 반차'], ['기타', '기타']];
 const isDeduct = (t) => !!LEAVE_TYPES[t];   // 연차·오전반차·오후반차만 연차에서 차감
 const FILE_MAX = 5 * 1024 * 1024, FILE_COUNT = 5, CHUNK = 700000;
 
@@ -4116,13 +4118,13 @@ function leaveFormHtml({ admin, people }) {
       ${admin ? `<div class="note" id="lnote" style="display:none">ℹ️ 이 직원은 아직 계정과 연결되어 있지 않아요. 신청·승인은 정상 처리되고, 직원 본인은 가입해서 명부와 연결된 뒤 내 연차에서 확인할 수 있어요.</div>` : ''}
       <div class="lfGrid ${admin ? 'adm' : ''}">
         ${admin ? `<label>직원<select id="lp"><option value="">선택</option>${people.map((p) => `<option value="${p.uid}">${esc(p.name)}${p.status === 'roster' ? ' (계정 미연결)' : ''}</option>`).join('')}</select></label>` : ''}
-        <label>휴가 구분<select id="lt"><option value="">선택</option>${LEAVE_KINDS.map((t) => `<option value="${t}">${t}${HALF[t] ? ` (${HALF[t]}일)` : ''}</option>`).join('')}</select></label>
+        <label>휴가 구분<select id="lt"><option value="">선택</option>${LEAVE_PICK.map(([t, l]) => `<option value="${t}">${l}${HALF[t] ? ` (${HALF[t]}일)` : ''}</option>`).join('')}</select></label>
         <label>시작일<input type="date" id="ls" value="${today}"></label>
         <label>종료일<input type="date" id="le" value="${today}"></label>
         <label>일수<input type="number" id="ld" step="0.1" min="0" value="1"></label>
       </div>
       <p class="muted sm" id="lhint"></p>
-      <label>사유 (선택)<input id="lr" placeholder="예: 개인 사정, 가족 행사"></label>
+      <label>사유 <span class="muted sm">(기타는 꼭 적어 주세요 · 연차에서 빠지지 않아요)</span><input id="lr" placeholder="예: 개인 사정 / 기타: 병가, 경조사, 예비군, 출산휴가"></label>
       <b class="sm">서류 첨부 (선택)</b>
       <div class="row" style="margin:.4rem 0">
         <button id="lformBtn" class="ghost sm" disabled>📝 휴가신청서 작성</button>
@@ -4181,6 +4183,7 @@ function bindLeaveForm({ admin, people, after }) {
   document.getElementById('lsend').onclick = async (ev) => {
     const p = who(); if (!p) return toast('직원을 골라 주세요');
     const type = val('lt'); if (!type) return toast('휴가 구분을 골라 주세요');
+    if (type === '기타' && !val('lr')) return toast('기타는 사유를 적어 주세요 (예: 병가, 경조사)');
     const start = val('ls'), end = HALF[type] ? start : val('le');
     if (!start || end < start) return toast('날짜를 확인해 주세요');
     const days = HALF[type] || Number(val('ld')) || 0;
