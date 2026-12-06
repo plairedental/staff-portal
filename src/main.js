@@ -461,6 +461,31 @@ async function render() {
   }
 }
 
+// 개인정보(주민등록번호·주소·계약기간·급여계좌): privInfo/{uid} — 본인과 관리자
+// 연봉: salaries/{uid} — 관리자만
+const PRIV_KEYS = ['rrn', 'address', 'contractStart', 'contractEnd', 'bankName', 'bankHolder', 'bankAccount'];
+async function loadPriv(uid) {
+  const pv = await getDoc(doc(db, 'privInfo', uid)).catch(() => null);
+  if (pv?.exists()) return pv.data();
+  const s = await getDoc(doc(db, 'salaries', uid)).catch(() => null);   // 옮기기 전 자료
+  const d = s?.exists() ? s.data() : {}; const out = {}; PRIV_KEYS.forEach((k) => { if (d[k]) out[k] = d[k]; }); return out;
+}
+const savePriv = (uid, obj) => setDoc(doc(db, 'privInfo', uid), { ...obj, updatedAt: serverTimestamp() }, { merge: true });
+// 예전에 salaries에 같이 있던 개인정보를 privInfo로 옮겨요 (관리자가 직원 명부를 열 때 한 번)
+async function migratePriv() {
+  if (me.role !== 'admin') return;
+  const ss = await getDocs(collection(db, 'salaries'));
+  for (const d of ss.docs) {
+    const x = d.data(); const pv = {}; PRIV_KEYS.forEach((k) => { if (k in x) pv[k] = x[k]; });
+    if (!Object.keys(pv).length) continue;
+    const cur = await getDoc(doc(db, 'privInfo', d.id));
+    await setDoc(doc(db, 'privInfo', d.id), { ...pv, ...(cur.exists() ? cur.data() : {}), updatedAt: serverTimestamp() });
+    const rest = { ...x }; PRIV_KEYS.forEach((k) => delete rest[k]);
+    await setDoc(doc(db, 'salaries', d.id), rest);
+  }
+}
+const maskRrn = (v) => String(v || '').replace(/^(\d{6})-?(\d)\d{6}$/, '$1-$2******');
+
 // ---------- 내 정보 ----------
 function infoRows(u) {
   return `
@@ -473,18 +498,24 @@ function infoRows(u) {
       <dt>연락처</dt><dd>${esc(u.phone) || '-'}</dd>
       <dt>이메일</dt><dd>${esc(u.email)}</dd>
       <dt>입사일</dt><dd>${esc(u.hireDate) || '-'}</dd>
-      <dt>보직</dt><dd>${esc(u.post || '-')}</dd>
-      <dt>총 경력</dt><dd>${u.hireDate || u.careerPrior ? ymStr(careerMonths(u)) + (num(u.careerPrior) ? ` <small class="muted">(입사 전 ${ymStr(num(u.careerPrior))} 포함)</small>` : '') : '-'}</dd>
-      <dt>재직상태</dt><dd>${esc(u.work) || '재직'}</dd>
     </dl>`;
 }
 async function renderMy() {
-  const s = await getDoc(doc(db, 'salaries', me.uid));
-  const sal = s.exists() ? s.data() : null;
+  const pv = await loadPriv(me.uid);
   shell(`
     <p class="eyebrow">MY PAGE</p><h1>마이페이지</h1>
     <section class="card">${infoRows(me)}
       <div class="row"><input id="phone" value="${esc(me.phone)}" placeholder="연락처"><button id="savePhone">연락처 저장</button></div>
+    </section>
+    <section class="card">
+      <h2>내 개인정보</h2>
+      <dl class="info">
+        <dt>주민등록번호</dt><dd>${pv.rrn ? esc(maskRrn(pv.rrn)) : '-'}</dd>
+        <dt>주소</dt><dd>${esc(pv.address) || '-'}</dd>
+        <dt>계약 기간</dt><dd>${pv.contractStart || pv.contractEnd ? `${esc(pv.contractStart || '')} ~ ${esc(pv.contractEnd || '기간 없음')}` : '-'}</dd>
+        <dt>급여계좌</dt><dd>${pv.bankAccount ? `${esc(pv.bankName || '')} ${esc(pv.bankAccount)}${pv.bankHolder ? ` (${esc(pv.bankHolder)})` : ''}` : '-'}</dd>
+      </dl>
+      <p class="muted sm">본인과 관리자만 볼 수 있어요. 바뀐 내용이 있으면 관리자에게 알려 주세요. 매달 급여명세서는 "인사·급여" 메뉴에서 확인하세요.</p>
     </section>
     <section class="card">
       <h2>내 글씨 크기</h2>
@@ -492,17 +523,6 @@ async function renderMy() {
         ${[['', '기본'], ...Object.entries(SIZES).map(([k, v]) => [k, v[0]])].map(([k, t]) => `<button data-s="${k}" class="${(me.fontSize || '') === k ? 'on' : ''}">${t}</button>`).join('')}
       </div>
       <p class="muted sm">이 기기와 내 계정에만 적용돼요. '기본'은 관리자가 정한 크기예요.</p>
-    </section>
-    <section class="card">
-      <h2>연봉</h2>
-      ${sal && (sal.annual || sal.monthly) ? `<dl class="info">
-        ${sal.annual ? `<dt>연봉</dt><dd>${won(sal.annual)}</dd>` : ''}
-        <dt>세전 월급여</dt><dd>${won(sal.annual ? Math.round(sal.annual / 12) : sal.monthly)}</dd>
-        ${sal.annualDate ? `<dt>적용(입력)일</dt><dd>${sal.annualDate}</dd>` : ''}
-        ${sal.note ? `<dt>메모</dt><dd>${esc(sal.note)}</dd>` : ''}</dl>`
-        : '<p class="muted">아직 등록된 연봉 정보가 없어요.</p>'}
-      ${sal && (sal.address || sal.bankAccount) ? `<dl class="info">${sal.address ? `<dt>주소</dt><dd>${esc(sal.address)}</dd>` : ''}${sal.bankAccount ? `<dt>급여계좌</dt><dd>${esc(sal.bankName || '')} ${esc(sal.bankAccount)}${sal.bankHolder ? ` (${esc(sal.bankHolder)})` : ''}</dd>` : ''}</dl>` : ''}
-      <p class="muted sm">연봉·주소·급여계좌는 본인과 관리자만 볼 수 있어요. 바뀐 내용이 있으면 관리자에게 알려 주세요. 매달 급여명세서는 "급여" 메뉴에서 확인하세요.</p>
     </section>`);
   document.getElementById('savePhone').onclick = async () => {
     await updateDoc(doc(db, 'users', me.uid), { phone: val('phone') });
@@ -543,6 +563,7 @@ async function loadPeople(all = false) {
 
 async function renderHr() {
   if (sub?.uid) return renderPerson(sub.uid);
+  await migratePriv().catch((e) => console.warn('개인정보 옮기기', e));
   const people = await loadPeople(true);
   const pending = people.filter((p) => p.status === 'pending');
   const roster = people.filter((p) => p.status === 'roster');
@@ -597,7 +618,7 @@ async function renderHr() {
   $app.querySelectorAll('[data-delp]').forEach((b) => b.onclick = async () => {
     const p = people.find((x) => x.uid === b.dataset.delp);
     if (!confirm(`${p.name} 님을 직원 명부에서 삭제할까요?\n연봉·주소·계좌 정보도 함께 지워지고 되돌릴 수 없어요.\n(퇴사자는 삭제 대신 재직상태를 "퇴사"로 바꾸는 걸 권해요)`)) return;
-    await deleteDoc(doc(db, 'salaries', p.uid)).catch(() => {});
+    await deleteDoc(doc(db, 'salaries', p.uid)).catch(() => {}); await deleteDoc(doc(db, 'privInfo', p.uid)).catch(() => {});
     await deleteDoc(doc(db, 'users', p.uid));
     toast('삭제했어요'); go('hr', sub?.showAll ? { showAll: true } : null);
   });
@@ -652,6 +673,8 @@ async function linkRoster(r, p) {
   await updateDoc(doc(db, 'users', p.uid), data);
   const s = await getDoc(doc(db, 'salaries', r.uid));
   if (s.exists()) { await setDoc(doc(db, 'salaries', p.uid), s.data()); await deleteDoc(doc(db, 'salaries', r.uid)); }
+  const pvr = await getDoc(doc(db, 'privInfo', r.uid));
+  if (pvr.exists()) { await setDoc(doc(db, 'privInfo', p.uid), pvr.data()); await deleteDoc(doc(db, 'privInfo', r.uid)); }
   const sch = await getDocs(collection(db, 'schedules'));
   for (const d of sch.docs) {
     const x = d.data();
@@ -697,47 +720,49 @@ async function renderPerson(uid) {
   }
 
   let sal = {};
-  if (!isNew) { const s = await getDoc(doc(db, 'salaries', uid)); sal = s.exists() ? s.data() : {}; }
+  let pv = {};
+  if (!isNew) { const s = await getDoc(doc(db, 'salaries', uid)); sal = s.exists() ? s.data() : {}; pv = await loadPriv(uid); }
   const tmP = {}; ((await loadOrg()).groups || []).forEach((g) => (g.members || []).forEach((m) => { tmP[m.name] = m.title || ''; }));
   const f = (id, label, v, type = 'text') => `<label>${label}<input id="${id}" type="${type}" value="${esc(v ?? '')}"></label>`;
   shell(`
     ${back}<h1>${isNew ? '직원 추가' : esc(p.name)}</h1>
     ${isRoster ? '<p class="muted sm">아직 가입하지 않은 직원이에요. 나중에 이 직원이 가입하면 승인할 때 이 명부와 연결돼요. 이메일이나 연락처를 넣어 두면 자동으로 찾아줘요.</p>' : ''}
     <section class="card form">
+      <h2>기본 정보 <span class="muted sm">(본인과 관리자가 볼 수 있어요)</span></h2>
       ${f('name', '이름', p.name)}
       ${f('job', '직무 (예: 치과위생사)', p.job)}
       ${f('dept', '부서 (예: 진료실, 데스크)', p.dept)}
       ${f('team', '팀', p.team)}
       <label>역할<select id="role">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${p.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      ${f('rrn', '주민등록번호 (근로계약서·재직증명서에 들어가요)', pv.rrn ?? '')}
+      ${f('address', '주소', pv.address ?? '')}
       ${f('phone', '연락처', p.phone)}
       ${isRoster ? f('email', '이메일 (가입할 때 쓸 이메일)', p.email, 'email') : `<label>이메일<input value="${esc(p.email)}" disabled></label>`}
       ${f('hireDate', '입사일', p.hireDate, 'date')}
+      <div class="two">${f('contractStart', '계약 시작일', pv.contractStart ?? '', 'date')}${f('contractEnd', '계약 만료일 (없으면 비워 두기)', pv.contractEnd ?? '', 'date')}</div>
+      <div class="two">${f('bankName', '급여 은행', pv.bankName ?? '')}${f('bankHolder', '예금주', pv.bankHolder ?? '')}</div>
+      ${f('bankAccount', '계좌번호', pv.bankAccount ?? '')}
+    </section>
+    <section class="card form adminOnly">
+      <h2>🔒 관리자 전용 <span class="muted sm">(관리자만 입력하고 볼 수 있어요)</span></h2>
       <label>보직 <small class="muted">(면담 양식이 보직에 맞게 바뀌어요)</small><select id="post"><option value="">선택</option>${POSTS.map((x) => `<option ${p.post === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
       <label>입사 전 경력 <small class="muted">(다른 치과 등에서 일한 기간. 총 경력은 자동 계산)</small>
-        <div class="row"><input id="cpY" type="number" min="0" style="width:6em" value="${Math.floor(num(p.careerPrior) / 12) || ''}" placeholder="0"> 년 <input id="cpM" type="number" min="0" max="11" style="width:6em" value="${num(p.careerPrior) % 12 || ''}" placeholder="0"> 개월</div></label>
-      <label>재직상태<select id="work">${WORK.map((w) => `<option ${(p.work || '재직') === w ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
-      ${f('leaveDate', '퇴사일 (퇴사자만)', p.leaveDate, 'date')}
+        <div class="row"><input id="cpY" type="number" min="0" style="width:6em" value="${Math.floor(num(p.careerPrior) / 12) || ''}" placeholder="0"> 년 <input id="cpM" type="number" min="0" max="11" style="width:6em" value="${num(p.careerPrior) % 12 || ''}" placeholder="0"> 개월
+        ${p.hireDate || p.careerPrior ? `<span class="muted sm">총 경력 ${ymStr(careerMonths(p))}</span>` : ''}</div></label>
       ${f('annualAdjust', '연차 조정 (일, 예: 2 또는 -1)', p.annualAdjust ?? '', 'number')}
       <label class="row sm"><input type="checkbox" id="noLeave" ${noLeave(p, tmP) ? 'checked' : ''}> 연차 대상 아님 (연차 현황 목록에서 빼기)</label>
       <label class="row sm"><input type="checkbox" id="noPay" ${noPay(p, tmP) ? 'checked' : ''}> 급여 관리 대상 아님 (직원 급여 관리에서 빼기)</label>
-    </section>
-    <section class="card form">
-      <h2>연봉 <span class="muted sm">(본인과 관리자만 볼 수 있어요)</span></h2>
+      <h3 class="subH">연봉</h3>
       <label>연봉 (원)
         <div class="row"><input id="annual" inputmode="numeric" value="${sal.annual ? comma(sal.annual) : ''}" placeholder="예: 36,000,000">
           <span class="stamp">${sal.annualDate ? `📅 ${sal.annualDate} 입력${sal.annualBy ? ' · ' + esc(sal.annualBy) : ''}` : '아직 입력 안 됨'}</span></div></label>
       <label>세전 월급여 (연봉 ÷ 12, 자동 계산)<input id="monthlyView" disabled value="${sal.annual ? comma(Math.round(sal.annual / 12)) + '원' : sal.monthly ? comma(sal.monthly) + '원' : ''}"></label>
       ${f('note', '메모 (예: 식대 포함, 2026년 연봉협상)', sal.note ?? '')}
-    </section>
-    <section class="card form">
-      <h2>주민등록번호 · 주소 · 계약 · 급여계좌 <span class="muted sm">(본인과 관리자만 볼 수 있어요)</span></h2>
-      ${f('rrn', '주민등록번호 (근로계약서·재직증명서에 들어가요)', sal.rrn ?? '')}
-      ${f('address', '주소', sal.address ?? '')}
-      <div class="two">${f('contractStart', '계약 시작일', sal.contractStart ?? '', 'date')}${f('contractEnd', '계약 만료일 (없으면 비워 두기)', sal.contractEnd ?? '', 'date')}</div>
-      <div class="two">${f('bankName', '은행', sal.bankName ?? '')}${f('bankHolder', '예금주', sal.bankHolder ?? '')}</div>
-      ${f('bankAccount', '계좌번호', sal.bankAccount ?? '')}
       ${(sal.history || []).length ? `<div class="hist"><b class="sm">연봉 변경 이력</b>
         ${[...sal.history].reverse().map((h) => `<div class="sm"><span>${h.date}</span><span>${comma(h.annual)}원</span><span class="muted">${esc(h.by || '')}</span></div>`).join('')}</div>` : ''}
+      <h3 class="subH">재직</h3>
+      <label>재직상태<select id="work">${WORK.map((w) => `<option ${(p.work || '재직') === w ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
+      ${f('leaveDate', '퇴사일 (퇴사자만)', p.leaveDate, 'date')}
     </section>
     <div class="row"><button id="save" class="primary">${isNew ? '추가' : '저장'}</button>
       ${!isNew && uid !== me.uid ? `<button id="del" class="ghost danger">${isRoster ? '명부에서 삭제' : '계정 정보 삭제'}</button>` : ''}</div>`);
@@ -763,8 +788,9 @@ async function renderPerson(uid) {
     else await updateDoc(doc(db, 'users', uid), data);
     const annual = num(val('annual'));
     const priv = { rrn: val('rrn'), address: val('address'), contractStart: val('contractStart'), contractEnd: val('contractEnd'), bankName: val('bankName'), bankHolder: val('bankHolder'), bankAccount: val('bankAccount') };
-    if (annual || val('note') || Object.values(priv).some(Boolean) || !isNew) {
-      const next = { ...sal, ...priv, note: val('note'), updatedAt: serverTimestamp() };
+    if (Object.values(priv).some(Boolean) || !isNew) await savePriv(id, priv);
+    if (annual || val('note') || !isNew) {
+      const next = { ...sal, note: val('note'), updatedAt: serverTimestamp() }; PRIV_KEYS.forEach((k) => delete next[k]);
       if (annual !== num(sal.annual)) {   // 연봉이 바뀌면 오늘 날짜와 함께 이력에 남김
         next.annual = annual || null;
         next.monthly = annual ? Math.round(annual / 12) : null;
@@ -779,7 +805,7 @@ async function renderPerson(uid) {
   };
   document.getElementById('del')?.addEventListener('click', async () => {
     if (!confirm(`${p.name} 님의 정보를 삭제할까요?${isRoster ? '' : " 퇴사자는 삭제 대신 재직상태를 '퇴사'로 바꾸는 걸 권해요."}`)) return;
-    await deleteDoc(doc(db, 'salaries', uid)).catch(() => {});
+    await deleteDoc(doc(db, 'salaries', uid)).catch(() => {}); await deleteDoc(doc(db, 'privInfo', uid)).catch(() => {});
     await deleteDoc(doc(db, 'users', uid));
     toast('삭제했어요'); go('hr');
   });
@@ -2683,7 +2709,7 @@ async function renderDocs() {
   const uid = sub?.uid || list[0]?.uid;
   const p = list.find((x) => x.uid === uid) || {};
   let sal = {};
-  if (p.uid) { const s = await getDoc(doc(db, 'salaries', p.uid)); sal = s.exists() ? s.data() : {}; }
+  if (p.uid) { const s = await getDoc(doc(db, 'salaries', p.uid)); sal = { ...(s.exists() ? s.data() : {}), ...(await loadPriv(p.uid)) }; }
   const sp = paySplit(num(sal.annual));
   const v = kind === 'contract'
     ? { name: p.name, rrn: sal.rrn, phone: p.phone, addr: sal.address, dept: p.dept || p.team, job: p.job, start: sal.contractStart || p.hireDate, end: sal.contractEnd,
@@ -2845,11 +2871,13 @@ async function applyRosterRows(rows) {
   for (const x of rows.filter((y) => y.p)) {
     const p = x.p;
     const s = await getDoc(doc(db, 'salaries', p.uid)); const sal = s.exists() ? s.data() : {};
-    const next = { ...sal, updatedAt: serverTimestamp() };
-    if (x.rrn) next.rrn = x.rrn;
-    if (x.addr) next.address = x.addr;
-    if (x.cs) next.contractStart = x.cs;
-    next.contractEnd = x.ce || sal.contractEnd || '';
+    const next = { ...sal, updatedAt: serverTimestamp() }; PRIV_KEYS.forEach((k) => delete next[k]);
+    const pvOld = await loadPriv(p.uid); const pvNew = {};
+    if (x.rrn) pvNew.rrn = x.rrn;
+    if (x.addr) pvNew.address = x.addr;
+    if (x.cs) pvNew.contractStart = x.cs;
+    pvNew.contractEnd = x.ce || pvOld.contractEnd || '';
+    await savePriv(p.uid, pvNew);
     if (x.annual && !num(sal.annual)) {
       Object.assign(next, { annual: x.annual, monthly: Math.round(x.annual / 12), annualDate: today(), annualBy: me.name + ' (명부 가져오기)' });
       next.history = [...(sal.history || []), { annual: x.annual, date: today(), by: me.name }];
@@ -4944,7 +4972,7 @@ function orgDrag(org) {
 function renderSecurity() {
   const sec = (n, t, items) => `<section class="sec"><h2>${n}. ${t}</h2>${items.map((i) => `<p>· ${i}</p>`).join('')}</section>`;
   const qa = [
-    ['다른 직원이 내 급여나 연봉을 볼 수 있나요?', '아니요. 연봉·급여명세서는 본인과 관리자(대표원장, 경영실장)만 볼 수 있어요. 총괄실장, 팀장, 다른 원장님도 볼 수 없어요.'],
+    ['다른 직원이 내 급여나 연봉을 볼 수 있나요?', '아니요. 급여명세서는 본인과 관리자(대표원장, 경영실장)만, 연봉 정보는 관리자만 볼 수 있어요. 총괄실장, 팀장, 다른 원장님도 볼 수 없어요.'],
     ['원장님이나 관리자가 내 비밀번호를 알 수 있나요?', '아니요. 비밀번호는 구글(Firebase)의 인증 시스템에 암호화되어 보관되고, 관리자를 포함해 누구도 볼 수 없어요. 잊어버리면 로그인 화면의 "비밀번호 찾기"로 다시 설정하세요.'],
     ['환자 정보도 여기에 저장되나요?', '아니요. 이 직원포털에는 환자의 이름·연락처·진료기록을 저장하지 않아요.'],
     ['공용 PC에서 써도 되나요?', '사용 후 꼭 오른쪽 위 "로그아웃"을 눌러 주세요. 로그아웃하지 않으면 그 기기에서 로그인 상태가 유지돼요.'],
@@ -4955,7 +4983,7 @@ function renderSecurity() {
     <section class="card secCard">
       ${sec(1, '데이터 보관', ['모든 데이터는 구글 클라우드(Firebase)의 서울 리전 데이터베이스에 저장돼요.', '주고받는 모든 내용은 암호화된 연결(HTTPS)로 전송돼요.'])}
       ${sec(2, '접근 권한', ['로그인한 뒤 관리자가 가입을 승인한 직원만 사용할 수 있어요.', '관리자·원장·총괄실장·팀장·직원 등 역할에 따라 볼 수 있는 화면과 데이터가 나뉘어요.', '이 권한은 화면에서만 숨기는 게 아니라 데이터베이스(서버)에서 직접 막혀 있어서, 다른 방법으로 접근해도 볼 수 없어요.'])}
-      ${sec(3, '개인정보 보호', ['연봉·급여명세서는 본인과 관리자만, 연차 신청 내역은 본인과 관리자·총괄실장(같은 팀 팀장)만 볼 수 있어요.', '주민등록번호·생년월일은 저장하지 않아요.', '환자 개인정보는 저장하지 않아요.'])}
+      ${sec(3, '개인정보 보호', ['연봉은 관리자만, 급여명세서와 주민등록번호·주소·급여계좌는 본인과 관리자만, 연차 신청 내역은 본인과 관리자·총괄실장(같은 팀 팀장)만 볼 수 있어요.', '주민등록번호는 근로계약서·재직증명서를 만들 때만 쓰고, 화면에서는 뒷자리를 가려서 보여 줘요.', '환자 개인정보는 저장하지 않아요.'])}
       ${sec(4, '계정 보호', ['비밀번호는 구글 인증 시스템에 암호화되어 보관되며, 치과에서는 볼 수 없어요.', '퇴사 처리된 계정은 즉시 접속이 차단돼요.'])}
     </section>
     <section class="card secCard">

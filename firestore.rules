@@ -33,8 +33,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 급여: 본인과 관리자만
+    // 연봉: 관리자만
     match /salaries/{uid} {
+      allow read, write: if isAdmin();
+    }
+    // 개인정보(주민등록번호·주소·계약기간·급여계좌): 본인과 관리자만 보기, 관리자만 쓰기
+    match /privInfo/{uid} {
       allow read: if isAdmin() || (request.auth.uid == uid && active());
       allow write: if isAdmin();
     }

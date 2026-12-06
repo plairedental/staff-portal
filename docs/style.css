@@ -1029,3 +1029,6 @@ body:has(.auth) { min-height: 100vh; }
 .og.over { outline: 3px solid var(--gold, #b8904f); outline-offset: 2px; }
 .op.before { box-shadow: inset 0 3px 0 var(--gold, #b8904f); }
 .op.empty { text-align: center; }
+nav.cats button { white-space: nowrap; }
+@media (max-width: 1320px) and (min-width: 761px) { nav.cats button { padding: 0 .55rem; } header.top { gap: .8rem; } header.top .brand.small span { display: none; } }
+.adminOnly { border-left: 4px solid var(--gold, #b8904f); }
