@@ -189,30 +189,25 @@ function categories() {
       ['lab', '원내 기공', '🦷', '원내 기공 작업을 올리고 완료를 표시해요.'],
       ['logdone', '완료 업무', '🗂️', '끝난 업무 기록을 봐요.']
     ], admin: [] },
-    { key: 'biz', label: '경영·통계', icon: '📊', show: isBiz, items: [
-      ['dash', '대시보드', '📊', '이번 달 매출·환자·핵심 진료와 목표 대비 성과를 한눈에 봐요.', isBiz],
-      ['meet', '회의 자료', '🗓️', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isBiz],
-      ['daily', '일계표', '🧮', '날짜별 수입·지출·구강용품 판매와 마감을 기록해요.', isBiz],
-      ['goods', '구강용품', '🪥', '구강용품 품목·가격·재고·매입·판매를 관리해요.', isBiz]
+    { key: 'work', label: '업무·연차', icon: '🗓️', items: [
+      ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
+      ['work:leave', '내 연차', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
+      ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.']
     ], admin: [
-      ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', () => me.role === 'admin']
+      ['work:all', '연차 승인·현황', '✅', '직원 연차 신청을 승인하고 사용 현황을 봐요.', canApprove],
+      ['docs', '서류 발급', '🖨️', '근로계약서·재직증명서를 만들어 인쇄해요.', () => me.role === 'admin']
     ] },
     { key: 'perf', label: '성과', icon: '🏅', show: isBiz, items: [   // 미완성: 관리자·총괄실장만
       ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.']
     ], admin: [] },
-    { key: 'hr', label: '인사관리', icon: '👥', items: [
-      ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
-      ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.'],
-      ['work:leave', '내 연차', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
+    { key: 'hr', label: '인사·급여', icon: '👥', items: [
       ['slips', '내 급여명세서', '🧾', '매달 내 급여명세서를 확인하고 인쇄해요.'],
-      ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.'],
-      ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.']
+      ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.'],
+      ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.']
     ], admin: [
-      ['meet1', '면담 기록', '🗣️', '직원 면담 일정·기록·합의 목표를 관리해요.', canMeet],
-      ['work:all', '연차 승인·현황', '✅', '직원 연차 신청을 승인하고 사용 현황을 봐요.', canApprove],
       ['hr', '직원 명부', '📇', '직원 정보, 연봉, 가입 승인을 관리해요.', can.hr],
       ['payroll', '직원 급여 관리', '💰', '전체 직원 급여대장과 총 인건비를 봐요.', () => me.role === 'admin'],
-      ['docs', '서류 발급', '🖨️', '근로계약서·재직증명서를 만들어 인쇄해요.', () => me.role === 'admin']
+      ['meet1', '면담 기록', '🗣️', '직원 면담 일정·기록·합의 목표를 관리해요.', canMeet]
     ] },
     { key: 'manual', label: '원내매뉴얼', icon: '📘', items: [
       ['manual', '홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
@@ -226,9 +221,18 @@ function categories() {
       ['m:new', '새 매뉴얼 페이지', '✏️', '새 페이지를 직접 써요.', can.editManual],
       ['m:admin', '목차·가져오기', '🗂️', '목차 순서를 바꾸고 매뉴얼 파일을 가져와요.', can.editManual],
       ['m:gloss', '용어 설명', '📚', '기본기구·레진카처럼 묶음 이름을 누르면 구성품이 보이게 해요.', can.editManual]
+    ] },
+    { key: 'biz', label: '경영·통계', icon: '📊', show: isBiz, items: [
+      ['dash', '대시보드', '📊', '이번 달 매출·환자·핵심 진료와 목표 대비 성과를 한눈에 봐요.', isBiz],
+      ['meet', '회의 자료', '🗓️', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isBiz],
+      ['daily', '일계표', '🧮', '날짜별 수입·지출·구강용품 판매와 마감을 기록해요.', isBiz],
+      ['goods', '구강용품', '🪥', '구강용품 품목·가격·재고·매입·판매를 관리해요.', isBiz]
+    ], admin: [
+      ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', () => me.role === 'admin']
     ] }
   ].filter((c) => !c.show || c.show())
-   .map((c) => ({ ...c, items: f(c.items).filter((i) => !isCommon() || !PERSONAL.includes(i[0])), admin: f(c.admin) }));
+   .map((c) => ({ ...c, items: f(c.items).filter((i) => !isCommon() || !PERSONAL.includes(i[0])), admin: f(c.admin) }))
+   .filter((c) => c.items.length || c.admin.length);
 }
 // 좌측 아래: 관리자 메뉴(카테고리마다 다름) → 맨 아래 내 계정
 const GLOBAL_ADMIN = () => [];
@@ -1341,11 +1345,12 @@ async function renderDaily() {
       if (!parsed.kind || !keys.length) return alert('덴트웹 진료일·수납일 기준 통계 파일이 아닌 것 같아요.');
       const known = new Set(people.map((p) => p.name));
       const unknown = [...parsed.names, ...parsed.doctors].filter((n) => n !== '(미입력)' && !known.has(n));
-      if (!confirm(`${parsed.kind === 'pay' ? '수납일 기준' : '진료일 기준'} 통계예요.\n${keys[0]} ~ ${keys[keys.length - 1]} (${keys.length}일)에 채울까요?` +
+      if (!confirm(`${parsed.kind === 'pay' ? '수납일 기준' : '진료일 기준'} 통계예요.\n${parsed.from} ~ ${parsed.to}${parsed.rangeGuess ? ' (자료가 있는 날 기준)' : ''} (자료 ${keys.length}일)에 채울까요?\n이 기간의 덴트웹 숫자는 새 파일 기준으로 바뀌어요.` +
         (unknown.length ? `\n\n⚠️ 직원 명부에 없는 이름: ${[...new Set(unknown)].join(', ')}\n(덴트웹 이름과 포털 이름이 같아야 팀·개인 성과에 잡혀요)` : ''))) return;
       toast('올리는 중…');
-      await applyDentweb(parsed);
-      toast(`${keys.length}일치를 채웠어요`); go('daily', { date: keys.includes(date) ? date : keys[0] });
+      const res = await applyDentweb(parsed);
+      toast(`${keys.length}일치를 채웠어요${res.cleared ? ` · 결제가 옮겨간 ${res.cleared}일은 비웠어요` : ''}`);
+      if (res.skipped.length) alert(`일별 숫자는 새 파일로 바꿨어요.\n\n${res.skipped.map((m) => Number(m.slice(5)) + '월').join(', ')}의 월 실인원·신환·내원경로는 그대로 두었어요.\n이 숫자는 그 달 1일부터 들어 있는 파일을 올릴 때 바뀌어요. (예: 토요일에 '이번 달 1일 ~ 오늘' 파일)`); go('daily', { date: keys.includes(date) ? date : keys[0] });
     } catch (er) { console.error(er); alert('파일을 읽지 못했어요: ' + (er.message || er)); }
   };
   const save = async (silent) => {
@@ -1457,6 +1462,11 @@ async function parseDentweb(file, kpis = KPI_DEFAULT) {
     }
     break;
   }
+  // 조회 기간: 덴트웹 파일 이름에 들어 있는 날짜(예: 2026-12-01~2026-12-05)를 써요. 없으면 자료가 있는 첫날~마지막 날
+  const nm = String(file.name || '').match(/(\d{4})-?(\d{2})-?(\d{2})\D{0,3}(\d{4})-?(\d{2})-?(\d{2})/);
+  const ks = Object.keys(out.days).sort();
+  if (nm) { out.from = `${nm[1]}-${nm[2]}-${nm[3]}`; out.to = `${nm[4]}-${nm[5]}-${nm[6]}`; }
+  if (!out.from || out.from > ks[0] || out.to < ks[ks.length - 1] || out.from > out.to) { out.from = ks[0]; out.to = ks[ks.length - 1]; out.rangeGuess = true; }
   Object.values(out.days).forEach((D) => {
     if (D.txm) { D.tx = Object.entries(D.txm).map(([t, e]) => ({ t, v: e.v, n: e.n })); delete D.txm; }
     if (D.charts) { D.patients = D.charts.size; D.newPatients = D.newCharts.size; delete D.charts; delete D.newCharts;
@@ -2075,19 +2085,38 @@ function kpiCount(days, items) {
   });
   return out;
 }
+// 덴트웹 자료 올리기: 같은 기간을 다시 올리면 그 기간의 덴트웹 숫자를 새 파일 기준으로 통째로 바꿔요
+// (결제 취소·재결제로 날짜가 바뀐 경우, 예전 날짜에 남아 있던 금액도 지워져요. 직접 입력한 일계표 내용은 그대로)
+const DW_FIELDS = {
+  pay: ['card', 'cash', 'other', 'receipt', 'refund', 'payCount', 'payAt'],
+  fee: ['fee', 'claim', 'copay', 'nonpay', 'discount', 'unpaid', 'feePaid', 'routes', 'byDoctor', 'byStaff', 'staffClaim', 'staffPts', 'doctorPts', 'patients', 'newPatients', 'kpi', 'tx', 'feeAt']
+};
+const isClosedDay = (ds) => { const d = new Date(ds + 'T00:00:00'); return d.getDay() === 0 || !!HOLIDAYS[ds]; };
+function dayRange(a, b) { const out = []; const d = new Date(a + 'T00:00:00'); while (ymd(d) <= b) { out.push(ymd(d)); d.setDate(d.getDate() + 1); } return out; }
 async function applyDentweb(parsed) {
   tbCache = null;
   const keys = Object.keys(parsed.days).sort();
-  for (const day of keys) {
-    const ref = doc(db, 'daily', day); const snap = await getDoc(ref); const cur = snap.exists() ? snap.data() : {};
-    const dw = { ...(cur.dw || {}), ...parsed.days[day], [parsed.kind === 'pay' ? 'payAt' : 'feeAt']: today() };
-    await setDoc(ref, { ...cur, month: day.slice(0, 7), dw, updatedAt: serverTimestamp(), updatedBy: me.name });
+  const from = parsed.from || keys[0], to = parsed.to || keys[keys.length - 1];
+  const fields = DW_FIELDS[parsed.kind === 'pay' ? 'pay' : 'fee'];
+  let cleared = 0;
+  for (const day of dayRange(from, to)) {
+    const ref = doc(db, 'daily', day); const snap = await getDoc(ref);
+    const cur = snap.exists() ? snap.data() : null; const nw = parsed.days[day];
+    if (!nw && !(cur?.dw && fields.some((k) => k in cur.dw))) continue;   // 새 자료도 예전 자료도 없는 날
+    const dw = { ...(cur?.dw || {}) }; fields.forEach((k) => delete dw[k]);
+    if (nw) Object.assign(dw, nw, { [parsed.kind === 'pay' ? 'payAt' : 'feeAt']: today() }); else cleared++;
+    await setDoc(ref, { ...(cur || {}), month: day.slice(0, 7), dw, updatedAt: serverTimestamp(), updatedBy: me.name });
   }
+  // 월 실인원·신환·내원경로: 파일이 그 달 1일(휴진일 제외)부터 들어 있을 때만 바꿔요 (일부 기간만 올리면 실인원이 틀어지기 때문)
+  const skipped = [];
   for (const [mo, M] of Object.entries(parsed.months || {})) {
+    const start = mo + '-01';
+    const coversStart = start >= from || dayRange(start, from).slice(0, -1).every(isClosedDay);
+    if (!coversStart) { skipped.push(mo); continue; }
     const ref = doc(db, 'dwMonth', mo); const snap = await getDoc(ref); const cur = snap.exists() ? snap.data() : {};
-    await setDoc(ref, { ...cur, patients: M.charts.size, newPatients: M.newCharts.size, routes: M.routes, feeAt: today(), lastDay: Object.keys(parsed.days).filter((d) => d.startsWith(mo)).sort().pop() || '' });
+    await setDoc(ref, { ...cur, patients: M.charts.size, newPatients: M.newCharts.size, routes: M.routes, feeAt: today(), lastDay: keys.filter((d) => d.startsWith(mo)).pop() || '' });
   }
-  return keys;
+  return { keys, cleared, skipped };
 }
 
 // ---------- 대시보드 ----------
@@ -4951,12 +4980,14 @@ let noticeUnread = 0;
 async function loadNotices(force = false) {
   if (!force && ncache && Date.now() - ncache.at < 120000) return ncache;
   const [ns, rd] = await Promise.all([getDocs(query(collection(db, 'notices'), orderBy('at', 'desc'), limit(30))), getDoc(doc(db, 'noticeReads', me.uid)).catch(() => null)]);
-  const list = ns.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || tsMs(b.at) - tsMs(a.at));
+  const list = ns.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || nOrd(b) - nOrd(a));
   const reads = rd?.exists() ? rd.data() : {};
   ncache = { at: Date.now(), list, reads };
   noticeUnread = isCommon() ? 0 : list.filter((n) => n.by !== me.uid && !reads['n_' + n.id]).length;
   return ncache;
 }
+// 공지 순서: ord가 클수록 위 (없으면 올린 시각)
+const nOrd = (n) => (typeof n.ord === 'number' ? n.ord : tsMs(n.at));
 const tsMs = (t) => (t?.toDate ? t.toDate().getTime() : t?.seconds ? t.seconds * 1000 : t?.__ts ? new Date(t.__ts).getTime() : 0);
 const nDate = (t) => { const ms = tsMs(t); if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`; };
 const linkify = (t) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g, '<br>');
@@ -4982,7 +5013,7 @@ async function renderNotice() {
     return `<details class="card notice ${n.imp ? 'imp' : ''} ${!mine && !own ? 'unread' : ''}" ${open ? 'open' : ''} id="n_${n.id}">
       <summary><div><b>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</b>
         <div class="muted sm">${nDate(n.at)} · ${esc(n.byName || '')}${n.editedAt ? ' · 수정됨' : ''}</div></div>
-        <span class="nState">${own ? '' : mine ? '✅ 확인' : '<span class="newDot">NEW</span>'}</span></summary>
+        <span class="nState">${own ? '' : mine ? '✅ 확인' : '<span class="newDot">NEW</span>'}${boss ? ` <button class="ghost sm nMove" data-nup="${n.id}" title="위로">▲</button><button class="ghost sm nMove" data-ndn="${n.id}" title="아래로">▼</button>` : ''}</span></summary>
       <div class="nBody">${linkify(n.body || '')}</div>
       <div class="row between nFoot">
         <div>${!own && !mine ? `<button class="primary" data-read="${n.id}">확인했어요</button>` : !own ? `<span class="muted sm">${nDate(mine)}에 확인했어요</span>` : ''}</div>
@@ -5013,12 +5044,21 @@ async function renderNotice() {
         const re = document.getElementById('nRe')?.checked;
         if (re) { const x = { ...editing, ...d, at: serverTimestamp(), editedAt: serverTimestamp() }; delete x.id; await addDoc(collection(db, 'notices'), x); await deleteDoc(doc(db, 'notices', editing.id)); }
         else await updateDoc(doc(db, 'notices', editing.id), { ...d, editedAt: serverTimestamp() });
-      } else await addDoc(collection(db, 'notices'), { ...d, at: serverTimestamp(), by: me.uid, byName: me.name });
+      } else await addDoc(collection(db, 'notices'), { ...d, ord: Date.now(), at: serverTimestamp(), by: me.uid, byName: me.name });
       toast(editing.id ? '저장했어요' : '공지를 올렸어요'); go('notice', { fresh: 1 });
     } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
   $app.querySelectorAll('[data-read]').forEach((b) => b.onclick = async () => { b.disabled = true; try { await readNotice(b.dataset.read); toast('확인했어요'); go('notice', { open: b.dataset.read }); } catch (e) { b.disabled = false; alert('저장하지 못했어요: ' + (e.code || e.message)); } });
   $app.querySelectorAll('[data-ned]').forEach((b) => b.onclick = () => go('notice', { edit: b.dataset.ned }));
+  const move = async (id, dir) => {
+    const i = list.findIndex((n) => n.id === id); const j = i + dir; const a = list[i], b = list[j];
+    if (!b || !!a.pin !== !!b.pin) return toast(dir < 0 ? '맨 위예요' : '맨 아래예요');
+    let oa = nOrd(b), ob = nOrd(a); if (oa === ob) oa += dir < 0 ? 1 : -1;
+    await Promise.all([updateDoc(doc(db, 'notices', a.id), { ord: oa }), updateDoc(doc(db, 'notices', b.id), { ord: ob })]);
+    hcache = null; go('notice', { fresh: 1, open: id });
+  };
+  $app.querySelectorAll('[data-nup]').forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); move(b.dataset.nup, -1); });
+  $app.querySelectorAll('[data-ndn]').forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); move(b.dataset.ndn, 1); });
   $app.querySelectorAll('[data-ndel]').forEach((b) => b.onclick = async () => { if (!confirm('이 공지를 지울까요? 되돌릴 수 없어요.')) return; await deleteDoc(doc(db, 'notices', b.dataset.ndel)); toast('지웠어요'); go('notice', { fresh: 1 }); });
   if (sub?.open) document.getElementById('n_' + sub.open)?.scrollIntoView({ block: 'start' });
 }

@@ -1019,3 +1019,4 @@ body:has(.auth) { background: linear-gradient(180deg, var(--navy) 0, var(--navy)
 @media (max-width: 760px) { header.top { padding-bottom: 0; } nav.cats { border-top: 1px solid rgba(255,255,255,.08); } }
 html { background: var(--bg); }
 body:has(.auth) { min-height: 100vh; }
+.nMove { padding: .15rem .5rem; margin-left: .2rem; }
