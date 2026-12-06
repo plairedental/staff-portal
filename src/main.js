@@ -3984,6 +3984,23 @@ async function renderWork() {
   return renderSchedule();
 }
 
+// 우리 치과 연차·근무표 확정 기준 (근무표 신청·내 연차 화면에 보여 줘요)
+function scheduleRulesHtml() {
+  const t = new Date(), d = t.getDate(), nx = new Date(t.getFullYear(), t.getMonth() + 1, 1), nm = nx.getMonth() + 1, cm = t.getMonth() + 1;
+  const stage = d <= 15 ? `<b>${nm}월 희망 휴무 신청 기간</b> · ${cm}/15까지 <span class="ddTag ${15 - d <= 3 ? 'dd-red' : 'dd-yellow'}">${15 - d === 0 ? '오늘 마감' : 'D-' + (15 - d)}</span>`
+    : d <= 18 ? `<b>${nm}월 근무표 조율 중</b> (총괄실장 일괄 조율, ${cm}/16~18)` : d <= 20 ? `<b>${nm}월 근무표 작성·검증 중</b> · ${cm}/20 최종 공지` : `<b>${nm}월 근무표 확정</b> · 변경은 총괄실장에게 개별 요청`;
+  const step = (n, title, body) => `<li><b>${n}. ${title}</b><div>${body}</div></li>`;
+  return `<section class="card ruleBox"><div class="row between"><h3>📋 연차·근무표 확정 기준</h3><span class="sm">${stage}</span></div>
+    <ol class="ruleSteps">
+      ${step(1, '매월 15일까지 · 희망 휴무 신청', '다음 달 연차와 OFF 희망일을 입력해요. 다른 직원이 신청한 날짜에도 자유롭게 신청할 수 있어요. <b>신청 순서가 휴무의 우선권을 뜻하지는 않아요.</b> 직원 간 사전 교환이나 양보는 요구하지 않아요.')}
+      ${step(2, '16~18일 · 총괄실장 일괄 조율', `총괄실장이 아래 기준을 종합적으로 보고 전체 휴무 일정을 조율해요.
+        <ul><li>원장 출근·오프 인원에 따른 진료실 적정 인력</li><li>진료실·데스크별 필수 인원과 업무 공백</li><li>연차 인력 구성과 업무 숙련도</li><li>토요일·공휴일 전후 휴무 기회의 형평성</li><li>개인별 휴무 사용 현황과 전체 진료 일정</li></ul>
+        신청이 겹치면 신청 순서나 직급만으로 우선순위를 정하지 않고, 필요하면 해당 직원과 개별로 협의해요.`)}
+      ${step(3, '19~20일 · 근무표 작성·검증', '총괄실장이 전체 근무표를 작성하고 진료 인원, 업무별 공백, 연속 근무와 휴무 배치를 최종 점검해요. 필요한 경우 해당 직원에게만 개별로 확인해요.')}
+      ${step(4, '매월 20일 · 최종 근무표 공지', '확정된 OFF와 전체 근무 배치를 공유해요. 확정 뒤에는 단순 선호 변경이나 직원 간 비교를 이유로 전체 근무표를 다시 조율하지 않아요. 불가피한 일정 변경은 총괄실장에게 개별로 요청하고, 법정 연차휴가는 관련 법령에 따라 처리해요.')}
+    </ol></section>`;
+}
+
 // ---------- 근무표 신청 (비번) ----------
 // offReqs/{YYYY-MM}__{uid}: { month, uid, name, days: { "7": '대기'|'승인'|'반려' }, pending: 대기 수 }
 // 승인되면 근무표(schedules)에 '비번'으로 들어가요. 근무표에는 승인된 것만 보여요
@@ -4045,6 +4062,7 @@ async function renderOffReq() {
     <div class="calWrap"><table class="cal"><tr>${'일월화수목금토'.split('').map((w, i) => `<th class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</th>`).join('')}</tr>
       ${Array.from({ length: cells.length / 7 }, (_, w) => `<tr>${cells.slice(w * 7, w * 7 + 7).map(dayHtml).join('')}</tr>`).join('')}</table></div>
     <div class="legend sm"><span class="ln l-비번"><span>비번</span></span> 승인된 비번 <span class="ln l-연차"><span>연차</span></span> 승인된 휴가 <span class="ln l-wait"><span>신청</span></span> 승인 대기 · <em class="mine">내 이름</em></div>
+    ${scheduleRulesHtml()}
     <section class="card"><h3>내 신청 (${m}월)</h3><p>${Object.entries(mine.days || {}).sort((a, b) => a[0] - b[0]).map(([d, v]) => `<span class="offDay ${v === '승인' ? 'ok' : v === '반려' ? 'no' : ''}">${m}/${d} ${v}</span>`).join(' ') || '<span class="muted">아직 없어요.</span>'}</p></section>`);
   document.getElementById('prev').onclick = () => go('work', { tab: 'offreq', month: shift(-1) });
   document.getElementById('next').onclick = () => go('work', { tab: 'offreq', month: shift(1) });
@@ -4335,6 +4353,7 @@ async function renderMyLeave() {
     <div class="row between"><div><p class="eyebrow">MY LEAVE</p><h1>내 연차</h1><p class="muted sm">연차 신청 내역을 확인하고 새로운 신청을 합니다.</p></div>
       <button id="openReq" class="primary">＋ 휴가 신청</button></div>
     ${leaveFormHtml({ admin: false })}
+    ${scheduleRulesHtml()}
     ${leaveDash(me, leaves)}
     <section class="card"><h2>내 신청 내역</h2>
       ${leaves.map((l) => leaveRow(l, l.status === '대기' ? `<button data-cancel="${l.id}" class="ghost sm">취소</button>` : '', fileMap)).join('') || '<p class="muted">아직 신청 내역이 없어요.</p>'}
