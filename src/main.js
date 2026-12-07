@@ -21,7 +21,7 @@ const db = getFirestore(app);
 
 // ---------- 휴대폰 알림 (웹 푸시) ----------
 // VAPID: Firebase 콘솔 > 프로젝트 설정 > 클라우드 메시징 > 웹 푸시 인증서 · URL: 알림 보내는 함수 주소
-const PUSH = { vapid: 'BP4534Z9uKOysE3ahWaS20ibCBMxW-nB9l75J03hX7mF0HNNnugPkkDrSTQmkMly_pRiT7oiMTXKWPfC_YcxepA', url: '' };
+const PUSH = { vapid: 'BP4534Z9uKOysE3ahWaS20ibCBMxW-nB9l75J03hX7mF0HNNnugPkkDrSTQmkMly_pRiT7oiMTXKWPfC_YcxepA', url: 'https://asia-northeast3-plairedental-clinic.cloudfunctions.net/notify' };
 const pushOn = () => !!(PUSH.vapid && PUSH.url);
 const pushSupported = () => 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
