@@ -199,10 +199,10 @@ function renderAuth(mode = 'login', msg = '') {
         ${signup ? `<label>이름<input id="name" required autocomplete="name"></label>
                     <label>연락처<input id="phone" inputmode="tel" placeholder="010-0000-0000"></label>` : ''}
         <label>이메일<input id="email" type="email" required autocomplete="email" value="${signup ? '' : esc(localStorage.getItem('savedEmail') || '')}"></label>
-        <label>비밀번호<input id="pw" type="password" required minlength="${signup ? 8 : 6}" autocomplete="${signup ? 'new-password' : 'current-password'}"></label>
+        <label>비밀번호<input id="pw" type="password" required minlength="6" autocomplete="${signup ? 'new-password' : 'current-password'}"></label>
         ${signup ? `<div class="pwTip">🔒 <b>안전한 비밀번호를 써 주세요</b><ul>
           <li>다른 사이트(포털·쇼핑몰·SNS)에서 쓰는 비밀번호는 쓰지 마세요.</li>
-          <li>8자 이상, 영문·숫자·기호를 섞어 주세요.</li>
+          <li>8자 이상, 영문·숫자를 섞으면 좋아요.</li>
           <li>생년월일, 전화번호, 1234 같은 쉬운 조합은 피해 주세요.</li></ul>
           <span class="muted">포털에는 급여·개인정보가 있어서 내 비밀번호가 곧 내 정보의 열쇠예요.</span></div>` : ''}
         ${signup ? '' : `<div class="loginOpts">
@@ -225,7 +225,7 @@ function renderAuth(mode = 'login', msg = '') {
         const pw = document.getElementById('pw').value;
         const weak = pw.length < 8 || /^\d+$/.test(pw) || /^[a-zA-Z]+$/.test(pw) || /(.)\1{3,}/.test(pw) || /0123|1234|2345|3456|4567|5678|6789|abcd|qwer|asdf|password/i.test(pw)
           || (val('phone') && pw.includes(val('phone').replace(/\D/g, '').slice(-4))) || pw.toLowerCase().includes(val('email').split('@')[0].toLowerCase());
-        if (weak) { btn.disabled = false; return alert('비밀번호가 너무 쉬워요.\n8자 이상으로, 영문과 숫자(또는 기호)를 섞고, 이메일 아이디·전화번호·연속된 숫자는 빼 주세요.'); }
+        if (weak && !confirm('비밀번호가 너무 쉬워 보여요.\n(8자 이상, 영문·숫자 섞기를 권해요)\n\n그래도 이 비밀번호로 가입할까요?')) { btn.disabled = false; return; }
         signingUp = true;
         const cred = await createUserWithEmailAndPassword(auth, val('email'), document.getElementById('pw').value);
         await setDoc(doc(db, 'users', cred.user.uid), {
