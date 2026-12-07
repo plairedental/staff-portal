@@ -120,7 +120,7 @@ function applyTheme() {
   r.setProperty('--c', theme.color);
   r.fontSize = (SIZES[mySize] || SIZES.normal)[1] + 'px';
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme.color);
-  document.title = theme.clinicName + ' 직원포털';
+  document.title = theme.clinicName;
 }
 async function loadTheme() {
   try {

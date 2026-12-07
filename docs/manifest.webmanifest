@@ -1,6 +1,6 @@
 {
-  "name": "플레르치과 직원포털",
-  "short_name": "직원포털",
+  "name": "플레르치과",
+  "short_name": "플레르치과",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
