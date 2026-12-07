@@ -2222,6 +2222,12 @@ async function renderMeet() {
       <div class="kpi"><span>신환</span><b>${comma(A.np)}<small>명</small></b>${chg(A.np, B.np)}</div>
       <div class="kpi"><span>일평균 내원</span><b>${dec('')(A.avg)}<small>명</small></b>${chg(A.avg, B.avg)}</div></div>
     ${resvCard}
+    <div class="meetCharts">
+      ${[['💰 총 매출', 'fee', 'var(--ch1)', (v) => comma(Math.round(v / 1e4)), '만원'], ['💎 비급여', 'nonpay', 'var(--ch2)', (v) => comma(Math.round(v / 1e4)), '만원'],
+        ['🙋 신환', 'np', 'var(--ch3)', (v) => comma(v), '명'], ['👥 일평균 내원', 'avg', 'var(--ch4)', (v) => (Math.round(v * 10) / 10).toLocaleString(), '명']]
+        .map(([t, k, c, f, u]) => `<div class="card mc"><h4>${t} <small class="muted">${u}</small></h4>${vbars(P.map((x, i) => ({ label: x.lbl.replace(/~.*/, '~'), v: G[i][k] })), { color: c, fmt: f, sel: 3 })}</div>`).join('')}
+      ${mode === 'week' ? `<div class="card mc"><h4>📅 주간 예약 수 <small class="muted">건</small></h4>${vbars(resvWeeks.map((w) => { const d0 = new Date(w + 'T00:00:00'); return { label: `${d0.getMonth() + 1}/${d0.getDate()}~`, v: num(resv[w]) }; }), { color: 'var(--ch5, #8b5cf6)', fmt: (v) => comma(v), sel: 3 })}</div>` : ''}
+    </div>
     <div class="card"><h4>💰 매출 현황 <small class="muted">(만원)</small></h4><div class="tbl"><table class="mt incT meetT">${head}
       ${tr('총 매출 (총진료비)', V('fee'), man, true)}${tr('비급여', V('nonpay'), man)}${tr('공단 청구액', V('claim'), man)}${tr('본인부담', V('copay'), man)}</table></div></div>
     <div class="card"><h4>👥 환자 현황</h4><div class="tbl"><table class="mt incT meetT">${head}
