@@ -2161,6 +2161,23 @@ async function renderMyMeet() {
 
 // ---------- 회의 자료 (주간·월간) ----------
 // 월간회의 기준: 환자 현황 · 예약 현황 · 매출 현황 · 진료 현황. 지난 기간과 비교
+// 회의 메모 보기용: Claude 답변의 #, **, - 정도만 보기 좋게
+function mdLite(t) {
+  const inl = (x) => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  let out = '', list = '';
+  const close = () => { if (list) { out += `</${list}>`; list = ''; } };
+  for (const raw of String(t || '').split('\n')) {
+    const l = raw.trimEnd();
+    let m;
+    if ((m = l.match(/^#{1,2}\s+(.*)/))) { close(); out += `<h3>${inl(m[1])}</h3>`; }
+    else if ((m = l.match(/^#{3,6}\s+(.*)/))) { close(); out += `<h4>${inl(m[1])}</h4>`; }
+    else if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (list !== 'ul') { close(); out += '<ul>'; list = 'ul'; } out += `<li>${inl(m[1])}</li>`; }
+    else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out += '<ol>'; list = 'ol'; } out += `<li>${inl(m[1])}</li>`; }
+    else if (!l.trim()) { close(); }
+    else { close(); out += `<p>${inl(l)}</p>`; }
+  }
+  close(); return out;
+}
 async function renderMeet() {
   const mode = sub?.mode || 'week';
   // 기본: 주간은 지난주(월요일 회의용), 월간은 이번 달
@@ -2182,6 +2199,10 @@ async function renderMeet() {
   const [dsn, kpiSet, mDocs, rDocs] = await Promise.all([getDocs(query(collection(db, 'daily'), where('month', 'in', months))), getDoc(doc(db, 'settings', 'kpi')),
     Promise.all(P.map((x) => getDoc(doc(db, 'dwMonth', x.s.slice(0, 7))))), Promise.all(resvWeeks.map((w) => getDoc(doc(db, 'meetWeek', w)).catch(() => null)))]);
   const resv = {}; resvWeeks.forEach((w, i) => { resv[w] = rDocs[i]?.exists() ? rDocs[i].data().resv : ''; });
+  // 회의 메모(분석 결과): 주간은 그 주 월요일 문서, 월간은 M-YYYY-MM 문서
+  const noteId = (x) => (mode === 'week' ? x.s : 'M-' + x.s.slice(0, 7));
+  const [nCur, nPrev] = await Promise.all([P[3], P[2]].map((x) => getDoc(doc(db, 'meetWeek', noteId(x))).then((d) => (d.exists() ? d.data() : {})).catch(() => ({}))));
+  const noteEdit = !!sub?.noteEdit || !nCur.note;
   const all = dsn.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.dw);
   const kpiItems = kpiList(kpiSet.exists() ? kpiSet.data() : null);
   const agg = (days) => {
@@ -2250,7 +2271,20 @@ async function renderMeet() {
         ${kpiItems.map((k) => tr(`<small class="muted">${esc(k.cat || '')}</small> ${esc(k.name)}`, G.map((g) => num(g.kpi[k.name])), ppl(k.by === 'teeth' ? '개' : '건'))).join('')}</table></div></div>
     <div class="card"><h4>🧭 신환 내원경로 <small class="muted">(${P[3].lbl})</small></h4>${rt.map(([k, v]) => `<div class="hbar"><span>${esc(k)}</span><i style="width:${Math.round(v / rtMax * 100)}%"></i><b>${v}</b></div>`).join('') || '<p class="muted sm">입력된 내원경로가 없어요.</p>'}
         ${rtMiss ? `<p class="muted sm">미입력(가까워서 내원) ${rtMiss}명은 빼고 보여요.</p>` : ''}</div>
-    ${detail}`);
+    ${detail}
+    <div class="card meetNote"><div class="row between"><h4>📝 ${mode === 'week' ? '주간' : '월간'} 회의 메모 <small class="muted">${P[3].lbl} · Claude 분석 결과와 회의에서 정한 것</small></h4>
+      ${!noteEdit ? '<button class="ghost sm noprint" id="mnEdit">수정</button>' : ''}</div>
+      ${noteEdit ? `<textarea id="mnText" rows="12" placeholder="Claude 분석 답변을 그대로 붙여 넣고, 회의에서 정한 것을 덧붙여 적어 주세요.">${esc(nCur.note || '')}</textarea>
+        <div class="row noprint"><button class="primary" id="mnSave">저장</button>${nCur.note ? '<button class="ghost" id="mnCancel">취소</button>' : ''}</div>`
+        : `<div class="mdBody">${mdLite(nCur.note)}</div><p class="muted sm">${esc(nCur.noteBy || '')} · ${nCur.noteAt?.toDate ? nCur.noteAt.toDate().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''} 저장</p>`}
+      ${nPrev.note ? `<details class="noprint"><summary>지난 ${mode === 'week' ? '주' : '달'} (${P[2].lbl}) 메모 보기 — 지난번에 정한 일 확인</summary><div class="mdBody">${mdLite(nPrev.note)}</div></details>` : ''}</div>`);
+  document.getElementById('mnEdit')?.addEventListener('click', () => go('meet', { mode, at: sub?.at, noteEdit: 1 }));
+  document.getElementById('mnCancel')?.addEventListener('click', () => go('meet', { mode, at: sub?.at }));
+  document.getElementById('mnSave')?.addEventListener('click', async () => {
+    const note = document.getElementById('mnText').value.trim();
+    try { await setDoc(doc(db, 'meetWeek', noteId(P[3])), { note, noteBy: me.name, noteAt: serverTimestamp() }, { merge: true }); toast('회의 메모를 저장했어요'); go('meet', { mode, at: sub?.at }); }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
   $app.querySelectorAll('.resvIn').forEach((el) => el.onchange = async () => {
     const v = el.value.trim() === '' ? null : num(el.value);
     try { await setDoc(doc(db, 'meetWeek', el.dataset.w), { resv: v, by: me.name, at: serverTimestamp() }, { merge: true }); resv[el.dataset.w] = v ?? ''; const c = document.getElementById('resvChg'); if (c) c.innerHTML = resvChgHtml(); toast('예약 수를 저장했어요'); } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }

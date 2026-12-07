@@ -1102,3 +1102,8 @@ td.cd.myWait { box-shadow: inset 0 0 0 2px var(--gold, #b8904f); }
 .meetCharts .vbars { height: 130px; }
 @media print { .meetCharts { grid-template-columns: repeat(3, 1fr); } }
 a.btn { display: inline-flex; align-items: center; padding: .55rem 1rem; border-radius: 10px; text-decoration: none; font-weight: 600; }
+.meetNote textarea { width: 100%; font-size: .9rem; line-height: 1.5; }
+.mdBody { line-height: 1.6; font-size: .92rem; }
+.mdBody h3 { font-size: 1.05rem; margin: .8rem 0 .3rem; } .mdBody h4 { font-size: .98rem; margin: .7rem 0 .25rem; color: var(--c); }
+.mdBody p { margin: .3rem 0; } .mdBody ul, .mdBody ol { margin: .2rem 0 .4rem 1.2rem; padding: 0; }
+.meetNote details { margin-top: .6rem; } .meetNote summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
