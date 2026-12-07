@@ -6,7 +6,7 @@ admin.initializeApp();
 const db = admin.firestore();
 const ORIGIN = 'https://plairedental.github.io';
 const PORTAL = ORIGIN + '/staff-portal/';
-const SENDERS = ['admin', 'chief', 'leader'];
+const SENDERS = ['admin', 'chief', 'leader', 'common'];
 // 신청 종류: 어느 컬렉션, 기다리는 상태인지, 누구에게 보낼지
 const REQ = {
   leave: { col: 'leaves', to: ['admin', 'chief'], hash: 'leave', title: '🌴 연차 승인 요청', waiting: (x) => x.status === '대기', key: () => 'new',
@@ -31,7 +31,7 @@ functions.http('notify', async (req, res) => {
     const u = await admin.auth().verifyIdToken(idToken);
     const meDoc = await db.doc('users/' + u.uid).get();
     const me = meDoc.data() || {};
-    if (me.status !== 'active' || me.role === 'common') return res.status(403).json({ error: 'forbidden' });
+    if (me.status !== 'active') return res.status(403).json({ error: 'forbidden' });
 
     const { kind, id, test } = req.body || {};
     let title, body, link = PORTAL, tag, toRoles = null;

@@ -93,6 +93,19 @@ function bindPushBanner(after) {
 const ROLES = { admin: '관리자', doctor: '원장', chief: '총괄실장', leader: '팀장', staff: '직원', common: '공용 PC' };
 // 공용 PC 계정: 공지·근무표·조직도·매뉴얼만 봐요 (개인 메뉴·직원 목록에서 빠져요)
 const isCommon = () => me?.role === 'common';
+// 공용 PC에서 글을 쓸 때: 누가 썼는지 이름을 고르게 해요 (선택한 이름이 작성자로 보여요)
+let commonWriter = sessionStorage.getItem('commonWriter') || '';
+async function writerField() {
+  if (!isCommon()) return '';
+  const list = await loadStaffList().catch(() => []);
+  return `<label>✍️ 작성자 <small class="muted">(공용 PC에서는 쓰는 사람 이름을 골라 주세요)</small><select id="wrBy"><option value="">선택</option>${list.filter((p) => p.name).map((p) => `<option ${p.name === commonWriter ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
+}
+function writerName() {
+  if (!isCommon()) return me.name;
+  const v = document.getElementById('wrBy')?.value || '';
+  if (!v) { alert('작성자 이름을 골라 주세요.'); return null; }
+  commonWriter = v; sessionStorage.setItem('commonWriter', v); return v;
+}
 const PERSONAL = ['work:offreq', 'work:leave', 'slips', 'docreq', 'mymeet', 'my', 'edu', 'eduprog', 'm:notes'];
 const WORK = ['재직', '휴직', '퇴사'];
 
@@ -5562,7 +5575,7 @@ function shrinkImage(file, max) {
 // ---------- 공지사항 ----------
 // notices/{id}: 제목·내용·고정·중요 (원장·총괄실장이 써요)
 // noticeReads/{uid}: n_<공지id> = 확인한 시각 (본인만 쓰고, 원장·총괄실장이 읽음 현황을 봐요)
-const canNotice = () => ['admin', 'chief', 'leader'].includes(me?.role);
+const canNotice = () => ['admin', 'chief', 'leader', 'common'].includes(me?.role);
 let ncache = null;          // { at, list, reads } — 한 번 불러오면 2분 동안 다시 읽지 않아요 (읽기 줄이기)
 let noticeUnread = 0;
 async function loadNotices(force = false) {
@@ -5594,6 +5607,7 @@ async function renderNotice() {
     rs.docs.forEach((d) => { allReads[d.id] = d.data(); });
   }
   const editing = sub?.edit !== undefined ? (list.find((n) => n.id === sub.edit) || {}) : null;
+  const wr = editing && !editing.id ? await writerField() : '';
   const card = (n) => {
     const mine = reads['n_' + n.id]; const own = n.by === me.uid || isCommon();
     const targets = people.filter((p) => p.uid !== n.by);
@@ -5618,6 +5632,7 @@ async function renderNotice() {
       <label>내용<textarea id="nB" rows="8" placeholder="링크를 붙여 넣으면 누를 수 있게 바뀌어요.">${esc(editing.body || '')}</textarea></label>
       <div class="row"><label class="chk"><input type="checkbox" id="nP" ${editing.pin ? 'checked' : ''}> 📌 맨 위에 고정</label>
         <label class="chk"><input type="checkbox" id="nI" ${editing.imp ? 'checked' : ''}> 중요 표시</label></div>
+      ${wr}
       <div class="row"><button class="primary" id="nSave">${editing.id ? '저장' : '올리기'}</button><button class="ghost" id="nCancel">취소</button></div>
       ${pushOn() && !editing.id ? '<label class="chk"><input type="checkbox" id="nPush" checked> 🔔 직원들 휴대폰으로 알림 보내기</label>' : ''}
       ${editing.id ? '<p class="muted sm">내용을 크게 바꿨다면, 아래 "다시 확인 받기"를 켜면 모두 다시 확인 버튼을 눌러야 해요.</p><label class="chk"><input type="checkbox" id="nRe"> 다시 확인 받기</label>' : ''}</section>` : ''}
@@ -5635,7 +5650,8 @@ async function renderNotice() {
         if (re) { const x = { ...editing, ...d, at: serverTimestamp(), editedAt: serverTimestamp() }; delete x.id; await addDoc(collection(db, 'notices'), x); await deleteDoc(doc(db, 'notices', editing.id)); }
         else await updateDoc(doc(db, 'notices', editing.id), { ...d, editedAt: serverTimestamp() });
       } else {
-        const ref = await addDoc(collection(db, 'notices'), { ...d, ord: Date.now(), at: serverTimestamp(), by: me.uid, byName: me.name });
+        const bn = writerName(); if (bn === null) return;
+        const ref = await addDoc(collection(db, 'notices'), { ...d, ord: Date.now(), at: serverTimestamp(), by: me.uid, byName: bn });
         if (document.getElementById('nPush')?.checked) sendPush({ kind: 'notice', id: ref.id }).then((r) => r && toast(`📲 ${r.sent}대 기기에 알림을 보냈어요`)).catch((e) => alert('공지는 올렸지만 알림을 보내지 못했어요: ' + e.message));
       }
       toast(editing.id ? '저장했어요' : '공지를 올렸어요'); go('notice', { fresh: 1 });
@@ -5683,7 +5699,7 @@ async function loadTasks(force = false) {
   taskMine = list.filter(needMe).length;
   return tcache;
 }
-const canTaskEdit = (t) => ['admin', 'chief'].includes(me.role) || t.by === me.uid;
+const canTaskEdit = (t) => ['admin', 'chief', 'common'].includes(me.role) || t.by === me.uid;
 function taskCard(t, staff, done = false) {
   const nm = (u) => staff.find((s) => s.uid === u)?.name || t.names?.[u] || '?';
   const tg = t.to === 'all' ? staff.map((s) => s.uid) : (t.targets || []); const ok = tg.filter((u) => t.checks?.[u]); const no = tg.filter((u) => !t.checks?.[u]);
@@ -5718,10 +5734,11 @@ async function renderLog() {
   const { list, staff } = await loadTasks(!!sub?.fresh);
   const f = sub?.f || 'all';
   const editing = sub?.edit !== undefined ? (list.find((x) => x.id === sub.edit) || { to: 'all' }) : null;
+  const wr = editing && !editing.id ? await writerField() : '';
   const shown = list.filter((t) => f === 'mine' ? needMe(t) || tgOf(t).includes(me.uid) && t.to !== 'all' : f === 'by' ? t.by === me.uid : true);
   const sel = new Set(editing && editing.to !== 'all' ? editing.to : []);
   shell(`
-    <div class="row between"><div><p class="eyebrow">WORK LOG</p><h1>📋 업무일지</h1></div>${!editing && !isCommon() ? '<button class="primary" id="tNew">+ 업무 올리기</button>' : ''}</div>
+    <div class="row between"><div><p class="eyebrow">WORK LOG</p><h1>📋 업무일지</h1></div>${!editing ? '<button class="primary" id="tNew">+ 업무 올리기</button>' : ''}</div>
     <p class="muted sm">전직원 업무는 모두 "확인"하면, 담당자를 정한 업무는 담당자가 "완료"하면 자동으로 완료 업무로 옮겨져요.</p>
     ${editing ? `<section class="card"><h3>${editing.id ? '업무 수정' : '새 업무'}</h3>
       <label>구분<select id="tC">${[...TASK_CATS, ...(editing.cat && !TASK_CATS.includes(editing.cat) ? [editing.cat] : [])].map((c) => `<option ${c === (editing.cat || '업무관련') ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
@@ -5729,6 +5746,7 @@ async function renderLog() {
       <label>담당자</label>
       <div class="chips" id="tTo"><button type="button" class="chip ${editing.to === 'all' ? 'on' : ''}" data-to="all">전직원</button>${staff.map((p) => `<button type="button" class="chip ${sel.has(p.uid) ? 'on' : ''}" data-to="${p.uid}">${esc(p.name)}</button>`).join('')}</div>
       ${staff.length ? '' : '<p class="muted sm">직원 이름 목록이 아직 없어요. 원장님이 한 번 접속하면 채워져요.</p>'}
+      ${wr}
       <div class="row"><button class="primary" id="tSave">${editing.id ? '저장' : '올리기'}</button><button class="ghost" id="tCancel">취소</button></div></section>` : ''}
     <div class="chips">${[['all', `전체 ${list.length}`], ['mine', `내가 할 일 ${taskMine}`], ['by', '내가 올린 것']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-tf="${k}">${l}</button>`).join('')}</div>
     ${shown.length ? shown.map((t) => taskCard(t, staff)).join('') : '<section class="card"><p class="muted">진행 중인 업무가 없어요 👍</p></section>'}
@@ -5748,7 +5766,7 @@ async function renderLog() {
       targets: all ? [] : picks };
     try {
       if (editing.id) await updateDoc(doc(db, 'tasks', editing.id), d);
-      else await addDoc(collection(db, 'tasks'), { ...d, checks: {}, status: '진행중', by: me.uid, byName: me.name, at: serverTimestamp() });
+      else { const bn = writerName(); if (bn === null) return; await addDoc(collection(db, 'tasks'), { ...d, checks: {}, status: '진행중', by: me.uid, byName: bn, at: serverTimestamp() }); }
       toast(editing.id ? '저장했어요' : '업무를 올렸어요'); hcache = null; go('log', { fresh: 1 });
     } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
@@ -5925,7 +5943,7 @@ function labList(list, edit = false) {
       <div class="sm muted">작업 ${md(x.date)} · 다음 내원 <b class="${x.nextVisit === td ? 'accent' : ''}">${md(x.nextVisit)}${x.nextVisit === td ? ' (오늘)' : ''}</b> · 담당 ${esc(x.whoName || '미정')}${x.done && x.doneBy ? ` · ${esc(x.doneBy)} 완료` : ''}</div></div>
     ${edit && canLabEdit(x) ? `<span class="row"><button class="ghost sm" data-led="${x.id}">수정</button><button class="ghost sm" data-ldel="${x.id}">삭제</button></span>` : ''}</div>`).join('')}</div>`;
 }
-const canLabEdit = (x) => ['admin', 'chief', 'leader'].includes(me.role) || x.by === me.uid;
+const canLabEdit = (x) => ['admin', 'chief', 'leader', 'common'].includes(me.role) || x.by === me.uid;
 function bindLabs(list, after) {
   $app.querySelectorAll('[data-lck]').forEach((b) => b.onclick = async () => {
     const x = list.find((y) => y.id === b.dataset.lck); b.disabled = true;
@@ -5936,6 +5954,7 @@ function bindLabs(list, after) {
 async function renderLab() {
   const [list, staff] = await Promise.all([loadLabs(), loadStaffList()]);
   const editing = sub?.edit !== undefined ? (list.find((x) => x.id === sub.edit) || { date: ymd(new Date()) }) : null;
+  const wr = editing && !editing.id ? await writerField() : '';
   shell(`
     <div class="row between"><div><p class="eyebrow">IN-HOUSE LAB</p><h1>🦷 원내 기공</h1></div>${!editing ? '<button class="primary" id="lNew">+ 기공 추가</button>' : ''}</div>
     <p class="muted sm">담당자가 작업을 마치면 동그라미를 눌러요(다시 누르면 취소). 다음 내원일이 지나면 목록에서 자동으로 빠져요.</p>
@@ -5945,6 +5964,7 @@ async function renderLab() {
       <label>환자명<input id="lP" value="${esc(editing.patient || '')}"></label>
       <label>기공 내용<input id="lW" value="${esc(editing.work || '')}" placeholder="예) #17,27 stamp RF, 임시치아 제작"></label>
       <label>담당<select id="lWho"><option value="">미정</option>${staff.map((p) => `<option value="${p.uid}" ${editing.who === p.uid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      ${wr}
       <div class="row"><button class="primary" id="lSave">저장</button><button class="ghost" id="lCancel">취소</button></div></section>` : ''}
     <section class="card">${labList(list, true)}</section>`);
   bindLabs(list, () => go('lab'));
@@ -5955,7 +5975,7 @@ async function renderLab() {
     const d = { date: v('lD'), nextVisit: v('lN'), patient: v('lP'), work: v('lW'), who: v('lWho'), whoName: staff.find((p) => p.uid === v('lWho'))?.name || '' };
     if (!d.patient || !d.work) return alert('환자명과 기공 내용을 써 주세요.');
     if (!d.nextVisit) return alert('다음 내원일을 골라 주세요. (내원일이 지나면 목록에서 빠져요)');
-    try { if (editing.id) await updateDoc(doc(db, 'labs', editing.id), d); else await addDoc(collection(db, 'labs'), { ...d, done: false, by: me.uid, byName: me.name, at: serverTimestamp() }); hcache = null; toast('저장했어요'); go('lab'); }
+    try { if (editing.id) await updateDoc(doc(db, 'labs', editing.id), d); else { const bn = writerName(); if (bn === null) return; await addDoc(collection(db, 'labs'), { ...d, done: false, by: me.uid, byName: bn, at: serverTimestamp() }); } hcache = null; toast('저장했어요'); go('lab'); }
     catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
   $app.querySelectorAll('[data-led]').forEach((b) => b.onclick = () => go('lab', { edit: b.dataset.led }));
