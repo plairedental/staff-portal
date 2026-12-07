@@ -1094,3 +1094,5 @@ td.cd.myWait { box-shadow: inset 0 0 0 2px var(--gold, #b8904f); }
 .mdoc blockquote { margin: 0 0 0 2rem; padding: 0; border: none; }
 .pwTip { background: var(--c2); border-radius: 10px; padding: .6rem .8rem; font-size: .85rem; line-height: 1.5; margin: -.2rem 0 .6rem; }
 .pwTip ul { margin: .3rem 0 .3rem 1.1rem; padding: 0; }
+.lcD .ln { margin-top: 2px; gap: 2px; }
+.lcD .ln > span { font-size: .6rem; padding: 0 .25rem; }

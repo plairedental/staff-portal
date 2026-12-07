@@ -4622,15 +4622,19 @@ function leaveCalendar(leaves, cal, extra = {}) {
   const [y, m] = ym.split('-').map(Number); const first = new Date(y, m - 1, 1), last = new Date(y, m, 0).getDate();
   const sh = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const live = leaves.filter((l) => ['승인', '대기'].includes(l.status));
-  const short = { '연차': '', '오전반차': '오전', '오후반차': '오후' };
   const cells = [];
   for (let i = 0; i < first.getDay(); i++) cells.push('<div class="lcD empty"></div>');
   for (let d = 1; d <= last; d++) {
     const ds = `${ym}-${pad(d)}`, dow = new Date(y, m - 1, d).getDay(), hol = HOLIDAYS[ds];
     const on = live.filter((l) => l.start <= ds && (l.end || l.start) >= ds);
     cells.push(`<div class="lcD ${dow === 0 || hol ? 'off' : ''} ${ds === ymd(new Date()) ? 'today' : ''}"><span class="lcN">${d}${hol ? ` <small>${esc(hol)}</small>` : ''}</span>
-      ${dow === 0 || hol ? '' : on.map((l) => `<span class="lcP ${l.status === '승인' ? 'ok' : 'wait'} ${pc(l.name)}" title="${esc(l.name)} ${esc(l.type)} · ${l.status}">${esc(l.name)}${short[l.type] !== undefined ? (short[l.type] ? ' ' + short[l.type] : '') : ' ' + esc(l.type)}</span>`).join('')}
-      ${dow === 0 || hol ? '' : (extra.offs || []).filter((o) => o.date === ds).map((o) => `<span class="lcP off ${o.ok ? 'ok' : 'wait'} ${pc(o.name)}" title="${esc(o.name)} 비번 · ${o.ok ? '승인' : '신청 중'}">${esc(o.name)} 비번</span>`).join('')}</div>`);
+      ${dow === 0 || hol ? '' : (() => {
+        // 근무표처럼 줄로 나눠 이름만: 연차 줄(반차는 (오전)/(오후)) · 비번 줄
+        const sfx = { '오전반차': '(오전)', '오후반차': '(오후)', '연차': '' };
+        const lv = on.map((l) => `<span class="lcP ${l.status === '승인' ? 'ok' : 'wait'} ${pc(l.name)}" title="${esc(l.name)} ${esc(l.type)} · ${l.status}">${esc(l.name)}${sfx[l.type] ?? `(${esc(l.type)})`}</span>`).join('');
+        const of = (extra.offs || []).filter((o) => o.date === ds).map((o) => `<span class="lcP off ${o.ok ? 'ok' : 'wait'} ${pc(o.name)}" title="${esc(o.name)} 비번 · ${o.ok ? '승인' : '신청 중'}">${esc(o.name)}</span>`).join('');
+        return (lv ? `<div class="ln l-연차"><span>연차</span>${lv}</div>` : '') + (of ? `<div class="ln l-비번"><span>비번</span>${of}</div>` : '');
+      })()}</div>`);
   }
   return `<section class="card"><div class="row between"><h2>📅 연차 달력</h2><div class="row"><button class="ghost sm" data-cal="${sh(-1)}">◀</button><b>${y}년 ${m}월</b><button class="ghost sm" data-cal="${sh(1)}">▶</button></div></div>
     <div class="lcal">${'일월화수목금토'.split('').map((x) => `<div class="lcH">${x}</div>`).join('')}${cells.join('')}</div>
