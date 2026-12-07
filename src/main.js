@@ -5063,7 +5063,7 @@ async function renderSchedule() {
       const lines = LINES.map(([label, codes]) => {
         const ns = data.people.filter((p) => codes.includes(codeOf(data.cells[p.uid]?.[d])));
         if (!ns.length) return '';
-        return `<div class="ln l-${label}"><span>${label}</span>${ns.map((p) => { const c = codeOf(data.cells[p.uid][d]); return `<em class="${p.uid === me.uid ? 'mine' : ''} ${tierOf(p.name)}">${esc(p.name)}${SUFFIX[c] || (c !== '연차' ? `(${esc(c)})` : '')}</em>`; }).join('')}</div>`;
+        return `<div class="ln l-${label}"><span>${label}</span>${ns.map((p) => { const c = codeOf(data.cells[p.uid][d]); return `<em class="${p.uid === me.uid ? 'mine' : ''} ${tierOf(p.name)}">${esc(p.name)}${SUFFIX[c] || (c !== '연차' && c !== label ? `(${esc(c)})` : '')}</em>`; }).join('')}</div>`;
       }).join('');
       return `<td class="cd ${dw === 0 ? 'sun' : dw === 6 ? 'sat' : ''} ${h ? 'hol' : ''} ${editor ? 'edit' : ''}" data-day="${d}">
         <div class="dn"><b>${d}</b>${h ? `<small>${esc(h)}</small>` : ''}</div>${dw === 0 && !lines ? '<div class="muted sm closed">휴진</div>' : lines}</td>`;
