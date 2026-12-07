@@ -2213,7 +2213,7 @@ async function renderMeet() {
   shell(`
     <div class="row between"><div><p class="eyebrow">MEETING</p><h1>회의 자료</h1></div>
       <div class="row noprint"><div class="chips seg2"><button class="${mode === 'week' ? 'on' : ''}" data-mode="week">주간</button><button class="${mode === 'month' ? 'on' : ''}" data-mode="month">월간</button></div>
-        <button class="ghost" id="pPrev">◀</button><b class="monthLbl">${title}</b><button class="ghost" id="pNext">▶</button><button class="ghost" id="pPrint">🖨️ 인쇄</button></div></div>
+        <button class="ghost" id="pPrev">◀</button><b class="monthLbl">${title}</b><button class="ghost" id="pNext">▶</button><button class="ghost" id="pPrint">🖨️ 인쇄</button><button class="primary" id="pAI">🤖 Claude 분석</button></div></div>
     <p class="onlyPrint"><b>${title} ${mode === 'week' ? '주간' : '월간'} 회의 자료</b></p>
     ${partial}
     <div class="kpis dashK">
@@ -2246,6 +2246,41 @@ async function renderMeet() {
   document.getElementById('pPrev').onclick = () => go('meet', { mode, at: shiftAt(-1) });
   document.getElementById('pNext').onclick = () => go('meet', { mode, at: shiftAt(1) });
   document.getElementById('pPrint').onclick = () => window.print();
+  // Claude 분석: 이 화면의 숫자(합계만, 환자 정보 없음)와 요청문을 복사 → Claude 채팅에 붙여 넣기
+  document.getElementById('pAI').onclick = async () => {
+    const unit = mode === 'week' ? '주' : '달';
+    const row = (name, vals, f = (v) => comma(Math.round(v))) => `| ${name} | ${vals.map(f).join(' | ')} |`;
+    const m1 = (v) => comma(Math.round(v / 1e4)) + '만';
+    const lines = [
+      `플레르치과 ${mode === 'week' ? '주간' : '월간'} 회의 자료예요. 보는 ${unit}: ${title}`,
+      partial ? `(보는 ${unit}는 ${lastDay}까지만 반영된 중간 집계예요)` : '',
+      '', `| 항목 | ${P.map((x, i) => x.lbl + (i === 3 ? ' (보는 ' + unit + ')' : '')).join(' | ')} |`, `|---|${P.map(() => '---').join('|')}|`,
+      row('총 매출', V('fee'), m1), row('비급여', V('nonpay'), m1), row('공단 청구액', V('claim'), m1), row('본인부담', V('copay'), m1),
+      mode === 'month' ? row('총 환자 수(실인원)', MM.map((x) => num(x.patients))) : '',
+      row('내원 수(연인원)', V('visits')), row('신환', V('np')), row('진료일수', V('work')), row('일평균 내원', V('avg'), (v) => (Math.round(v * 10) / 10).toString()),
+      ...kpiItems.map((k) => row(`${k.name}${k.by === 'teeth' ? '(개)' : '(건)'}`, G.map((g) => num(g.kpi[k.name])))),
+      mode === 'week' ? `| 주간 예약 수(월 9시 기준) | ${P.map((x) => (resv[x.s] === '' || resv[x.s] == null ? '미입력' : comma(num(resv[x.s])))).join(' | ')} |` : '',
+      mode === 'week' && resv[resvWeeks[4]] !== '' ? `다음 주(이번 주) 예약 수: ${resv[resvWeeks[4]]}건` : '',
+      rt.length ? `\n보는 ${unit} 신환 내원경로: ${rt.map(([k, v]) => `${k} ${v}명`).join(', ')}${rtMiss ? ` (미입력 ${rtMiss}명)` : ''}` : '',
+      '', `위 숫자로 원장·실장·팀장 ${mode === 'week' ? '주간' : '월간'} 회의용 분석을 해 줘. 한국어로, 짧고 쉽게.`,
+      `1) 이번 ${unit} 핵심 변화 3가지 (지난 3${unit === '주' ? '주' : '개월'} 흐름과 비교)`,
+      '2) 좋아진 점과 걱정되는 점, 그 이유로 짐작되는 것',
+      `3) 다음 ${unit}에 해 볼 행동 3가지 (데스크·진료팀이 바로 할 수 있는 것)`,
+      '4) 회의 때 팀에 물어볼 질문 2가지',
+      '숫자가 0이거나 비어 있으면 자료가 없는 것일 수 있으니 그렇게 보고 판단해 줘.'
+    ].filter((x) => x !== '').join('\n');
+    let ok = false;
+    try { await navigator.clipboard.writeText(lines); ok = true; } catch (e) { /* 아래에서 직접 복사 */ }
+    const w = document.createElement('div'); w.className = 'modal';
+    w.innerHTML = `<div class="card modalBox"><h3>🤖 Claude 분석</h3>
+      <p>${ok ? '✅ 분석 요청문을 복사했어요.' : '아래 글을 모두 선택해서 복사해 주세요.'} Claude 채팅에 <b>붙여 넣기(Ctrl+V)</b> 하면 분석해 줘요.</p>
+      <p class="muted sm">환자 이름 같은 개인정보는 없고, 합계 숫자만 들어 있어요.</p>
+      <textarea readonly rows="10" style="width:100%;font-size:.8rem">${esc(lines)}</textarea>
+      <div class="row"><a class="btn primary" href="https://claude.ai/new" target="_blank" rel="noopener">Claude 열기</a><button class="ghost" id="aiClose">닫기</button></div></div>`;
+    document.body.appendChild(w);
+    w.querySelector('#aiClose').onclick = () => w.remove(); w.onclick = (e) => { if (e.target === w) w.remove(); };
+    if (!ok) w.querySelector('textarea').select();
+  };
 }
 // 저장된 진료내역 합계(tx)로 지금 기준에 맞춰 셈. tx가 없는 예전 자료는 올릴 때 센 값(kpi) 사용
 function kpiCount(days, items) {
