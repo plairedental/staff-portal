@@ -2172,7 +2172,7 @@ function mdLite(t) {
     if ((m = l.match(/^#{1,2}\s+(.*)/))) { close(); out += `<h3>${inl(m[1])}</h3>`; }
     else if ((m = l.match(/^#{3,6}\s+(.*)/))) { close(); out += `<h4>${inl(m[1])}</h4>`; }
     else if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (list !== 'ul') { close(); out += '<ul>'; list = 'ul'; } out += `<li>${inl(m[1])}</li>`; }
-    else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out += '<ol>'; list = 'ol'; } out += `<li>${inl(m[1])}</li>`; }
+    else if ((m = l.match(/^\s*(\d+)[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out += `<ol start="${m[1]}">`; list = 'ol'; } out += `<li value="${m[1]}">${inl(m[2])}</li>`; }
     else if (!l.trim()) { close(); }
     else { close(); out += `<p>${inl(l)}</p>`; }
   }
