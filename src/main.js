@@ -2198,7 +2198,8 @@ async function renderMeet() {
   const resvWeeks = mode === 'week' ? [...P.map((x) => x.s), ymd(nextMon)] : [];
   const [dsn, kpiSet, mDocs, rDocs] = await Promise.all([getDocs(query(collection(db, 'daily'), where('month', 'in', months))), getDoc(doc(db, 'settings', 'kpi')),
     Promise.all(P.map((x) => getDoc(doc(db, 'dwMonth', x.s.slice(0, 7))))), Promise.all(resvWeeks.map((w) => getDoc(doc(db, 'meetWeek', w)).catch(() => null)))]);
-  const resv = {}; resvWeeks.forEach((w, i) => { resv[w] = rDocs[i]?.exists() ? rDocs[i].data().resv : ''; });
+  // resv = 주 초 예약 수(그 주 월요일 오전 입력), resvFin = 확정 예약 수(다음 주 월요일 오전 입력)
+  const resv = {}, resvFin = {}; resvWeeks.forEach((w, i) => { const d = rDocs[i]?.exists() ? rDocs[i].data() : {}; resv[w] = d.resv ?? ''; resvFin[w] = d.resvFinal ?? ''; });
   // 회의 메모(분석 결과): 주간은 그 주 월요일 문서, 월간은 M-YYYY-MM 문서
   const noteId = (x) => (mode === 'week' ? x.s : 'M-' + x.s.slice(0, 7));
   const [nCur, nPrev] = await Promise.all([P[3], P[2]].map((x) => getDoc(doc(db, 'meetWeek', noteId(x))).then((d) => (d.exists() ? d.data() : {})).catch(() => ({}))));
@@ -2238,11 +2239,16 @@ async function renderMeet() {
     detail = `<div class="card"><h4>주차별 흐름 <small class="muted">(${P[3].lbl})</small></h4><div class="tbl"><table class="mt incT"><tr><th>기간</th><th class="r">총매출</th><th class="r">비급여</th><th class="r">내원 수</th><th class="r">신환</th></tr>
       ${weeks.map((w, i) => `<tr><td>${i + 1}주 <small class="muted">${w.lbl}</small></td><td class="r">${won(w.fee)}</td><td class="r">${won(w.nonpay)}</td><td class="r">${comma(w.visits)}</td><td class="r">${comma(w.np)}</td></tr>`).join('')}</table></div></div>`;
   }
-  const resvChgHtml = () => { const a = resv[resvWeeks[4]], b = resv[resvWeeks[3]]; return a === '' || a == null || b === '' || b == null ? '<span class="muted">-</span>' : chg(num(a), num(b)); };
-  const resvCard = mode === 'week' ? `<div class="card resvCard"><h4>📅 주간 예약 수 <small class="muted">매주 월요일 오전 9시에 덴트웹에서 확인한 그 주 예약 수를 적어요</small></h4>
-    <div class="tbl"><table class="mt incT meetT"><tr>${resvWeeks.map((w, i) => { const d0 = new Date(w + 'T00:00:00'), d1 = new Date(d0); d1.setDate(d1.getDate() + 6); return `<th class="r ${i === 3 ? 'curCol' : ''}">${d0.getMonth() + 1}/${d0.getDate()}~${d1.getMonth() + 1}/${d1.getDate()}${i === 4 ? '<br><small>이번 주</small>' : i === 3 ? '<br><small>보는 주</small>' : ''}</th>`; }).join('')}<th class="r">변화</th></tr>
-      <tr>${resvWeeks.map((w) => `<td class="r"><input class="numBox resvIn" data-w="${w}" inputmode="numeric" value="${resv[w] ?? ''}" placeholder="-" style="width:5em">건</td>`).join('')}<td class="r" id="resvChg">${resvChgHtml()}</td></tr></table></div>
-    <p class="muted sm">입력하면 바로 저장돼요. '변화'는 보는 주와 그다음 주(이번 주)를 비교해요.</p></div>` : '';
+  const emp = (v) => v === '' || v == null;
+  // 주 초: 이번 주 vs 보는 주 / 확정: 보는 주 vs 그 전 주
+  const resvChgHtml = (k) => { const m = k === 'fin' ? resvFin : resv, [i, j] = k === 'fin' ? [3, 2] : [4, 3]; const a = m[resvWeeks[i]], b = m[resvWeeks[j]]; return emp(a) || emp(b) ? '<span class="muted">-</span>' : chg(num(a), num(b)); };
+  // 확정 예약 수는 그 주가 끝난 뒤(다음 주 월요일)부터 입력
+  const finOpen = (w) => { const d = new Date(w + 'T00:00:00'); d.setDate(d.getDate() + 7); return ymd(d) <= today(); };
+  const resvCard = mode === 'week' ? `<div class="card resvCard"><h4>📅 주간 예약 수 <small class="muted">덴트웹에서 월요일 오전 9시에 확인해 적어요</small></h4>
+    <div class="tbl"><table class="mt incT meetT"><tr><th></th>${resvWeeks.map((w, i) => { const d0 = new Date(w + 'T00:00:00'), d1 = new Date(d0); d1.setDate(d1.getDate() + 6); return `<th class="r ${i === 3 ? 'curCol' : ''}">${d0.getMonth() + 1}/${d0.getDate()}~${d1.getMonth() + 1}/${d1.getDate()}${i === 4 ? '<br><small>이번 주</small>' : i === 3 ? '<br><small>보는 주</small>' : ''}</th>`; }).join('')}<th class="r">변화</th></tr>
+      <tr><td>주 초 예약 수<br><small class="muted">그 주 월요일 오전</small></td>${resvWeeks.map((w) => `<td class="r"><input class="numBox resvIn" data-k="start" data-w="${w}" inputmode="numeric" value="${resv[w] ?? ''}" placeholder="-" style="width:5em">건</td>`).join('')}<td class="r" id="resvChg-start">${resvChgHtml('start')}</td></tr>
+      <tr><td>확정 예약 수<br><small class="muted">다음 주 월요일 오전</small></td>${resvWeeks.map((w) => finOpen(w) ? `<td class="r"><input class="numBox resvIn" data-k="fin" data-w="${w}" inputmode="numeric" value="${resvFin[w] ?? ''}" placeholder="-" style="width:5em">건</td>` : '<td class="r muted sm">다음 주 월요일에</td>').join('')}<td class="r" id="resvChg-fin">${resvChgHtml('fin')}</td></tr></table></div>
+    <p class="muted sm">입력하면 바로 저장돼요. 주 초 예약 수는 그 주 월요일 오전에, 확정 예약 수는 그 주가 끝난 다음 주 월요일 오전에 덴트웹에서 그 주 예약을 다시 세어 적어요. '변화'는 주 초는 이번 주와 보는 주를, 확정은 보는 주와 그 전 주를 비교해요.</p></div>` : '';
   const shiftAt = (n) => { const d = new Date(st); if (mode === 'week') d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n); return ymd(d); };
   shell(`
     <div class="row between"><div><p class="eyebrow">MEETING</p><h1>회의 자료</h1></div>
@@ -2260,7 +2266,7 @@ async function renderMeet() {
       ${[['💰 총 매출', 'fee', 'var(--ch1)', (v) => comma(Math.round(v / 1e4)), '만원'], ['💎 비급여', 'nonpay', 'var(--ch2)', (v) => comma(Math.round(v / 1e4)), '만원'],
         ['🙋 신환', 'np', 'var(--ch3)', (v) => comma(v), '명'], ['👥 일평균 내원', 'avg', 'var(--ch4)', (v) => (Math.round(v * 10) / 10).toLocaleString(), '명']]
         .map(([t, k, c, f, u]) => `<div class="card mc"><h4>${t} <small class="muted">${u}</small></h4>${vbars(P.map((x, i) => ({ label: x.lbl.replace(/~.*/, '~'), v: G[i][k] })), { color: c, fmt: f, sel: 3 })}</div>`).join('')}
-      ${mode === 'week' ? `<div class="card mc"><h4>📅 주간 예약 수 <small class="muted">건</small></h4>${vbars(resvWeeks.map((w) => { const d0 = new Date(w + 'T00:00:00'); return { label: `${d0.getMonth() + 1}/${d0.getDate()}~`, v: num(resv[w]) }; }), { color: 'var(--ch5, #8b5cf6)', fmt: (v) => comma(v), sel: 3 })}</div>` : ''}
+      ${mode === 'week' ? `<div class="card mc"><h4>📅 주 초 예약 수 <small class="muted">건</small></h4>${vbars(resvWeeks.map((w) => { const d0 = new Date(w + 'T00:00:00'); return { label: `${d0.getMonth() + 1}/${d0.getDate()}~`, v: num(resv[w]) }; }), { color: 'var(--ch5, #8b5cf6)', fmt: (v) => comma(v), sel: 3 })}</div>` : ''}
     </div>
     <div class="card"><h4>💰 매출 현황 <small class="muted">(만원)</small></h4><div class="tbl"><table class="mt incT meetT">${head}
       ${tr('총 매출 (총진료비)', V('fee'), man, true)}${tr('비급여', V('nonpay'), man)}${tr('공단 청구액', V('claim'), man)}${tr('본인부담', V('copay'), man)}</table></div></div>
@@ -2286,8 +2292,8 @@ async function renderMeet() {
     catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
   $app.querySelectorAll('.resvIn').forEach((el) => el.onchange = async () => {
-    const v = el.value.trim() === '' ? null : num(el.value);
-    try { await setDoc(doc(db, 'meetWeek', el.dataset.w), { resv: v, by: me.name, at: serverTimestamp() }, { merge: true }); resv[el.dataset.w] = v ?? ''; const c = document.getElementById('resvChg'); if (c) c.innerHTML = resvChgHtml(); toast('예약 수를 저장했어요'); } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+    const v = el.value.trim() === '' ? null : num(el.value), k = el.dataset.k, fin = k === 'fin';
+    try { await setDoc(doc(db, 'meetWeek', el.dataset.w), { [fin ? 'resvFinal' : 'resv']: v, by: me.name, at: serverTimestamp() }, { merge: true }); (fin ? resvFin : resv)[el.dataset.w] = v ?? ''; const c = document.getElementById('resvChg-' + k); if (c) c.innerHTML = resvChgHtml(k); toast(fin ? '확정 예약 수를 저장했어요' : '주 초 예약 수를 저장했어요'); } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => go('meet', { mode: b.dataset.mode }));
   document.getElementById('pPrev').onclick = () => go('meet', { mode, at: shiftAt(-1) });
@@ -2306,8 +2312,9 @@ async function renderMeet() {
       mode === 'month' ? row('총 환자 수(실인원)', MM.map((x) => num(x.patients))) : '',
       row('내원 수(연인원)', V('visits')), row('신환', V('np')), row('진료일수', V('work')), row('일평균 내원', V('avg'), (v) => (Math.round(v * 10) / 10).toString()),
       ...kpiItems.map((k) => row(`${k.name}${k.by === 'teeth' ? '(개)' : '(건)'}`, G.map((g) => num(g.kpi[k.name])))),
-      mode === 'week' ? `| 주간 예약 수(월 9시 기준) | ${P.map((x) => (resv[x.s] === '' || resv[x.s] == null ? '미입력' : comma(num(resv[x.s])))).join(' | ')} |` : '',
-      mode === 'week' && resv[resvWeeks[4]] !== '' ? `다음 주(이번 주) 예약 수: ${resv[resvWeeks[4]]}건` : '',
+      mode === 'week' ? `| 주 초 예약 수(그 주 월 9시) | ${P.map((x) => (emp(resv[x.s]) ? '미입력' : comma(num(resv[x.s])))).join(' | ')} |` : '',
+      mode === 'week' ? `| 확정 예약 수(다음 주 월 9시) | ${P.map((x) => (emp(resvFin[x.s]) ? '미입력' : comma(num(resvFin[x.s])))).join(' | ')} |` : '',
+      mode === 'week' && !emp(resv[resvWeeks[4]]) ? `다음 주(이번 주) 주 초 예약 수: ${resv[resvWeeks[4]]}건` : '',
       rt.length ? `\n보는 ${unit} 신환 내원경로: ${rt.map(([k, v]) => `${k} ${v}명`).join(', ')}${rtMiss ? ` (미입력 ${rtMiss}명)` : ''}` : '',
       '', `위 숫자로 원장·실장·팀장 ${mode === 'week' ? '주간' : '월간'} 회의용 분석을 해 줘. 한국어로, 짧고 쉽게.`,
       `1) 이번 ${unit} 핵심 변화 3가지 (지난 3${unit === '주' ? '주' : '개월'} 흐름과 비교)`,
