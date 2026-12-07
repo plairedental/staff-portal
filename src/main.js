@@ -199,7 +199,12 @@ function renderAuth(mode = 'login', msg = '') {
         ${signup ? `<label>이름<input id="name" required autocomplete="name"></label>
                     <label>연락처<input id="phone" inputmode="tel" placeholder="010-0000-0000"></label>` : ''}
         <label>이메일<input id="email" type="email" required autocomplete="email" value="${signup ? '' : esc(localStorage.getItem('savedEmail') || '')}"></label>
-        <label>비밀번호<input id="pw" type="password" required minlength="6" autocomplete="${signup ? 'new-password' : 'current-password'}"></label>
+        <label>비밀번호<input id="pw" type="password" required minlength="${signup ? 8 : 6}" autocomplete="${signup ? 'new-password' : 'current-password'}"></label>
+        ${signup ? `<div class="pwTip">🔒 <b>안전한 비밀번호를 써 주세요</b><ul>
+          <li>다른 사이트(포털·쇼핑몰·SNS)에서 쓰는 비밀번호는 쓰지 마세요.</li>
+          <li>8자 이상, 영문·숫자·기호를 섞어 주세요.</li>
+          <li>생년월일, 전화번호, 1234 같은 쉬운 조합은 피해 주세요.</li></ul>
+          <span class="muted">포털에는 급여·개인정보가 있어서 내 비밀번호가 곧 내 정보의 열쇠예요.</span></div>` : ''}
         ${signup ? '' : `<div class="loginOpts">
           <label><input type="checkbox" id="remId" ${localStorage.getItem('savedEmail') ? 'checked' : ''}> 아이디 기억</label>
           <label><input type="checkbox" id="autoIn" ${localStorage.getItem('autoLogin') !== '0' ? 'checked' : ''}> 자동 로그인</label>
@@ -217,6 +222,10 @@ function renderAuth(mode = 'login', msg = '') {
     const btn = ev.target.querySelector('button'); btn.disabled = true;
     try {
       if (signup) {
+        const pw = document.getElementById('pw').value;
+        const weak = pw.length < 8 || /^\d+$/.test(pw) || /^[a-zA-Z]+$/.test(pw) || /(.)\1{3,}/.test(pw) || /0123|1234|2345|3456|4567|5678|6789|abcd|qwer|asdf|password/i.test(pw)
+          || (val('phone') && pw.includes(val('phone').replace(/\D/g, '').slice(-4))) || pw.toLowerCase().includes(val('email').split('@')[0].toLowerCase());
+        if (weak) { btn.disabled = false; return alert('비밀번호가 너무 쉬워요.\n8자 이상으로, 영문과 숫자(또는 기호)를 섞고, 이메일 아이디·전화번호·연속된 숫자는 빼 주세요.'); }
         signingUp = true;
         const cred = await createUserWithEmailAndPassword(auth, val('email'), document.getElementById('pw').value);
         await setDoc(doc(db, 'users', cred.user.uid), {
@@ -598,6 +607,9 @@ async function renderMy() {
     <section class="card">${infoRows(me)}
       <div class="row"><input id="phone" value="${esc(me.phone)}" placeholder="연락처"><button id="savePhone">연락처 저장</button></div>
     </section>
+    <section class="card"><h2>🔒 비밀번호</h2>
+      <p class="sm">다른 사이트와 같은 비밀번호를 쓰고 있거나, 크롬에서 '유출된 비밀번호' 경고가 떴다면 바꿔 주세요.</p>
+      <button class="ghost" id="pwChange">비밀번호 바꾸기 (메일로 링크 받기)</button></section>
     <section class="card">
       <h2>내 개인정보</h2>
       <dl class="info">
@@ -623,6 +635,12 @@ async function renderMy() {
       unsupported: '<p class="muted">이 브라우저는 알림을 지원하지 않아요. 크롬이나 사파리(홈 화면 추가)로 열어 주세요.</p>'
     }[pushState()] || ''}</section>` : ''}`);
   bindPushBanner(() => go('my'));
+  document.getElementById('pwChange').onclick = async (e) => {
+    e.target.disabled = true;
+    try { await sendPasswordResetEmail(auth, auth.currentUser.email); alert(`${auth.currentUser.email} 로 비밀번호 바꾸기 링크를 보냈어요.\n메일의 링크에서 새 비밀번호를 정해 주세요. (스팸함도 확인해 주세요)`); }
+    catch (err) { alert('메일을 보내지 못했어요: ' + (err.code || err.message)); }
+    e.target.disabled = false;
+  };
   document.getElementById('pushOff')?.addEventListener('click', async () => { await disablePush(); toast('이 기기 알림을 껐어요'); go('my'); });
   document.getElementById('pushTest')?.addEventListener('click', async (e) => {
     e.target.disabled = true;
