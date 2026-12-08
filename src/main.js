@@ -4769,8 +4769,16 @@ async function renderOTAll() {
   const sumAll = rows.reduce((s, r) => s + r.t.total, 0), payAll = rows.filter((r) => r.c?.choice === '수당').reduce((s, r) => s + r.t.total, 0);
   const pick = sub?.who ? staff.find((p) => p.uid === sub.who) : null;
   shell(`
-    <div class="row between"><div><p class="eyebrow">OVERTIME</p><h1>⏱️ 오버타임 승인·현황</h1></div><button class="primary" id="otOpen">+ 직접 입력</button></div>
+    <div class="row between"><div><p class="eyebrow">OVERTIME</p><h1>⏱️ 오버타임 승인·현황</h1></div><div class="row"><button class="ghost" id="otBulkOpen">📥 이전 기록 한꺼번에 넣기</button><button class="primary" id="otOpen">+ 직접 입력</button></div></div>
     ${otForm(true, staff)}
+    <section class="card" id="otBulk" style="display:none"><div class="row between"><h2>📥 이전 초과근무 한꺼번에 넣기</h2><button class="ghost sm" id="otBulkClose">닫기</button></div>
+      <p class="sm">엑셀·구글 시트에서 칸을 그대로 복사해 붙여 넣으세요. 한 줄에 한 건이고, 두 가지 형식 중 하나면 돼요.</p>
+      <div class="grid2 sm"><div class="pwTip"><b>① 사람별 남은 시간만</b> (지금까지 쌓인 시간)<br><code>이름 · 시간</code><br>예) 김하나 &nbsp;12:30 &nbsp;또는 &nbsp;김하나, 12.5</div>
+        <div class="pwTip"><b>② 건별 기록</b><br><code>날짜 · 이름 · 환자명 · 진료내용 · 사유 · 시간</code><br>예) 2026-11-20 &nbsp;김하나 &nbsp;홍길동 &nbsp;임플란트 &nbsp;수술 지연 &nbsp;1:30<br><span class="muted">시간 앞에 −를 붙이면 조기퇴근 사용으로 들어가요.</span></div></div>
+      <label>①은 이 달에 넣을게요<input type="month" id="obMonth" value="${month}"></label>
+      <textarea id="obText" rows="8" placeholder="여기에 붙여 넣기"></textarea>
+      <div class="row"><button class="ghost" id="obPreview">미리보기</button><button class="primary" id="obSave" disabled>모두 승인으로 넣기</button></div>
+      <div id="obOut" class="sm"></div></section>
     <section class="card"><h2>승인 대기 ${pend.length ? `<span class="badge">${pend.length}</span>` : ''}</h2>
       ${pend.map((x) => otRow(x, `<button class="sm" data-oya="${x.id}">승인</button><button class="ghost sm" data-ono="${x.id}">반려</button>`)).join('') || '<p class="muted">대기 중인 신청이 없어요.</p>'}</section>
     ${otMonthNav(month)}
@@ -4790,6 +4798,38 @@ async function renderOTAll() {
   document.getElementById('omPrev').onclick = () => go('work', { tab: 'otall', month: prevMonth(month) });
   document.getElementById('omNext').onclick = () => go('work', { tab: 'otall', month: nextMonth(month) });
   bindOTForm({ admin: true, people: staff, after: (mo) => go('work', { tab: 'otall', month: mo }) });
+  // 이전 기록 한꺼번에 넣기
+  const bulk = document.getElementById('otBulk');
+  document.getElementById('otBulkOpen').onclick = () => { bulk.style.display = ''; bulk.scrollIntoView({ behavior: 'smooth' }); };
+  document.getElementById('otBulkClose').onclick = () => { bulk.style.display = 'none'; };
+  const toMin = (t) => { t = String(t || '').trim().replace(/시간\s*/, ':').replace(/분/, '').replace(/\s/g, ''); if (!t) return NaN; const neg = /^[-−]/.test(t); t = t.replace(/^[-−+]/, '');
+    let m; if ((m = t.match(/^(\d+):(\d{1,2})$/))) m = +m[1] * 60 + +m[2]; else if (/^\d+(\.\d+)?$/.test(t)) m = Math.round(parseFloat(t) * 60); else return NaN; return neg ? -m : m; };
+  const normDate = (t) => { const m = String(t || '').trim().match(/^(\d{4})[-./]\s*(\d{1,2})[-./]\s*(\d{1,2})/); return m ? `${m[1]}-${pad(+m[2])}-${pad(+m[3])}` : ''; };
+  let parsed = [];
+  document.getElementById('obPreview').onclick = () => {
+    const mo = val('obMonth') || month; parsed = []; const bad = [];
+    val('obText').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach((l, i) => {
+      const c = (l.includes('\t') ? l.split('\t') : l.split(/\s*[,，]\s*|\s{2,}/)).map((x) => x.trim());
+      const cells = c.length >= 6 ? c : l.includes('\t') || /[,，]/.test(l) ? c : l.split(/\s+/);
+      let row;
+      if (cells.length >= 6 && normDate(cells[0])) row = { date: normDate(cells[0]), name: cells[1], patient: cells[2], work: cells[3], reason: cells[4], min: toMin(cells[5]) };
+      else if (cells.length >= 2) row = { date: `${mo}-01`, name: cells[0], patient: '', work: '', reason: '이전 누적 시간', min: toMin(cells[cells.length - 1]) };
+      const p = row && staff.find((x) => x.name === row.name);
+      if (!row || !p || !Number.isFinite(row.min) || !row.min) { bad.push(`${i + 1}줄: ${esc(l)}${row && !p ? ' (이름을 찾지 못했어요)' : ' (시간을 읽지 못했어요)'}`); return; }
+      parsed.push({ ...row, p });
+    });
+    document.getElementById('obOut').innerHTML = `<p><b>${parsed.length}건</b> 넣을 수 있어요${bad.length ? ` · <span class="neg">${bad.length}줄은 건너뛰어요</span>` : ''}.</p>
+      <div class="tbl"><table><tr><th>날짜</th><th>이름</th><th>시간</th><th>내용</th></tr>${parsed.map((r) => `<tr><td>${r.date}</td><td>${esc(r.name)}</td><td>${r.min < 0 ? '−' : '+'}${fmtM(Math.abs(r.min))}</td><td class="muted">${esc([r.patient, r.work, r.reason].filter(Boolean).join(' · '))}</td></tr>`).join('')}</table></div>
+      ${bad.length ? `<p class="muted">${bad.join('<br>')}</p>` : ''}`;
+    document.getElementById('obSave').disabled = !parsed.length;
+  };
+  document.getElementById('obSave').onclick = async (ev) => {
+    if (!parsed.length || !confirm(`${parsed.length}건을 승인된 기록으로 넣을까요?`)) return;
+    ev.target.disabled = true;
+    for (const r of parsed) await addDoc(collection(db, 'overtime'), { uid: r.p.uid, name: r.p.name, team: r.p.team || '', kind: r.min < 0 ? 'early' : 'ot', date: r.date, month: r.date.slice(0, 7), min: Math.abs(r.min),
+      patient: r.patient, work: r.work, reason: r.reason, status: '승인', source: 'import', createdAt: serverTimestamp(), createdBy: me.name, decidedBy: me.name });
+    toast(`${parsed.length}건을 넣었어요`); go('work', { tab: 'otall', month: parsed[parsed.length - 1].date.slice(0, 7) });
+  };
   $app.querySelectorAll('[data-ow]').forEach((r) => r.onclick = () => back({ who: r.dataset.ow }));
   const decide = async (id, st) => { await updateDoc(doc(db, 'overtime', id), { status: st, decidedBy: me.name, decidedAt: serverTimestamp() }); hcache = null; toast(st === '승인' ? '승인했어요' : '반려했어요'); back({ who: sub?.who }); };
   $app.querySelectorAll('[data-oya]').forEach((b) => b.onclick = () => decide(b.dataset.oya, '승인'));
