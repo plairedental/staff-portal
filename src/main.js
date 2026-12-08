@@ -558,7 +558,25 @@ async function fillToday() {
 
 // ---------- 인사·급여 PIN ----------
 // 인사·급여 탭은 들어갈 때마다 PIN을 물어요 (다른 탭에 갔다 오거나 5분 지나면 다시). pins/{uid}: { h: 해시 }
-let hrUnlockedAt = 0;
+let hrUnlockedAt = 0;   // 마지막으로 손댄 시각 (입력·클릭할 때마다 새로 고쳐요)
+const HR_IDLE = 5 * 60 * 1000;
+['keydown', 'pointerdown', 'input', 'wheel'].forEach((ev) => document.addEventListener(ev, () => { if (hrUnlockedAt && !document.getElementById('pinCover')) hrUnlockedAt = Date.now(); }, { passive: true, capture: true }));
+// 5분 동안 아무것도 안 하면 화면 위에 잠금막을 덮어요. 쓰던 글은 그대로 남고, PIN을 넣으면 이어서 써요
+setInterval(() => {
+  if (!me || !hrUnlockedAt || document.getElementById('pinCover')) return;
+  if (catOf(curKey())?.key !== 'hr' || Date.now() - hrUnlockedAt < HR_IDLE) return;
+  const c = document.createElement('div'); c.id = 'pinCover'; c.className = 'pinCover';
+  c.innerHTML = `<div class="pinGate card"><div class="pinIcon">🔒</div><h3>잠시 자리를 비웠나요?</h3><p class="sm">5분 동안 움직임이 없어서 가렸어요. 쓰던 내용은 그대로 있어요.</p>
+    <input type="password" id="pcPin" class="pinIn" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN"><button class="primary" id="pcGo">계속하기</button><p id="pcMsg" class="sm neg"></p></div>`;
+  document.body.appendChild(c);
+  const tryIt = async () => {
+    const pd = await getDoc(doc(db, 'pins', me.uid)).catch(() => null);
+    if (pd?.exists() && (await pinHash(document.getElementById('pcPin').value.trim())) === pd.data().h) { c.remove(); hrUnlockedAt = Date.now(); }
+    else { document.getElementById('pcMsg').textContent = 'PIN이 맞지 않아요.'; document.getElementById('pcPin').value = ''; }
+  };
+  c.querySelector('#pcGo').onclick = tryIt; c.querySelector('#pcPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') tryIt(); });
+  setTimeout(() => document.getElementById('pcPin')?.focus(), 50);
+}, 20 * 1000);
 const pinHash = async (pin) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`plaire:${me.uid}:${pin}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 async function renderPinGate() {
   const pd = await getDoc(doc(db, 'pins', me.uid)).catch(() => null); const has = !!pd?.exists() && !!pd.data().h;
@@ -572,7 +590,7 @@ async function renderPinGate() {
     <button class="primary" id="pinGo">${reset || !has ? 'PIN 정하고 열기' : '열기'}</button>
     <p id="pinMsg" class="sm neg"></p>
     ${has && !reset ? '<a href="#" id="pinForgot" class="sm muted">PIN을 잊었어요</a>' : ''}
-    <p class="muted xs">공용 PC에서 개인 아이디로 들어가 있어도 다른 사람이 급여·면담을 못 보게 하려는 장치예요. 다른 탭에 다녀오거나 5분이 지나면 다시 물어봐요.</p></div>`);
+    <p class="muted xs">공용 PC에서 개인 아이디로 들어가 있어도 다른 사람이 급여·면담을 못 보게 하려는 장치예요. 다른 탭에 다녀오거나 5분 동안 아무것도 안 하면 다시 물어봐요. 글을 쓰는 중에는 잠기지 않아요.</p></div>`);
   const msg = (t) => { document.getElementById('pinMsg').textContent = t; };
   document.getElementById('pinForgot')?.addEventListener('click', (e) => { e.preventDefault(); sub = { ...(sub || {}), pinReset: 1 }; render(); });
   const go2 = async () => {
@@ -597,7 +615,7 @@ async function render() {
   // 인사·급여: 들어올 때마다 PIN. 다른 탭으로 가면 잠그고, 5분 안 쓰면 다시 물어요
   const inHr = catOf(curKey())?.key === 'hr';
   if (!inHr) hrUnlockedAt = 0;
-  else if (!hrUnlockedAt || Date.now() - hrUnlockedAt > 5 * 60 * 1000) { hrUnlockedAt = 0; return renderPinGate(); }
+  else if (!hrUnlockedAt || Date.now() - hrUnlockedAt > HR_IDLE || document.getElementById('pinCover')) { document.getElementById('pinCover')?.remove(); hrUnlockedAt = 0; return renderPinGate(); }
   else hrUnlockedAt = Date.now();
   shell('<p class="muted">불러오는 중…</p>');
   if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || (view === 'manual' && sub?.tab === 'notes') || view === 'prac')) { view = 'home'; sub = null; }

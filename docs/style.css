@@ -1119,3 +1119,4 @@ select.mchip { appearance: auto; cursor: pointer; }
 .tplBox { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .6rem; } .tplBox h4 { margin: .2rem 0; }
 .rArea { margin-bottom: .5rem; } .rArea .chip small { opacity: .7; margin-left: .15rem; } .rRow.rMine { border-left: 3px solid var(--gold, #b8923a); }
 .sideSep { border: 0; border-top: 1px solid var(--line); margin: .5rem .6rem; } .pinGate { max-width: 360px; margin: 3rem auto; text-align: center; display: grid; gap: .6rem; } .pinIcon { font-size: 2.4rem; } .pinIn { font-size: 1.6rem; letter-spacing: .5rem; text-align: center; }
+.pinCover { position: fixed; inset: 0; background: rgba(15,25,45,.55); backdrop-filter: blur(14px); z-index: 9999; display: flex; align-items: center; justify-content: center; } .pinCover .pinGate { margin: 0; background: #fff; }
