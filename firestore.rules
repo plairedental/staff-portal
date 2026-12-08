@@ -293,6 +293,11 @@ service cloud.firestore {
         : (hasRole(['admin', 'chief', 'common'])
           || (staffOnly() && (resource == null || resource.data.get('ordered', false) != true) && request.resource.data.get('ordered', false) != true));
     }
+    // 인사·급여 PIN(해시): 본인만 읽고 정하기, 원장은 초기화(삭제)만
+    match /pins/{uid} {
+      allow read, write: if request.auth.uid == uid && active();
+      allow delete: if isAdmin();
+    }
     // 휴대폰 알림 받을 기기 목록: 본인 기기만 등록·삭제, 보내는 건 서버(함수)가 해요
     match /pushTokens/{t} {
       allow create, update: if active() && request.resource.data.uid == request.auth.uid;

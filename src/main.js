@@ -1,7 +1,8 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  signOut, sendPasswordResetEmail, setPersistence, browserLocalPersistence, browserSessionPersistence
+  signOut, sendPasswordResetEmail, setPersistence, browserLocalPersistence, browserSessionPersistence,
+  reauthenticateWithCredential, EmailAuthProvider
 } from 'firebase/auth';
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection,
@@ -301,9 +302,10 @@ function categories() {
     ], admin: [] },
     { key: 'work', label: '업무·연차', icon: '🗓️', items: [
       ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
-      ['work:offreq', '근무표 신청', '📝', '달력에서 내 비번일을 골라 신청해요.'],
-      ['work:leave', '내 연차', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
-      ['work:ot', '오버타임', '⏱️', '초과근무를 신청하고 이번 달 누적 시간을 확인해요.'],
+      ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.'],
+      ['work:offreq', '비번 신청', '📝', '달력에서 내 비번일을 골라 신청해요.'],
+      ['work:leave', '연차 신청', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
+      ['work:ot', '오버타임 신청', '⏱️', '초과근무를 신청하고 이번 달 누적 시간을 확인해요.'],
       ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.']
     ], admin: [
       ['work:all', '연차 승인·현황', '✅', '직원 연차 신청을 승인하고 사용 현황을 봐요.', canApprove],
@@ -314,7 +316,6 @@ function categories() {
       ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.']
     ], admin: [] },
     { key: 'hr', label: '인사·급여', icon: '👥', items: [
-      ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.'],
       ['slips', '내 급여명세서', '🧾', '매달 내 급여명세서를 확인하고 인쇄해요.'],
       ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.'],
       ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.']
@@ -401,7 +402,7 @@ function shell(content) {
       <aside class="side ${cat.key === 'manual' ? 'mcat' : ''}">
         <div class="sideTop">
           <div class="sideTitle">${cat.icon} ${cat.label}</div>
-          ${cat.items.map((i) => { const n = { 'm:log': mcache?.pending, mymeet: !canMeet() && meetPending, notice: noticeUnread, log: taskMine }[i[0]]; return n ? btn(i).replace('</button>', ` <span class="badgeN">${n}</span></button>`) : btn(i); }).join('')}
+          ${cat.items.map((i) => { const n = { 'm:log': mcache?.pending, mymeet: !canMeet() && meetPending, notice: noticeUnread, log: taskMine }[i[0]]; return (n ? btn(i).replace('</button>', ` <span class="badgeN">${n}</span></button>`) : btn(i)) + (cat.key === 'work' && i[0] === 'org' ? '<hr class="sideSep">' : ''); }).join('')}
           ${cat.key === 'manual' ? manualSide(key) : ''}
         </div>
         <div class="sideBottom">
@@ -555,7 +556,49 @@ async function fillToday() {
   bindTasks(t.tasks, again); bindRoutines(again); bindLabs(t.labs, again);
 }
 
+// ---------- 인사·급여 PIN ----------
+// 인사·급여 탭은 들어갈 때마다 PIN을 물어요 (다른 탭에 갔다 오거나 5분 지나면 다시). pins/{uid}: { h: 해시 }
+let hrUnlockedAt = 0;
+const pinHash = async (pin) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`plaire:${me.uid}:${pin}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function renderPinGate() {
+  const pd = await getDoc(doc(db, 'pins', me.uid)).catch(() => null); const has = !!pd?.exists() && !!pd.data().h;
+  const reset = !!sub?.pinReset;
+  shell(`<div class="pinGate card">
+    <div class="pinIcon">🔒</div><h2>인사·급여</h2>
+    ${reset ? `<p class="sm">PIN을 다시 정하려면 <b>로그인 비밀번호</b>를 먼저 확인해요.</p><label>로그인 비밀번호<input type="password" id="pwChk" autocomplete="current-password"></label>`
+      : `<p class="sm">${has ? '급여·면담 같은 내 정보를 보호하려고 PIN을 확인해요.' : '처음이에요. 인사·급여를 열 때 쓸 <b>PIN 4~6자리</b>를 정해 주세요.'}</p>`}
+    ${reset || !has ? `<label>새 PIN (숫자 4~6자리)<input type="password" id="pin1" inputmode="numeric" maxlength="6" autocomplete="off"></label><label>한 번 더<input type="password" id="pin2" inputmode="numeric" maxlength="6" autocomplete="off"></label>`
+      : `<input type="password" id="pin1" class="pinIn" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN" autofocus>`}
+    <button class="primary" id="pinGo">${reset || !has ? 'PIN 정하고 열기' : '열기'}</button>
+    <p id="pinMsg" class="sm neg"></p>
+    ${has && !reset ? '<a href="#" id="pinForgot" class="sm muted">PIN을 잊었어요</a>' : ''}
+    <p class="muted xs">공용 PC에서 개인 아이디로 들어가 있어도 다른 사람이 급여·면담을 못 보게 하려는 장치예요. 다른 탭에 다녀오거나 5분이 지나면 다시 물어봐요.</p></div>`);
+  const msg = (t) => { document.getElementById('pinMsg').textContent = t; };
+  document.getElementById('pinForgot')?.addEventListener('click', (e) => { e.preventDefault(); sub = { ...(sub || {}), pinReset: 1 }; render(); });
+  const go2 = async () => {
+    const p1 = val('pin1').trim();
+    if (!/^\d{4,6}$/.test(p1)) return msg('PIN은 숫자 4~6자리예요.');
+    if (reset || !has) {
+      if (p1 !== val('pin2').trim()) return msg('두 번 넣은 PIN이 달라요.');
+      if (reset) { try { await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(auth.currentUser.email, val('pwChk'))); } catch (e) { return msg('로그인 비밀번호가 맞지 않아요.'); } }
+      await setDoc(doc(db, 'pins', me.uid), { h: await pinHash(p1), at: serverTimestamp() });
+    } else if ((await pinHash(p1)) !== pd.data().h) {
+      const n = (Number(sessionStorage.getItem('pinFail')) || 0) + 1; sessionStorage.setItem('pinFail', n);
+      if (n >= 5) { sessionStorage.removeItem('pinFail'); sub = { ...(sub || {}), pinReset: 1 }; toast('5번 틀려서 로그인 비밀번호로 확인할게요'); return render(); }
+      document.getElementById('pin1').value = ''; return msg(`PIN이 맞지 않아요. (${n}/5)`);
+    }
+    sessionStorage.removeItem('pinFail'); hrUnlockedAt = Date.now(); if (sub?.pinReset) { const { pinReset, ...rest } = sub; sub = Object.keys(rest).length ? rest : null; } render();
+  };
+  document.getElementById('pinGo').onclick = go2;
+  $app.querySelectorAll('#pin1,#pin2,#pwChk').forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') go2(); }));
+  document.getElementById('pin1')?.focus();
+}
 async function render() {
+  // 인사·급여: 들어올 때마다 PIN. 다른 탭으로 가면 잠그고, 5분 안 쓰면 다시 물어요
+  const inHr = catOf(curKey())?.key === 'hr';
+  if (!inHr) hrUnlockedAt = 0;
+  else if (!hrUnlockedAt || Date.now() - hrUnlockedAt > 5 * 60 * 1000) { hrUnlockedAt = 0; return renderPinGate(); }
+  else hrUnlockedAt = Date.now();
   shell('<p class="muted">불러오는 중…</p>');
   if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || (view === 'manual' && sub?.tab === 'notes') || view === 'prac')) { view = 'home'; sub = null; }
   if (!isBiz() && ['manual', 'eduprog', 'prac'].includes(view)) { view = 'home'; sub = null; }   // 원내매뉴얼 준비 중
@@ -6186,7 +6229,10 @@ function routineCtx(org, sch, today) {
   const chain = new Set(); for (let g = mine; g; g = byId[g.parent]) chain.add(g.name);
   // 부서장(직원 명부 역할 '팀장' 또는 조직도 직함이 '~장')은 자기 부서 아래 팀들까지 (그 사람들 담당 업무도 봐요)
   const isHead = (n, role) => role === 'leader' || /장$/.test(((groups.flatMap((g) => g.members || []).find((m) => (m.name || '').trim() === n) || {}).title || '').trim());
-  const down = new Set(); if (isHead(me?.name, me?.role) && mine) { const walk = (g) => { down.add(g.name); groups.filter((x) => x.parent === g.id).forEach(walk); }; walk(mine); down.forEach((n) => chain.add(n)); }
+  // 위 부서가 사람 없는 묶음(예: 진료팀 아래 진료팀1·2)이면 묶음 전체를 봐요 → 진료팀1·2 팀장은 두 팀 업무를 모두 봐요
+  const down = new Set(); if (isHead(me?.name, me?.role) && mine) {
+    let top = mine; while (byId[top.parent] && !(byId[top.parent].members || []).length && byId[top.parent].parent) top = byId[top.parent];
+    const walk = (g) => { down.add(g.name); groups.filter((x) => x.parent === g.id).forEach(walk); }; walk(top); down.forEach((n) => chain.add(n)); }
   const subtree = (name) => { const out = new Set(); const walk = (g) => { out.add(g); groups.filter((x) => x.parent === g.id).forEach(walk); }; const g0 = groups.find((g) => g.name === name); if (g0) walk(g0); return [...out]; };
   const nameToUid = Object.fromEntries((sch.people || []).map((p) => [p.name, p.uid]));
   const deptUids = (name) => subtree(name).flatMap((g) => (g.members || []).map((m) => nameToUid[(m.name || '').trim()])).filter(Boolean);
@@ -6325,7 +6371,7 @@ async function renderRoutine() {
         const subs = ctx.orgGroups.filter((x) => x.parent === g.id).map((x) => x.name);
         return `<tr><td><b>${esc(g.name)}</b>${g.parent && ctx.byId[g.parent] ? ` <small class="muted">(${esc(ctx.byId[g.parent].name)} 아래)</small>` : ''}</td><td>${heads.length ? heads.map((m) => `${esc(m.name)} <small class="muted">${esc(m.title || '')}${role[(m.name || '').trim()] === 'leader' ? ' · 역할 팀장' : ''}</small>`).join(', ') : '<span class="muted">없음</span>'}</td><td class="muted sm">${subs.length ? esc(subs.join(', ')) + ' 업무도 봐요' : ''}</td></tr>`; }).join('');
       return `<details class="card"><summary><b>🔎 부서장 확인</b> <small class="muted">(반복 업무에서 '윗사람'으로 보는 사람)</small></summary>
-        <p class="muted sm">조직도 직함이 '~장'(팀장·실장 등)이거나 직원 명부 역할이 '팀장'인 사람을 그 부서의 장으로 봐요. 부서장은 자기 부서와 아래 팀 사람이 담당인 업무를 함께 봐요. 틀리면 조직도의 직함이나 직원 명부의 역할을 고쳐 주세요.</p>
+        <p class="muted sm">조직도 직함이 '~장'(팀장·실장 등)이거나 직원 명부 역할이 '팀장'인 사람을 그 부서의 장으로 봐요. 부서장은 자기 부서와 아래 팀 사람이 담당인 업무를 함께 봐요. 위 부서가 사람 없는 묶음(예: 진료팀)이면 묶음 안의 팀 업무를 모두 봐요. 틀리면 조직도의 직함이나 직원 명부의 역할을 고쳐 주세요.</p>
         <div class="tbl"><table><tr><th>부서</th><th>부서장</th><th></th></tr>${rows}</table></div></details>`; })() : ''}
     <section class="card"><h3>전체 반복 업무</h3>${canRoutine() && list.length ? '<p class="muted sm">▲▼로 순서를 바꿀 수 있어요. 바꾼 순서는 홈 화면과 오늘 목록에도 똑같이 적용돼요.</p>' : ''}${list.length ? group('daily', '매일') + group('weekly', '매주') + group('monthly', '매월') : `<p class="muted sm">아직 없어요.${canRoutine() ? ' "+ 반복 업무 추가"를 눌러 만들어 보세요.' : ''}</p>`}</section>`);
   bindRoutines(() => go('routine', { wk: sub?.wk }));
