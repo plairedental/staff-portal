@@ -2164,7 +2164,8 @@ async function renderMeetForm(targets, list, pid, editId) {
       <section class="card"><h3>🎯 합의한 목표 <small class="muted">(직원 '내 면담'에 보여요)</small></h3><div id="goals">${goals.map((g) => `<input class="goal" value="${esc(g)}" placeholder="예: 석션·러버댐 실습 이수하기">`).join('')}</div>
         <button class="ghost sm" id="gAdd">+ 목표 추가</button>
         ${p?.status === 'active' ? `<label class="chk"><input type="checkbox" id="share" ${ed && ed.shared === false ? '' : 'checked'}> 직원에게 목표 공개</label>` : ''}</section>
-      <div class="row"><button class="primary" id="save">저장</button><button class="ghost" id="print">🖨️ 면담지 인쇄</button></div>` : `<p class="muted">직원을 먼저 골라 주세요. 아래는 지금 고른 양식의 미리보기예요.</p><div id="guide">${guideHtml(tplK)}</div>`}`);
+      <div class="row"><button class="primary" id="save">저장</button><button class="ghost" id="print">🖨️ 면담지 인쇄</button><button class="ghost" id="meetAI">🤖 AI에게 전달</button></div>
+      <p class="muted sm">🤖 AI에게 전달: 위에 적은 내용(입사 시기·보직·경력·셀프체크·면담 내용·목표)을 정리 요청문으로 묶어 복사해요. 직원 이름은 빼고 보내요.</p>` : `<p class="muted">직원을 먼저 골라 주세요. 아래는 지금 고른 양식의 미리보기예요.</p><div id="guide">${guideHtml(tplK)}</div>`}`);
     document.getElementById('back').onclick = () => (who ? go('meet1', { pid: who }) : go('meet1'));
     document.getElementById('who').onchange = (e) => { who = e.target.value; draw(); };
     if (!who) { document.getElementById('tpl').onchange = (e) => { document.getElementById('guide').innerHTML = guideHtml(e.target.value); }; return; }
@@ -2172,6 +2173,11 @@ async function renderMeetForm(targets, list, pid, editId) {
     document.getElementById('tpl').onchange = (e) => { document.getElementById('guide').innerHTML = tplPreview(e.target.value, false) + guideOnly(e.target.value); };
     document.getElementById('gAdd').onclick = () => { const i = document.createElement('input'); i.className = 'goal'; i.placeholder = '목표'; document.getElementById('goals').append(i); i.focus(); };
     document.getElementById('print').onclick = () => { $app.querySelectorAll('details').forEach((d) => { d.open = true; }); window.print(); };
+    document.getElementById('meetAI').onclick = () => meetAI({ p, sf, prev, list, who, editId,
+      date: document.getElementById('date').value, kind: document.getElementById('kind').value, tpl: document.getElementById('tpl').value,
+      memo: document.getElementById('memo').value.trim(), goals: [...$app.querySelectorAll('.goal')].map((x) => x.value.trim()).filter(Boolean),
+      done: prev.map((g, i) => !!$app.querySelector(`[data-pv="${i}"]`)?.checked),
+      prob: document.getElementById('kind').value === '3개월(수습 종료)' ? [document.getElementById('prob').value, document.getElementById('probNote').value.trim()] : null });
     document.getElementById('save').onclick = async () => {
       const data = { tpl: document.getElementById('tpl').value, pid: who, name: p?.name || '', date: document.getElementById('date').value || today(), kind: document.getElementById('kind').value,
         memo: document.getElementById('memo').value.trim(), goals: [...$app.querySelectorAll('.goal')].map((x) => x.value.trim()).filter(Boolean),
@@ -2194,6 +2200,51 @@ async function renderMeetForm(targets, list, pid, editId) {
     };
   };
   await draw();
+}
+// 🤖 AI에게 전달: 면담 내용을 정리·해석·관리 조언 요청문으로 묶어 복사 (직원 이름은 넣지 않음)
+async function meetAI(o) {
+  const { p } = o; const org = await loadOrg().catch(() => ({}));
+  let dept = '', title = ''; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { if ((m.name || '').trim() === p.name) { dept = g.name; title = m.title || ''; } }));
+  const t = MEET_TPL[o.tpl];
+  const past = o.list.filter((m) => m.pid === o.who && m.id !== o.editId && m.date < (o.date || '9999')).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const sf = o.sf; const NL = '\n';
+  const selfTxt = sf ? ['', '## 직원 셀프체크 (면담 전에 직원이 직접 씀)', `- ${adaptQ(sf.tpl)[2]}: ${num(sf.adapt)}/5`,
+    ...[['good', '좋았던 점'], ['hard', '힘든 점'], ['want', '바라는 점·궁금한 점']].filter(([k]) => sf[k]).map(([k, l]) => `- ${l}: ${String(sf[k]).replace(/\n+/g, ' / ')}`),
+    ...tplSkills(sf.tpl).map(([k, l]) => { const v = lvFor(sf.tpl).find((x) => x[0] === sf.skills?.[k]); return v ? `- ${l}: ${v[1]}` : ''; }).filter(Boolean)]
+    : ['', '## 직원 셀프체크', '- 이번에는 쓰지 않았어요'];
+  const L = [
+    '치과 직원 면담 내용이에요. 정리하고 해석해서, 앞으로 이 직원을 어떻게 관리하고 무엇을 신경 써야 할지 조언해 줘.',
+    '', '## 직원 정보',
+    `- 소속: ${dept || '-'}${title ? ' · ' + title : ''} (보직: ${postOf(p)})`,
+    `- 입사 후: ${p.hireDate ? tenure(p.hireDate) + ` (입사 ${p.hireDate})` : '입사일 미입력'}`,
+    `- 총 경력: ${ymStr(careerMonths(p))}`,
+    `- 지금까지 앱에 기록된 면담: ${past.length}회${past[0] ? ` (지난 면담 ${past[0].date} · ${past[0].kind || ''})` : ''}`,
+    '', '## 이번 면담', `- 날짜: ${o.date || '-'} · 종류: ${o.kind} · 양식: ${t?.label || '-'}`,
+    ...(o.prob ? [`- 수습 평가: ${o.prob[0] || '아직 안 정함'}${o.prob[1] ? ' — ' + o.prob[1] : ''}`] : []),
+    ...(o.prev.length ? ['', '## 지난 면담 목표와 달성 여부', ...o.prev.map((g, i) => `- ${o.done[i] ? '✅ 달성' : '⬜ 아직'}: ${g.text}`)] : []),
+    ...selfTxt,
+    '', '## 면담 내용 (원장 메모)', o.memo || '(아직 비어 있어요)',
+    ...(o.goals.length ? ['', '## 이번에 합의한 목표', ...o.goals.map((g) => `- ${g}`)] : []),
+    '', '## 이렇게 정리해 줘 (한국어, 짧고 쉽게)',
+    '1) 핵심 요약: 직원이 한 말을 주제별로 몇 줄로',
+    '2) 해석: 만족하는 점, 불편해하는 점, 이직 고민 같은 신호가 있는지. 입사 시기와 경력에 비추어 흔히 생기는 고민인지도',
+    '3) 관리 조언: 지금 바로 해 줄 것 / 팀장에게 맡길 것 / 원장이 직접 챙길 것',
+    '4) 다음 면담 때 다시 확인할 질문 2~3개',
+    '5) 면담 기록에 붙여 넣을 3~5줄 요약',
+    '면담 내용만 보고 짐작한 것은 짐작이라고 표시해 줘.'
+  ].join(NL);
+  const w = document.createElement('div'); w.className = 'modal';
+  w.innerHTML = `<div class="card modalBox"><h3>🤖 AI에게 전달</h3>
+    <p>아래 글을 복사해서 Claude 채팅에 <b>붙여 넣기(Ctrl+V)</b> 하면 정리해 줘요. 보내기 전에 이 칸에서 더 적거나 지워도 돼요.</p>
+    <p class="muted sm">직원 이름은 넣지 않았어요. 특히 걱정되는 점이 있으면 맨 아래에 한 줄 덧붙여 주세요.</p>
+    <textarea id="aiTxt" rows="14" style="width:100%;font-size:.8rem">${esc(L)}</textarea>
+    <div class="row"><button class="primary" id="aiCopy">📋 복사하고 Claude 열기</button><button class="ghost" id="aiClose">닫기</button></div>
+    <p class="muted sm">Claude 답변은 '면담 내용' 칸 아래에 붙여 넣고 저장해 두면 다음 면담 때 같이 볼 수 있어요.</p></div>`;
+  document.body.appendChild(w);
+  const close = () => w.remove(); w.querySelector('#aiClose').onclick = close; w.onclick = (e) => { if (e.target === w) close(); };
+  w.querySelector('#aiCopy').onclick = async () => { const txt = w.querySelector('#aiTxt').value;
+    try { await navigator.clipboard.writeText(txt); toast('복사했어요. Claude 채팅에 붙여 넣으세요'); window.open('https://claude.ai/new', '_blank', 'noopener'); close(); }
+    catch (e) { w.querySelector('#aiTxt').select(); toast('자동 복사가 안 돼요. 선택된 글을 Ctrl+C로 복사해 주세요'); } };
 }
 // 직원: 내 면담 (셀프체크 + 합의 목표)
 // 관리자: 직원을 골라 그 직원의 '내 면담' 화면을 그대로 확인 (읽기 전용)
