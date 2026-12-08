@@ -2007,6 +2007,9 @@ async function renderMeet1() {
       ${soon.map((r) => `<tr><td><b>${esc(r.p.name)}</b> <small class="muted">${esc(r.p.team || r.p.dept || '')}</small></td><td>${esc(r.kind)}</td><td>${r.date}</td>
         <td>${r.none ? '<span class="muted">첫 기록 필요</span>' : `<span class="${r.date < today() ? 'bad' : r.date <= addDays(today(), 7) ? 'accent' : 'muted'}">${dday(r.date)}</span>`}</td><td>${r.last ? r.last.date : '<span class="muted">없음</span>'}</td>
         <td><button class="sm" data-w="${r.p.uid}" data-k="${esc(r.kind)}">기록하기</button></td></tr>`).join('')}</table></div>` : '<p class="muted">한 달 안에 예정된 면담이 없어요.</p>'}</section>
+    <details class="card"><summary><b>📋 면담 양식 모아 보기</b> <small class="muted">(${Object.keys(MEET_TPL).length}개 · 셀프체크 항목과 질문 가이드)</small></summary>
+      <p class="muted sm">양식은 직원 명부의 입사일·보직·총 경력으로 자동으로 골라지고, 면담 기록할 때 바꿀 수도 있어요.</p>
+      ${Object.keys(MEET_TPL).map((k) => `<div class="tplBox"><h4>${esc(MEET_TPL[k].label)}</h4>${tplPreview(k, false)}${guideOnly(k).replace(' open>', '>')}</div>`).join('')}</details>
     <section class="card"><h3>👥 직원별 면담</h3>${targets.some((x) => !x.post) ? `<p class="sm bad">보직이 비어 있는 직원 ${targets.filter((x) => !x.post).length}명: ${targets.filter((x) => !x.post).map((x) => esc(x.name)).join(', ')} — 직원 명부에서 보직과 입사 전 경력을 넣으면 면담 양식이 맞게 골라져요.</p>` : ''}<div class="tbl"><table class="mt"><tr><th>직원</th><th>면담 양식</th><th>입사일</th><th>면담 횟수</th><th>지난 면담</th><th>다음 면담</th></tr>
       ${rows.map((r) => `<tr class="clickRow" data-p="${r.p.uid}"><td><b>${esc(r.p.name)}</b> <small class="muted">${esc(r.p.team || r.p.dept || '')}</small></td><td><small>${esc(MEET_TPL[tplFor(r.p)]?.label || '')}</small><br><small class="muted">총 경력 ${ymStr(careerMonths(r.p))}</small></td><td>${esc(r.p.hireDate || '-')} <small class="muted">${tenure(r.p.hireDate)}</small></td>
         <td>${r.cnt}회</td><td>${r.last ? `${r.last.date} <small class="muted">${esc(r.last.kind)}</small>` : '-'}</td><td>${r.none ? '<span class="muted">기록이 쌓이면 계산돼요</span>' : `${r.date} <small class="muted">${esc(r.kind)} · ${dday(r.date)}</small>`}</td></tr>`).join('')}</table></div>
@@ -2056,7 +2059,13 @@ const MEET_GUIDE = `<details class="mtog"><summary>💬 면담 질문 가이드 
   <li><b>목표 합의</b> — 다음 면담까지 할 것 2~3개. 수습 종료 때 무엇을 보고 판단하는지 미리 알려 줘요.</li>
   <li><b>신입의 눈</b> — 들어와 보니 이상하거나 비효율적인 것은? 근로조건(수습·연차·급여일)에 궁금한 점은?</li></ol>
   <p class="muted sm">원장님은 30%만 말하고 70%는 들어요. 마무리에 합의 내용을 한 줄로 정리하고 다음 면담 날짜를 잡아요.</p></details>`;
-const guideHtml = (k) => { const t = MEET_TPL[k]; if (!t || t.guide === 'onb') return MEET_GUIDE;
+// 양식 미리보기: 셀프체크 항목 + 질문 가이드
+const tplPreview = (k, open = true) => { const t = MEET_TPL[k]; if (!t) return '';
+  const lv = (isOnbTpl(k) ? MEET_LV : MEET_LV2).map(([, l, c]) => `<span style="color:${c}">●</span> ${l}`).join(' · ');
+  return `<details class="mtog" ${open ? 'open' : ''}><summary>📋 셀프체크 항목 · ${esc(t.label)} (${tplSkills(k).length}개)</summary>
+    <ol>${tplSkills(k).map(([, l]) => `<li>${esc(l)}</li>`).join('')}</ol><p class="muted sm">직원과 원장님이 각각 체크해요: ${lv}</p></details>`; };
+const guideHtml = (k) => tplPreview(k) + guideOnly(k);
+const guideOnly = (k) => { const t = MEET_TPL[k]; if (!t || t.guide === 'onb') return MEET_GUIDE;
   return `<details class="mtog" open><summary>💬 면담 질문 가이드 · ${esc(t.label)}</summary><ol>${t.guide.map((q) => `<li>${esc(q)}</li>`).join('')}</ol>
   <p class="muted sm">셀프체크에서 "어려움이 있어요"·"보완이 필요해요"인 항목과, 지난 목표 달성 여부를 함께 이야기해요. 마무리에 다음 목표 2~3개와 다음 면담 날짜를 정해요.</p></details>`; };
 async function renderMeetForm(targets, list, pid, editId) {
@@ -2080,7 +2089,7 @@ async function renderMeetForm(targets, list, pid, editId) {
         <label>면담 종류<select id="kind">${MEET_KINDS.map((k) => `<option ${k === kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
         <label>면담 양식<select id="tpl">${Object.entries(MEET_TPL).map(([k, t]) => `<option value="${k}" ${k === tplK ? 'selected' : ''}>${t.label}</option>`).join('')}</select></label></div>
         ${p ? `<p class="muted sm">${esc(postOf(p))}${p.post ? '' : ' <span class="bad">(보직 미입력 · 직원 명부에서 넣어 주세요)</span>'} · 입사 ${esc(p.hireDate || '-')} · ${tenure(p.hireDate)} · 총 경력 ${ymStr(careerMonths(p))}${p.status === 'roster' ? ' · 앱 계정이 없어서 직원에게 목표가 보이지 않아요' : ''}</p>` : ''}</section>
-      ${who ? `<div id="guide">${guideHtml(tplK)}</div>${selfBox(sf)}
+      ${who ? `<div id="guide">${tplPreview(tplK, false)}${guideOnly(tplK)}</div>${selfBox(sf)}
       ${prev.length ? `<section class="card"><h3>지난 면담 목표 <small class="muted">${prevM ? prevM.date : ''}</small></h3>${prev.map((g, i) => `<label class="chk"><input type="checkbox" data-pv="${i}" ${g.done ? 'checked' : ''}> ${esc(g.text)}</label>`).join('')}</section>` : ''}
       <section class="card"><h3>🔒 면담 내용 <small class="muted">(관리자만 봐요)</small></h3><textarea id="memo" rows="8" placeholder="이야기한 내용, 원장님이 본 모습, 피드백한 것">${esc(ed?.memo || '')}</textarea>
         <div id="probBox" class="${kind === '3개월(수습 종료)' ? '' : 'hide'}"><h4>수습 평가</h4><div class="row wrap"><select id="prob"><option value="">선택</option>${['통과', '연장', '보류'].map((x) => `<option ${ed?.probation === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
@@ -2088,12 +2097,12 @@ async function renderMeetForm(targets, list, pid, editId) {
       <section class="card"><h3>🎯 합의한 목표 <small class="muted">(직원 '내 면담'에 보여요)</small></h3><div id="goals">${goals.map((g) => `<input class="goal" value="${esc(g)}" placeholder="예: 석션·러버댐 실습 이수하기">`).join('')}</div>
         <button class="ghost sm" id="gAdd">+ 목표 추가</button>
         ${p?.status === 'active' ? `<label class="chk"><input type="checkbox" id="share" ${ed && ed.shared === false ? '' : 'checked'}> 직원에게 목표 공개</label>` : ''}</section>
-      <div class="row"><button class="primary" id="save">저장</button><button class="ghost" id="print">🖨️ 면담지 인쇄</button></div>` : '<p class="muted">직원을 먼저 골라 주세요.</p>'}`);
+      <div class="row"><button class="primary" id="save">저장</button><button class="ghost" id="print">🖨️ 면담지 인쇄</button></div>` : `<p class="muted">직원을 먼저 골라 주세요. 아래는 지금 고른 양식의 미리보기예요.</p><div id="guide">${guideHtml(tplK)}</div>`}`);
     document.getElementById('back').onclick = () => (who ? go('meet1', { pid: who }) : go('meet1'));
     document.getElementById('who').onchange = (e) => { who = e.target.value; draw(); };
-    if (!who) return;
+    if (!who) { document.getElementById('tpl').onchange = (e) => { document.getElementById('guide').innerHTML = guideHtml(e.target.value); }; return; }
     document.getElementById('kind').onchange = (e) => document.getElementById('probBox').classList.toggle('hide', e.target.value !== '3개월(수습 종료)');
-    document.getElementById('tpl').onchange = (e) => { document.getElementById('guide').innerHTML = guideHtml(e.target.value); };
+    document.getElementById('tpl').onchange = (e) => { document.getElementById('guide').innerHTML = tplPreview(e.target.value, false) + guideOnly(e.target.value); };
     document.getElementById('gAdd').onclick = () => { const i = document.createElement('input'); i.className = 'goal'; i.placeholder = '목표'; document.getElementById('goals').append(i); i.focus(); };
     document.getElementById('print').onclick = () => { $app.querySelectorAll('details').forEach((d) => { d.open = true; }); window.print(); };
     document.getElementById('save').onclick = async () => {

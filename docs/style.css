@@ -1116,3 +1116,4 @@ select.mchip { appearance: auto; cursor: pointer; }
 .m-no { background: #eee; color: #666; } .m-off { background: #cfe2f7; color: #1f4f80; } .m-none { background: #fff; border: 1px dashed #bbb; color: #999; }
 .xs { font-size: .7rem; }
 .m-sand { background: #f6dccb; color: #8a4a1f; }
+.tplBox { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .6rem; } .tplBox h4 { margin: .2rem 0; }
