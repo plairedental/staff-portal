@@ -2252,6 +2252,8 @@ async function renderMeetForm(targets, list, pid, editId) {
   await draw();
 }
 // 🤖 AI에게 전달: 면담 내용을 정리·해석·관리 조언 요청문으로 묶어 복사 (직원 이름은 넣지 않음)
+// 창에서 고친 글은 그 직원·그 날짜 면담에 대해 기억해 둬요 (창을 닫았다 다시 열어도 그대로, 새로고침하면 사라져요)
+let meetAIDraft = null;
 async function meetAI(o) {
   const { p } = o; const org = await loadOrg().catch(() => ({}));
   let dept = '', title = ''; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { if ((m.name || '').trim() === p.name) { dept = g.name; title = m.title || ''; } }));
@@ -2283,15 +2285,22 @@ async function meetAI(o) {
     '5) 면담 기록에 붙여 넣을 3~5줄 요약',
     '면담 내용만 보고 짐작한 것은 짐작이라고 표시해 줘.'
   ].join(NL);
+  const key = (o.who || '') + '|' + (o.editId || o.date || '');
+  const kept = meetAIDraft && meetAIDraft.key === key && meetAIDraft.text !== meetAIDraft.base;
+  if (!kept) meetAIDraft = { key, base: L, text: L };
   const w = document.createElement('div'); w.className = 'modal';
   w.innerHTML = `<div class="card modalBox"><h3>🤖 AI에게 전달</h3>
     <p>아래 글을 복사해서 Claude 채팅에 <b>붙여 넣기(Ctrl+V)</b> 하면 정리해 줘요. 보내기 전에 이 칸에서 더 적거나 지워도 돼요.</p>
     <p class="muted sm">직원 이름은 넣지 않았어요. 특히 걱정되는 점이 있으면 맨 아래에 한 줄 덧붙여 주세요.</p>
-    <textarea id="aiTxt" rows="14" style="width:100%;font-size:.8rem">${esc(L)}</textarea>
-    <div class="row"><button class="primary" id="aiCopy">📋 복사하고 Claude 열기</button><button class="ghost" id="aiClose">닫기</button></div>
+    ${kept ? '<p class="sm accent" id="aiKept">✏️ 아까 고쳐 둔 글이에요. <button class="ghost sm" id="aiFresh">지금 화면 내용으로 새로 만들기</button></p>' : ''}
+    <textarea id="aiTxt" rows="14" style="width:100%;font-size:.8rem">${esc(kept ? meetAIDraft.text : L)}</textarea>
+    <div class="row"><button class="primary" id="aiCopy">📋 복사하고 Claude 열기</button><button class="ghost" id="aiClose">닫기 (고친 글은 남아 있어요)</button></div>
     <p class="muted sm">Claude 답변은 '면담 내용' 칸 아래에 붙여 넣고 저장해 두면 다음 면담 때 같이 볼 수 있어요.</p></div>`;
   document.body.appendChild(w);
-  const close = () => w.remove(); w.querySelector('#aiClose').onclick = close; w.onclick = (e) => { if (e.target === w) close(); };
+  // 창 밖을 눌러도 닫히지 않아요 (닫기 버튼으로만)
+  const close = () => w.remove(); w.querySelector('#aiClose').onclick = close;
+  const ta = w.querySelector('#aiTxt'); ta.oninput = () => { meetAIDraft.text = ta.value; };
+  w.querySelector('#aiFresh')?.addEventListener('click', () => { meetAIDraft = { key, base: L, text: L }; ta.value = L; w.querySelector('#aiKept').remove(); });
   w.querySelector('#aiCopy').onclick = async () => { const txt = w.querySelector('#aiTxt').value;
     try { await navigator.clipboard.writeText(txt); toast('복사했어요. Claude 채팅에 붙여 넣으세요'); window.open('https://claude.ai/new', '_blank', 'noopener'); close(); }
     catch (e) { w.querySelector('#aiTxt').select(); toast('자동 복사가 안 돼요. 선택된 글을 Ctrl+C로 복사해 주세요'); } };
