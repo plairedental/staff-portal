@@ -4412,8 +4412,7 @@ async function renderOffReq() {
   const [ss, rs] = await Promise.all([getDoc(doc(db, 'schedules', month)), getDocs(query(collection(db, 'offReqs'), where('month', '==', month)))]);
   const sch = ss.exists() ? ss.data() : { people: [], cells: {}, holidays: {} }; sch.cells ||= {}; sch.people ||= []; sch.holidays ||= {};
   const reqs = rs.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const orgO = await loadOrg(); const colorO = {}; (orgO.groups || []).forEach((g) => (g.members || []).forEach((x) => { colorO[x.name] = x.color || ''; }));
-  const pcOf = (name) => colorO[name] ? `pc pc-${colorO[name]}` : '';
+  const orgO = await loadOrg(); const look = personLook(orgO); const pcOf = look.cls;
   const gsnap = await getDoc(doc(db, 'settings', 'leaveGroups')).catch(() => null);
   const groups = gsnap?.exists() ? (gsnap.data().groups || []) : [];
   const boss0 = canApprove();
@@ -4437,9 +4436,9 @@ async function renderOffReq() {
   const dayHtml = (d) => {
     if (!d) return '<td class="cd out"></td>';
     const dw = new Date(y, m - 1, d).getDay(), h = hol(d), closed = dw === 0 || !!h;
-    const lines = LINES.map(([label, codes]) => { const ns = Object.keys(sch.cells).filter((u) => codes.includes(codeOf(sch.cells[u]?.[d])));
+    const lines = LINES.map(([label, codes]) => { const ns = Object.keys(sch.cells).filter((u) => codes.includes(codeOf(sch.cells[u]?.[d]))).sort((a, b) => look.byName(nm(a), nm(b)));
       return ns.length ? `<div class="ln l-${label}"><span>${label}</span>${ns.map((u) => `<em class="${u === me.uid ? 'mine' : ''} ${pcOf(nm(u))}">${esc(nm(u))}${SUFFIX[codeOf(sch.cells[u]?.[d])] || ''}</em>`).join('')}</div>` : ''; }).join('');
-    const waits = reqs.filter((r) => r.days?.[d] === '대기');
+    const waits = reqs.filter((r) => r.days?.[d] === '대기').sort((a, b) => look.byName(a.name, b.name));
     const my = mine.days?.[d];
     return `<td class="cd ${dw === 0 ? 'sun' : dw === 6 ? 'sat' : ''} ${h ? 'hol' : ''} ${closed ? '' : 'pick'} ${my === '대기' ? 'myWait' : ''}" data-day="${d}">
       <div class="dn"><b>${d}</b>${h ? `<small>${esc(h)}</small>` : ''}</div>${closed && !lines ? '<div class="muted sm closed">휴진</div>' : lines}
@@ -5018,7 +5017,7 @@ async function renderLeaveAll() {
   const offs = [];
   if (calSch?.exists()) { const cd = calSch.data(); Object.entries(cd.cells || {}).forEach(([u, days]) => Object.entries(days).forEach(([d, c]) => { if (codeOf(c) === '비번') offs.push({ name: (cd.people || []).find((p) => p.uid === u)?.name || people.find((p) => p.uid === u)?.name || '', date: `${calM}-${pad(d)}`, ok: true }); })); }
   calReq.docs.forEach((x) => { const r = x.data(); Object.entries(r.days || {}).forEach(([d, v]) => { if (v === '대기') offs.push({ name: r.name, date: `${calM}-${pad(d)}`, ok: false }); }); });
-  const calExtra = { offs, colorOf };
+  const calExtra = { offs, colorOf, look: personLook(org) };
   const rows = people.filter((p) => !noLeave(p, tm)).map((p) => ({ p, b: balanceOf(p, leaves) }))
     .sort((a, b) => b.b.left - a.b.left || a.p.name.localeCompare(b.p.name, 'ko'));
   const ord = orgOrder(org); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
@@ -5036,7 +5035,7 @@ async function renderLeaveAll() {
       <div class="kpi"><span>승인 대기</span><b class="${pending.length ? 'accent' : ''}">${pending.length}건</b></div>
     </div>
     ${pending.length ? `<section class="card warn"><h2>승인 대기 (${pending.length})</h2>${pending.map((l) => leaveRow(l, approverActions(l), fileMap) + warnHtml(l)).join('')}</section>` : ''}
-    ${leaveCalendar(leaves, sub?.cal, calExtra)}
+    ${leaveCalendar(leaves, calM, calExtra)}
     ${leaveGroupsHtml(groups, people, sub?.gedit)}
     <section class="card">
       <h2>직원별 연차</h2>
@@ -5066,9 +5065,24 @@ async function renderLeaveAll() {
   bindFileLinks(fileMap);
 }
 
-// 연차 달력: 승인된 연차(진하게)와 신청 중(점선)을 날짜 칸에 이름으로
+// ---------- 달력 이름 순서·색 (근무표·비번 신청·연차 달력 공통) ----------
+// 순서: 원장 → 경영실 → 총괄실장 → 고객지원팀 → 진료지원팀 → 진료팀(팀장 → 시니어 → 주니어 → 엔트리), 같으면 조직도 순서
+// 색: 조직도에서 정한 색. 아무도 색이 없으면 진료팀 고년차/저년차 색
+function personLook(org) {
+  const info = {}; const order = orgOrder(org); let anyColor = false;
+  const deptRank = (g, doctor) => doctor || /원장/.test(g) ? 0 : /경영/.test(g) ? 1 : /총괄/.test(g) ? 2 : /고객|데스크|코디/.test(g) ? 3 : /진료지원/.test(g) ? 4 : /진료/.test(g) ? 5 : 6;
+  const titleRank = (t) => /대표/.test(t) ? 0 : /팀장|실장/.test(t) ? 1 : /시니어|고년차/.test(t) ? 2 : /주니어/.test(t) ? 3 : /엔트리|저년차|신입/.test(t) ? 4 : 5;
+  const mem = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { mem[(m.name || '').trim()] = m; if (m.color) anyColor = true; }));
+  order.forEach((o, i) => { const m = mem[o.name] || {}; info[o.name] = { rank: deptRank(o.group, o.doctor) * 10000 + titleRank(m.title || '') * 1000 + i, color: m.color || '', title: m.title || '' }; });
+  const rank = (n) => info[n]?.rank ?? 999999;
+  const cls = (n) => { const x = info[n]; if (!x) return ''; if (x.color) return 'pc pc-' + x.color; if (anyColor) return '';
+    return /팀장|시니어|고년차/.test(x.title) ? 't-senior' : /주니어|엔트리|저년차|신입/.test(x.title) ? 't-junior' : ''; };
+  return { rank, cls, byName: (a, b) => rank(a) - rank(b) || String(a).localeCompare(String(b), 'ko') };
+}
+
+// 연차 달력: 승인된 연차(진하게)와 신청 중(점선)을 날짜 칸에 이름으로 (근무표와 같은 모양·순서·색)
 function leaveCalendar(leaves, cal, extra = {}) {
-  const pc = (n) => extra.colorOf?.[n] ? `pc pc-${extra.colorOf[n]}` : '';
+  const look = extra.look || { cls: () => '', byName: (a, b) => String(a).localeCompare(String(b), 'ko') };
   const now = new Date(); const ym = cal || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
   const [y, m] = ym.split('-').map(Number); const first = new Date(y, m - 1, 1), last = new Date(y, m, 0).getDate();
   const sh = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
@@ -5082,14 +5096,14 @@ function leaveCalendar(leaves, cal, extra = {}) {
       ${dow === 0 || hol ? '' : (() => {
         // 근무표처럼 줄로 나눠 이름만: 연차 줄(반차는 (오전)/(오후)) · 비번 줄
         const sfx = { '오전반차': '(오전)', '오후반차': '(오후)', '연차': '' };
-        const lv = on.map((l) => `<span class="lcP ${l.status === '승인' ? 'ok' : 'wait'} ${pc(l.name)}" title="${esc(l.name)} ${esc(l.type)} · ${l.status}">${esc(l.name)}${sfx[l.type] ?? `(${esc(l.type)})`}</span>`).join('');
-        const of = (extra.offs || []).filter((o) => o.date === ds).map((o) => `<span class="lcP off ${o.ok ? 'ok' : 'wait'} ${pc(o.name)}" title="${esc(o.name)} 비번 · ${o.ok ? '승인' : '신청 중'}">${esc(o.name)}</span>`).join('');
+        const lv = [...on].sort((a, b) => look.byName(a.name, b.name)).map((l) => `<em class="${l.status === '승인' ? '' : 'wt'} ${look.cls(l.name)}" title="${esc(l.name)} ${esc(l.type)} · ${l.status}">${esc(l.name)}${sfx[l.type] ?? `(${esc(l.type)})`}</em>`).join('');
+        const of = (extra.offs || []).filter((o) => o.date === ds).sort((a, b) => look.byName(a.name, b.name)).map((o) => `<em class="${o.ok ? '' : 'wt'} ${look.cls(o.name)}" title="${esc(o.name)} 비번 · ${o.ok ? '승인' : '신청 중'}">${esc(o.name)}</em>`).join('');
         return (lv ? `<div class="ln l-연차"><span>연차</span>${lv}</div>` : '') + (of ? `<div class="ln l-비번"><span>비번</span>${of}</div>` : '');
       })()}</div>`);
   }
   return `<section class="card"><div class="row between"><h2>📅 연차 달력</h2><div class="row"><button class="ghost sm" data-cal="${sh(-1)}">◀</button><b>${y}년 ${m}월</b><button class="ghost sm" data-cal="${sh(1)}">▶</button></div></div>
     <div class="lcal">${'일월화수목금토'.split('').map((x) => `<div class="lcH">${x}</div>`).join('')}${cells.join('')}</div>
-    <p class="muted sm"><span class="lcP ok">승인됨</span> <span class="lcP wait">신청 중(점선)</span> · 이름 색은 조직도에서 정한 색이에요 · 비번은 달력에만 보이고 연차 일수에는 들어가지 않아요</p></section>`;
+    <p class="muted sm">진한 이름 = 승인됨 · <span class="ln l-wait"><em class="wt">점선</em></span> = 신청 중 · 이름 색은 조직도에서 정한 색이에요 · 비번은 달력에만 보이고 연차 일수에는 들어가지 않아요</p></section>`;
 }
 // 업무가 겹치는 사람 묶음: 같은 묶음 사람이 같은 날 쉬면 승인할 때 경고 (settings/leaveGroups)
 function leaveGroupsHtml(groups, people, gedit) {
@@ -5618,9 +5632,8 @@ async function renderSchedule() {
   // 진료팀 고년차/저년차 색: 조직도의 직급으로 정해요 (팀장·시니어 = 고년차, 주니어·엔트리 = 저년차)
   const titleOf = {}, colorOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { titleOf[m.name] = m.title || ''; colorOf[m.name] = m.color || ''; }));
   const anyColor = Object.values(colorOf).some(Boolean);
-  const tierOf = (name) => colorOf[name] ? 'pc pc-' + colorOf[name]
-    : anyColor ? '' : /팀장|시니어|고년차/.test(titleOf[name] || '') ? 't-senior' : /주니어|엔트리|저년차|신입/.test(titleOf[name] || '') ? 't-junior' : '';
-  data.people.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'ko'));
+  const look = personLook(org); const tierOf = look.cls;
+  data.people.sort((a, b) => look.byName(a.name, b.name));
   const shift = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const hol = (d) => data.holidays[d] || HOLIDAYS[`${month}-${pad(d)}`] || '';
   const nameOf = (uid) => data.people.find((p) => p.uid === uid)?.name || '';
