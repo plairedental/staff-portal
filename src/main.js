@@ -6184,14 +6184,15 @@ function routineCtx(org, sch, today) {
   const groupOfName = (n) => groups.find((g) => (g.members || []).some((m) => (m.name || '').trim() === n));
   const mine = groupOfName(me?.name);
   const chain = new Set(); for (let g = mine; g; g = byId[g.parent]) chain.add(g.name);
-  // 팀장은 자기 부서 아래 팀들까지 (그 사람들 담당 업무도 봐요)
-  const down = new Set(); if (me?.role === 'leader' && mine) { const walk = (g) => { down.add(g.name); groups.filter((x) => x.parent === g.id).forEach(walk); }; walk(mine); down.forEach((n) => chain.add(n)); }
+  // 부서장(직원 명부 역할 '팀장' 또는 조직도 직함이 '~장')은 자기 부서 아래 팀들까지 (그 사람들 담당 업무도 봐요)
+  const isHead = (n, role) => role === 'leader' || /장$/.test(((groups.flatMap((g) => g.members || []).find((m) => (m.name || '').trim() === n) || {}).title || '').trim());
+  const down = new Set(); if (isHead(me?.name, me?.role) && mine) { const walk = (g) => { down.add(g.name); groups.filter((x) => x.parent === g.id).forEach(walk); }; walk(mine); down.forEach((n) => chain.add(n)); }
   const subtree = (name) => { const out = new Set(); const walk = (g) => { out.add(g); groups.filter((x) => x.parent === g.id).forEach(walk); }; const g0 = groups.find((g) => g.name === name); if (g0) walk(g0); return [...out]; };
   const nameToUid = Object.fromEntries((sch.people || []).map((p) => [p.name, p.uid]));
   const deptUids = (name) => subtree(name).flatMap((g) => (g.members || []).map((m) => nameToUid[(m.name || '').trim()])).filter(Boolean);
   const absent = {}; Object.entries(sch.cells || {}).forEach(([uid, days]) => { const c = codeOf(days?.[+today.slice(8)]); if (c === '비번' || c === '연차') absent[uid] = c; });
   const uidToName = Object.fromEntries((sch.people || []).map((p) => [p.uid, p.name]));
-  return { groups: groups.map((g) => g.name), chain, down, absent, deptUids, uidToName, groupOfName };
+  return { groups: groups.map((g) => g.name), chain, down, absent, deptUids, uidToName, groupOfName, orgGroups: groups, byId, isHead };
 }
 // 담당이 오늘 비번·연차인지 (부서는 그 부서 사람이 모두 없을 때)
 function routineAbsent(r, ctx) {
@@ -6291,6 +6292,13 @@ async function renderRoutine() {
       <div class="row"><button class="primary" id="rSave">저장</button><button class="ghost" id="rCancel">취소</button></div></section>` : ''}
     <section class="card"><h3>오늘 (${new Date().getMonth() + 1}/${new Date().getDate()} ${DOW[new Date().getDay()]})</h3>${routineList(todayRoutines(list), done)}</section>
     ${['admin', 'chief'].includes(me.role) ? '<section class="card" id="rHist"><p class="muted sm">지난 기록을 불러오는 중…</p></section>' : ''}
+    ${['admin', 'chief'].includes(me.role) ? (() => { const role = Object.fromEntries(people.map((p) => [p.name, p.role]));
+      const rows = ctx.orgGroups.map((g) => { const heads = (g.members || []).filter((m) => ctx.isHead((m.name || '').trim(), role[(m.name || '').trim()]));
+        const subs = ctx.orgGroups.filter((x) => x.parent === g.id).map((x) => x.name);
+        return `<tr><td><b>${esc(g.name)}</b>${g.parent && ctx.byId[g.parent] ? ` <small class="muted">(${esc(ctx.byId[g.parent].name)} 아래)</small>` : ''}</td><td>${heads.length ? heads.map((m) => `${esc(m.name)} <small class="muted">${esc(m.title || '')}${role[(m.name || '').trim()] === 'leader' ? ' · 역할 팀장' : ''}</small>`).join(', ') : '<span class="muted">없음</span>'}</td><td class="muted sm">${subs.length ? esc(subs.join(', ')) + ' 업무도 봐요' : ''}</td></tr>`; }).join('');
+      return `<details class="card"><summary><b>🔎 부서장 확인</b> <small class="muted">(반복 업무에서 '윗사람'으로 보는 사람)</small></summary>
+        <p class="muted sm">조직도 직함이 '~장'(팀장·실장 등)이거나 직원 명부 역할이 '팀장'인 사람을 그 부서의 장으로 봐요. 부서장은 자기 부서와 아래 팀 사람이 담당인 업무를 함께 봐요. 틀리면 조직도의 직함이나 직원 명부의 역할을 고쳐 주세요.</p>
+        <div class="tbl"><table><tr><th>부서</th><th>부서장</th><th></th></tr>${rows}</table></div></details>`; })() : ''}
     <section class="card"><h3>전체 반복 업무</h3>${canRoutine() && list.length ? '<p class="muted sm">▲▼로 순서를 바꿀 수 있어요. 바꾼 순서는 홈 화면과 오늘 목록에도 똑같이 적용돼요.</p>' : ''}${list.length ? group('daily', '매일') + group('weekly', '매주') + group('monthly', '매월') : `<p class="muted sm">아직 없어요.${canRoutine() ? ' "+ 반복 업무 추가"를 눌러 만들어 보세요.' : ''}</p>`}</section>`);
   bindRoutines(() => go('routine', { wk: sub?.wk }));
   if (document.getElementById('rHist')) routineHistory(list, sub?.wk || 0);
