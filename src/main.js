@@ -503,7 +503,7 @@ async function fillToday() {
   const d = new Date(t.ds + 'T00:00:00');
   const offTitle = t.closedToday ? `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]}) 쉬는 사람 <small class="muted">· 오늘은 휴진</small>` : '오늘 쉬는 사람';
   const unread = isCommon() ? [] : t.notices.filter((n) => n.by !== me.uid && !t.reads['n_' + n.id]);
-  const lvTxt = t.bal?.period ? `<b class="${t.bal.left < 0 ? 'neg' : 'accent'}">${fmtD(t.bal.left)}</b><small>사용기한 ${t.bal.period.last}</small>` : '<b>-</b><small>입사일 등록 필요</small>';
+  const lvTxt = t.bal?.period ? `<b class="${t.bal.left < 0 ? 'neg' : 'accent'}">${fmtD(t.bal.left)}</b><small>${t.bal.pendDays ? `승인 대기 ${fmtD(t.bal.pendDays)} 포함 · ` : ''}사용기한 ${t.bal.period.last}</small>` : '<b>-</b><small>입사일 등록 필요</small>';
   const head = (k, title, n) => `<div class="row between hHead"><h3><a href="#" data-k="${k}">${title}</a>${n ? ` <span class="badgeN">${n}</span>` : ''}</h3></div>`;
   const tasks = [...t.tasks.filter(needMe), ...t.tasks.filter((x) => !needMe(x))];
   box.innerHTML = `
@@ -4176,18 +4176,24 @@ function leavePeriod(hireDate, today = new Date()) {
   return { start: ymd(start), end: ymd(end), last: dayBefore(end), days, label: `근속 ${years}년 (${years + 1}년차)`,
     next: `${ymd(end)}에 ${nextDays}일 새로 발생` };
 }
+// 남은 연차는 어느 화면에서나 이 함수 하나로 계산해요:
+// 잔여 = 부여 − 사용(승인) − 승인 대기(신청 중). 연차에서 빠지는지는 신청할 때 저장한 deduct를 먼저 봐요(예전 종류 이름도 맞게)
+const deductOf = (l) => (typeof l.deduct === 'boolean' ? l.deduct : isDeduct(l.type));
 function balanceOf(user, leaves) {
   const p = leavePeriod(user.hireDate);
   const adj = Number(user.annualAdjust || 0);
-  const mine = leaves.filter((l) => l.uid === user.uid);
-  const approved = mine.filter((l) => l.status === '승인' && (!p || (l.start >= p.start && l.start < p.end)));
-  const inPeriod = approved.filter((l) => isDeduct(l.type));
+  const inP = (l) => !p || (l.start >= p.start && l.start < p.end);
+  const mine = leaves.filter((l) => l.uid === user.uid && inP(l));
+  const approved = mine.filter((l) => l.status === '승인');
+  const inPeriod = approved.filter(deductOf);
   const kinds = { '종일': { h: 0, n: 0 }, '오전반차': { h: 0, n: 0 }, '오후반차': { h: 0, n: 0 } };
-  inPeriod.forEach((l) => { const k = kinds[LEAVE_TYPES[l.type]]; k.h += daysOf(l); k.n++; });
-  const others = {}; approved.filter((l) => !isDeduct(l.type)).forEach((l) => { const o = (others[l.type] ||= { h: 0, n: 0 }); o.h += daysOf(l); o.n++; });
+  inPeriod.forEach((l) => { const k = kinds[LEAVE_TYPES[l.type] || '종일']; k.h += daysOf(l); k.n++; });
+  const others = {}; approved.filter((l) => !deductOf(l)).forEach((l) => { const o = (others[l.type] ||= { h: 0, n: 0 }); o.h += daysOf(l); o.n++; });
   const used = inPeriod.reduce((s, l) => s + daysOf(l), 0);
+  const waiting = mine.filter((l) => l.status === '대기');
+  const pendDays = waiting.filter(deductOf).reduce((s, l) => s + daysOf(l), 0);
   const total = (p?.days || 0) + adj;
-  return { total, used, left: total - used, period: p, kinds, others, pending: mine.filter((l) => l.status === '대기').length };
+  return { total, used, pendDays, leftOk: total - used, left: total - used - pendDays, period: p, kinds, others, pending: waiting.length };
 }
 function countDays(start, end, type) {
   if (HALF[type]) return HALF[type];
@@ -4357,7 +4363,7 @@ function leaveDash(user, leaves) {
   return `
     ${b.period ? (() => { const n = ddayOf(b.period.last); return `
       <div class="leftBanner ${ddayCls(n)}">
-        <div><small>정산 잔여</small><b>${fmtD(b.left)}</b></div>
+        <div><small>남은 연차${b.pendDays ? ' (대기 포함)' : ''}</small><b>${fmtD(b.left)}</b></div>
         <div><small>사용기한</small><b>${b.period.last}</b><span class="ddTag">${ddayTxt(n)}</span></div>
         <div class="sm">${n <= 60 ? '⏰ 사용기한이 얼마 남지 않았어요. 남은 연차를 계획해 주세요.' : '남은 연차는 사용기한까지 사용해 주세요.'}</div>
       </div>
@@ -4365,9 +4371,9 @@ function leaveDash(user, leaves) {
       : '<p class="msg">입사일이 등록되지 않아 연차를 계산할 수 없어요. 직원 명부에서 입사일을 넣어 주세요.</p>'}
     <div class="kpis">
       <div class="kpi"><span>부여</span><b>${fmtD(b.total)}</b>${Number(user.annualAdjust || 0) ? `<small>조정 ${user.annualAdjust > 0 ? '+' : ''}${user.annualAdjust}일 포함</small>` : ''}</div>
-      <div class="kpi"><span>사용</span><b>${fmtD(b.used)}</b></div>
-      <div class="kpi"><span>잔여</span><b class="${b.left < 0 ? 'neg' : 'accent'}">${fmtD(b.left)}</b></div>
-      <div class="kpi"><span>신청 대기</span><b>${b.pending}건</b></div>
+      <div class="kpi"><span>사용 (승인)</span><b>${fmtD(b.used)}</b></div>
+      <div class="kpi"><span>승인 대기</span><b>${fmtD(b.pendDays)}</b><small>${b.pending}건</small></div>
+      <div class="kpi"><span>잔여</span><b class="${b.left < 0 ? 'neg' : 'accent'}">${fmtD(b.left)}</b><small>부여 − 사용 − 대기</small></div>
     </div>
     <section class="card">
       <div class="row between"><div><h2>사용 형태별 합계</h2><p class="muted sm">승인된 신청을 연차 차감량으로 환산했어요. (오전반차 0.4일 · 오후반차 0.6일)</p></div>
@@ -4384,7 +4390,7 @@ function leaveDash(user, leaves) {
 function leaveRow(l, actions = '', files = null) {
   const when = l.start + (l.end && l.end !== l.start ? ' ~ ' + l.end : '');
   return `<div class="lv">
-    <div><b>${esc(l.name)}</b> <span class="muted sm"><span class="tag ${isDeduct(l.type) ? '' : 'gray'}">${esc(l.type)}</span> ${when} · ${fmtD(daysOf(l))}${isDeduct(l.type) ? '' : ' (차감 없음)'}</span>
+    <div><b>${esc(l.name)}</b> <span class="muted sm"><span class="tag ${deductOf(l) ? '' : 'gray'}">${esc(l.type)}</span> ${when} · ${fmtD(daysOf(l))}${deductOf(l) ? '' : ' (차감 없음)'}</span>
       ${l.reason ? `<div class="sm muted">${esc(l.reason)}</div>` : ''}${files?.[l.id] ? `<div class="sm">${fileLinks(files[l.id])}</div>` : ''}</div>
     <div class="row"><span class="tag ${l.status === '승인' ? '' : 'gray'}">${l.status}</span>${actions}</div></div>`;
 }
@@ -4505,7 +4511,7 @@ function leaveFormHtml({ admin, people }) {
       <div class="row"><button id="lsend" class="primary">휴가 신청</button><button id="closeReq" class="ghost">닫기</button></div>
     </section>`;
 }
-function bindLeaveForm({ admin, people, after }) {
+function bindLeaveForm({ admin, people, after, leaves = [] }) {
   const card = document.getElementById('reqCard');
   document.getElementById('openReq').onclick = () => { card.style.display = ''; card.scrollIntoView({ behavior: 'smooth' }); };
   document.getElementById('closeReq').onclick = () => { card.style.display = 'none'; };
@@ -4532,7 +4538,9 @@ function bindLeaveForm({ admin, people, after }) {
     if (auto && t && s && e >= s) document.getElementById('ld').value = countDays(s, e, t);
     document.getElementById('ld').disabled = half;
     document.getElementById('lformBtn').disabled = !t;
-    document.getElementById('lhint').textContent = !t ? '' : isDeduct(t) ? `연차에서 ${fmtD(Number(val('ld')) || 0)} 차감돼요.${half ? '' : ' (일요일 제외로 계산, 필요하면 일수를 고쳐 주세요)'}` : '연차에서 차감되지 않는 휴가예요. 일수는 필요하면 직접 고쳐 주세요.';
+    const pb = who() ? balanceOf(who(), leaves) : null, dd = half ? HALF[t] : (Number(val('ld')) || 0);
+    const after2 = pb?.period ? ` 신청하면 남는 연차: ${fmtD(pb.left - dd)}${pb.pendDays ? ` (이미 신청 중인 ${fmtD(pb.pendDays)} 포함 계산)` : ''}` : '';
+    document.getElementById('lhint').textContent = !t ? '' : isDeduct(t) ? `연차에서 ${fmtD(dd)} 차감돼요.${after2}${half ? '' : ' (일요일 제외로 계산, 필요하면 일수를 고쳐 주세요)'}` : '연차에서 차감되지 않는 휴가예요. 일수는 필요하면 직접 고쳐 주세요.';
     if (admin) document.getElementById('lnote').style.display = who()?.status === 'roster' ? '' : 'none';
   };
   ['lt', 'ls', 'le'].forEach((id) => document.getElementById(id).oninput = () => upd(true));
@@ -4555,6 +4563,8 @@ function bindLeaveForm({ admin, people, after }) {
     const start = val('ls'), end = HALF[type] ? start : val('le');
     if (!start || end < start) return toast('날짜를 확인해 주세요');
     const days = HALF[type] || Number(val('ld')) || 0;
+    const pb = balanceOf(p, leaves);
+    if (isDeduct(type) && pb.period && pb.left - days < 0 && !confirm(`이 신청을 하면 남는 연차가 ${fmtD(pb.left - days)}가 돼요.${pb.pendDays ? `\n(승인 대기 중인 ${fmtD(pb.pendDays)} 포함)` : ''}\n그래도 신청할까요?`)) return;
     const instant = admin && document.getElementById('linst').checked;
     ev.target.disabled = true; ev.target.textContent = files.length ? '파일 올리는 중…' : '처리 중…';
     const data = { uid: p.uid, name: p.name, team: p.team || '', type, start, end, days, deduct: isDeduct(type), reason: val('lr'),
@@ -4605,7 +4615,7 @@ async function renderMyLeave() {
       ${leaves.map((l) => leaveRow(l, l.status === '대기' ? `<button data-cancel="${l.id}" class="ghost sm">취소</button>` : '', fileMap)).join('') || '<p class="muted">아직 신청 내역이 없어요.</p>'}
     </section>
     ${rules.html}`);
-  bindLeaveForm({ admin: false, after: () => go('work', { tab: 'leave' }) });
+  bindLeaveForm({ admin: false, leaves, after: () => go('work', { tab: 'leave' }) });
   bindFileLinks(fileMap);
   bindLeaveActions(leaves, () => go('work', { tab: 'leave' }));
   bindRules(rules.text);
@@ -4685,16 +4695,16 @@ async function renderLeaveAll() {
     <section class="card">
       <h2>직원별 연차</h2>
       <div class="tbl"><table>
-        <tr><th>이름</th><th>부서</th><th>팀</th><th>입사일</th><th>근속</th><th>사용기한</th><th>남은 날</th><th>부여</th><th>사용</th><th>잔여</th><th>사용률</th><th>대기</th></tr>
+        <tr><th>이름</th><th>부서</th><th>팀</th><th>입사일</th><th>근속</th><th>사용기한</th><th>남은 날</th><th>부여</th><th>사용</th><th>대기</th><th>잔여</th><th>사용률</th></tr>
         ${rows.map(({ p, b }) => { const n = b.period ? ddayOf(b.period.last) : null; return `<tr class="click" data-u="${p.uid}">
           <td><b>${esc(p.name)}</b>${p.status === 'roster' ? ' <span class="tag gray">미가입</span>' : ''}</td>
           <td>${esc(p.dept || deptOf[p.name] || '-')}</td><td>${esc(p.team || '-')}</td>
           <td>${p.hireDate || '<span class="msg">미등록</span>'}</td><td class="sm">${b.period ? b.period.label.replace('입사 1년 미만 · ', '') : '-'}</td>
           <td>${b.period ? b.period.last : '-'}</td><td>${n === null ? '-' : `<span class="ddTag ${ddayCls(n)}">${ddayTxt(n)}</span>`}</td>
-          <td>${fmtD(b.total)}</td><td>${fmtD(b.used)}</td><td><b class="${b.left < 0 ? 'neg' : ''}">${fmtD(b.left)}</b></td>
-          <td><div class="mini"><i style="width:${b.total ? Math.min(100, b.used / b.total * 100) : 0}%"></i></div></td><td>${b.pending || ''}</td></tr>`; }).join('')}
+          <td>${fmtD(b.total)}</td><td>${fmtD(b.used)}</td><td>${b.pendDays ? fmtD(b.pendDays) : ''}</td><td><b class="${b.left < 0 ? 'neg' : ''}">${fmtD(b.left)}</b></td>
+          <td><div class="mini"><i style="width:${b.total ? Math.min(100, b.used / b.total * 100) : 0}%"></i></div></td></tr>`; }).join('')}
       </table></div>
-      <p class="muted sm">잔여일이 많은 순서예요. 사용기한(다음 입사기념일 하루 전)까지 <span class="ddTag dd-yellow">60일 이내</span> <span class="ddTag dd-red">30일 이내</span>는 색으로 표시돼요. 이름을 누르면 그 직원의 연차 대시보드를 볼 수 있어요.<br>대표원장처럼 연차 대상이 아닌 사람은 목록에서 빠져요. (직원 명부 → "연차 대상 아님"으로 바꿀 수 있어요)</p>
+      <p class="muted sm">잔여 = 부여 − 사용(승인) − 대기(신청 중)예요. 직원 본인 화면과 같은 계산이에요. 잔여일이 많은 순서예요. 사용기한(다음 입사기념일 하루 전)까지 <span class="ddTag dd-yellow">60일 이내</span> <span class="ddTag dd-red">30일 이내</span>는 색으로 표시돼요. 이름을 누르면 그 직원의 연차 대시보드를 볼 수 있어요.<br>대표원장처럼 연차 대상이 아닌 사람은 목록에서 빠져요. (직원 명부 → "연차 대상 아님"으로 바꿀 수 있어요)</p>
     </section>
     <section class="card">
       <div class="row between"><h2>전체 사용 내역</h2>
@@ -4706,7 +4716,7 @@ async function renderLeaveAll() {
   bindLeaveGroups(groups, sub?.cal);
   document.getElementById('mon').onchange = (e) => go('work', { tab: 'all', month: e.target.value });
   bindLeaveActions(leaves, () => go('work', { tab: 'all', month }));
-  bindLeaveForm({ admin: true, people: formPeople, after: () => go('work', { tab: 'all' }) });
+  bindLeaveForm({ admin: true, people: formPeople, leaves, after: () => go('work', { tab: 'all' }) });
   bindFileLinks(fileMap);
 }
 
