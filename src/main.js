@@ -4371,12 +4371,15 @@ async function renderWork() {
 }
 
 // 우리 치과 연차·근무표 확정 기준 (근무표 신청·내 연차 화면에 보여 줘요)
-function scheduleRulesHtml() {
+// 지금 단계 (희망 휴무 신청 D-day 등)
+function scheduleStage() {
   const t = new Date(), d = t.getDate(), nx = new Date(t.getFullYear(), t.getMonth() + 1, 1), nm = nx.getMonth() + 1, cm = t.getMonth() + 1;
-  const stage = d <= 15 ? `<b>${nm}월 희망 휴무 신청 기간</b> · ${cm}/15까지 <span class="ddTag ${15 - d <= 3 ? 'dd-red' : 'dd-yellow'}">${15 - d === 0 ? '오늘 마감' : 'D-' + (15 - d)}</span>`
+  return d <= 15 ? `<b>${nm}월 희망 휴무 신청 기간</b> · ${cm}/15까지 <span class="ddTag ${15 - d <= 3 ? 'dd-red' : 'dd-yellow'}">${15 - d === 0 ? '오늘 마감' : 'D-' + (15 - d)}</span>`
     : d <= 18 ? `<b>${nm}월 근무표 조율 중</b> (총괄실장 일괄 조율, ${cm}/16~18)` : d <= 20 ? `<b>${nm}월 근무표 작성·검증 중</b> · ${cm}/20 최종 공지` : `<b>${nm}월 근무표 확정</b> · 변경은 총괄실장에게 개별 요청`;
+}
+function scheduleRulesHtml(withStage = true) {
   const step = (n, title, body) => `<li><b>${n}. ${title}</b><div>${body}</div></li>`;
-  return `<section class="card ruleBox"><div class="row between"><h3>📋 연차·근무표 확정 기준</h3><span class="sm">${stage}</span></div>
+  return `<section class="card ruleBox"><div class="row between"><h3>📋 연차·근무표 확정 기준</h3>${withStage ? `<span class="sm">${scheduleStage()}</span>` : ''}</div>
     <ol class="ruleSteps">
       ${step(1, '매월 15일까지 · 희망 휴무 신청', '다음 달 연차와 OFF 희망일을 입력해요. 다른 직원이 신청한 날짜에도 자유롭게 신청할 수 있어요. <b>신청 순서가 휴무의 우선권을 뜻하지는 않아요.</b> 직원 간 사전 교환이나 양보는 요구하지 않아요.')}
       ${step(2, '16~18일 · 총괄실장 일괄 조율', `총괄실장이 아래 기준을 종합적으로 보고 전체 휴무 일정을 조율해요.
@@ -4434,7 +4437,7 @@ async function renderOffReq() {
   };
   const pend = reqs.filter((r) => Object.values(r.days || {}).includes('대기'));
   shell(`
-    <div class="row between"><div><p class="eyebrow">OFF REQUEST</p><h1>📝 근무표 신청</h1></div></div>
+    <div class="row between"><div><p class="eyebrow">OFF REQUEST</p><h1>📝 비번 신청</h1></div></div>
     <div class="row between month"><button id="prev" class="ghost">◀</button><b>${y}년 ${m}월</b><button id="next" class="ghost">▶</button></div>
     <p class="muted sm">날짜를 누르면 그날 <b>내 비번</b>을 신청하고, 다시 누르면 취소돼요. 비번은 <b>한 주(월~토)에 1개</b>까지예요. 점선 칸은 다른 사람이 신청 중인 비번이라 겹치는지 미리 볼 수 있어요. 승인되면 근무표에 들어가요.</p>
     ${boss && pend.length ? `<section class="card warn"><h2>승인 대기 (${pend.reduce((s2, r) => s2 + Object.values(r.days).filter((v) => v === '대기').length, 0)}일)</h2>
@@ -4448,8 +4451,8 @@ async function renderOffReq() {
     <div class="calWrap"><table class="cal"><tr>${'일월화수목금토'.split('').map((w, i) => `<th class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</th>`).join('')}</tr>
       ${Array.from({ length: cells.length / 7 }, (_, w) => `<tr>${cells.slice(w * 7, w * 7 + 7).map(dayHtml).join('')}</tr>`).join('')}</table></div>
     <div class="legend sm"><span class="ln l-비번"><span>비번</span></span> 승인된 비번 <span class="ln l-연차"><span>연차</span></span> 승인된 휴가 <span class="ln l-wait"><span>신청</span></span> 승인 대기 · <em class="mine">내 이름</em></div>
-    ${scheduleRulesHtml()}
-    <section class="card"><h3>내 신청 (${m}월)</h3><p>${Object.entries(mine.days || {}).sort((a, b) => a[0] - b[0]).map(([d, v]) => `<span class="offDay ${v === '승인' ? 'ok' : v === '반려' ? 'no' : ''}">${m}/${d} ${v}</span>`).join(' ') || '<span class="muted">아직 없어요.</span>'}</p></section>`);
+    <section class="card"><div class="row between"><h3>내 신청 (${m}월)</h3><span class="sm">${scheduleStage()}</span></div><p>${Object.entries(mine.days || {}).sort((a, b) => a[0] - b[0]).map(([d, v]) => `<span class="offDay ${v === '승인' ? 'ok' : v === '반려' ? 'no' : ''}">${m}/${d} ${v}</span>`).join(' ') || '<span class="muted">아직 없어요.</span>'}</p></section>
+    ${scheduleRulesHtml(false)}`);
   document.getElementById('prev').onclick = () => go('work', { tab: 'offreq', month: shift(-1) });
   document.getElementById('next').onclick = () => go('work', { tab: 'offreq', month: shift(1) });
   const saveReq = async (r) => { const pending = Object.values(r.days).filter((v) => v === '대기').length;
