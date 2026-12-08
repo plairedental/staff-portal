@@ -1117,3 +1117,4 @@ select.mchip { appearance: auto; cursor: pointer; }
 .xs { font-size: .7rem; }
 .m-sand { background: #f6dccb; color: #8a4a1f; }
 .tplBox { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .6rem; } .tplBox h4 { margin: .2rem 0; }
+.rArea { margin-bottom: .5rem; } .rArea .chip small { opacity: .7; margin-left: .15rem; } .rRow.rMine { border-left: 3px solid var(--gold, #b8923a); }

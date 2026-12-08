@@ -6173,7 +6173,7 @@ async function loadRoutines() {
     loadOrg().catch(() => null), getDoc(doc(db, 'schedules', today.slice(0, 7))).catch(() => null)]);
   const all = sortRoutines(rs.docs.map((d) => ({ id: d.id, ...d.data() })));
   const ctx = routineCtx(org, sch?.exists() ? sch.data() : {}, today);
-  all.forEach((r) => { r._sub = ''; r._by = routineHandler(r, ctx);
+  all.forEach((r) => { r._sub = ''; r._by = routineHandler(r, ctx); r._area = routineArea(r, ctx); const t0 = routineTo(r, ctx); r._mine = (t0.type === 'person' && t0.uid === me?.uid) || r._by?.uid === me?.uid;
     if (r._by) r._sub = `${r._by.why} → ${r._by.name} 대신`; else if (routineAbsent(r, ctx)) r._sub = `${routineAbsent(r, ctx)} · 대신할 사람 없음`; });
   const list = ['admin', 'chief'].includes(me?.role) ? all : all.filter((r) => routineVisible(r, ctx));
   return { list, all, done: dn?.exists() ? dn.data() : {}, today, ctx };
@@ -6193,6 +6193,22 @@ function routineCtx(org, sch, today) {
   const absent = {}; Object.entries(sch.cells || {}).forEach(([uid, days]) => { const c = codeOf(days?.[+today.slice(8)]); if (c === '비번' || c === '연차') absent[uid] = c; });
   const uidToName = Object.fromEntries((sch.people || []).map((p) => [p.uid, p.name]));
   return { groups: groups.map((g) => g.name), chain, down, absent, deptUids, uidToName, groupOfName, orgGroups: groups, byId, isHead };
+}
+// 구역(공통·진료실·데스크·운영): 부서의 맨 위 부서 이름으로 정해요. 사람 담당은 그 사람 부서로
+const R_AREAS = ['공통', '진료실', '데스크', '운영'];
+function deptArea(name, ctx) {
+  if (!name) return '운영';
+  if (/데스크|고객|코디|상담/.test(name)) return '데스크';
+  let g = ctx.orgGroups.find((x) => x.name === name); if (!g) return /진료/.test(name) ? '진료실' : '운영';
+  while (g.parent && ctx.byId[g.parent]?.parent) g = ctx.byId[g.parent];   // 원장 바로 아래 부서까지 올라가요
+  if (!g.parent) return '운영';
+  return /데스크|고객|코디|상담/.test(g.name) ? '데스크' : /진료/.test(g.name) ? '진료실' : '운영';
+}
+function routineArea(r, ctx) {
+  const t = routineTo(r, ctx);
+  if (t.type === 'all') return '공통';
+  if (t.type === 'dept') return deptArea(t.name, ctx);
+  return deptArea(ctx.groupOfName(t.name)?.name, ctx);
 }
 // 담당이 오늘 비번·연차인지 (부서는 그 부서 사람이 모두 없을 때)
 function routineAbsent(r, ctx) {
@@ -6257,13 +6273,24 @@ function isRoutineOn(r, d = new Date()) {
 }
 const todayRoutines = (list) => list.filter((r) => isRoutineOn(r));
 const freqLabel = (r) => r.freq === 'daily' ? '매일' : r.freq === 'weekly' ? `매주 ${(r.dows || []).sort().map((x) => DOW[x]).join('·')}` : `매월 ${r.dom === 'last' ? '마지막 근무일' : r.dom === 'first' ? '첫 근무일' : r.dom + '일'}`;
+// 여러 구역 업무가 보이는 사람(공용 PC·원장·총괄실장·팀장)은 위에 구역 버튼이 생겨요. 고른 구역은 이 기기에 기억해요
+const rAreaGet = () => { try { return localStorage.getItem('rArea') || '전체'; } catch (e) { return '전체'; } };
 function routineList(list, done) {
   if (!list.length) return '<p class="muted sm">오늘 할 반복 업무가 없어요.</p>';
-  return `<div class="rList">${list.map((r) => { const d = done[r.id]; return `<button class="rRow ${d ? 'done' : ''}" data-rck="${r.id}" data-on="${d ? 1 : 0}">
-    <span class="rBox">${d ? '✓' : ''}</span><span class="rT">${esc(r.title)}${r.who ? ` <small class="muted">· ${esc(r.who)}</small>` : ''}${r._sub ? ` <small class="tag gray">🔁 ${esc(r._sub)}</small>` : ''}</span>
-    <small class="muted">${d ? `${esc(d.name || '')} 완료` : freqLabel(r)}</small></button>`; }).join('')}</div>`;
+  const areas = R_AREAS.filter((a) => list.some((r) => r._area === a));
+  const multi = areas.filter((a) => a !== '공통').length > 1;
+  let area = multi ? rAreaGet() : '전체'; if (area !== '전체' && !areas.includes(area)) area = '전체';
+  const shown = area === '전체' ? list : list.filter((r) => r._area === area);
+  const mine = shown.filter((r) => r._mine), rest = shown.filter((r) => !r._mine);
+  const row = (r) => { const d = done[r.id]; return `<button class="rRow ${d ? 'done' : ''} ${r._mine ? 'rMine' : ''}" data-rck="${r.id}" data-on="${d ? 1 : 0}">
+    <span class="rBox">${d ? '✓' : ''}</span><span class="rT">${r._mine ? '⭐ ' : ''}${esc(r.title)}${r.who ? ` <small class="muted">· ${esc(r.who)}</small>` : ''}${r._sub ? ` <small class="tag gray">🔁 ${esc(r._sub)}</small>` : ''}</span>
+    <small class="muted">${d ? `${esc(d.name || '')} 완료` : freqLabel(r)}</small></button>`; };
+  const cnt = (a) => (a === '전체' ? list : list.filter((r) => r._area === a)).filter((r) => !done[r.id]).length;
+  return `${multi ? `<div class="chips rArea">${['전체', ...areas].map((a) => `<button class="chip ${a === area ? 'on' : ''}" data-rarea="${a}">${a}${cnt(a) ? ` <small>${cnt(a)}</small>` : ' ✓'}</button>`).join('')}</div>` : ''}
+    <div class="rList">${mine.length ? `<p class="xs muted">⭐ 내 담당</p>${mine.map(row).join('')}${rest.length ? '<p class="xs muted">그 밖의 업무</p>' : ''}` : ''}${rest.map(row).join('') || (mine.length ? '' : '<p class="muted sm">이 구역에 오늘 할 업무가 없어요.</p>')}</div>`;
 }
 function bindRoutines(after) {
+  $app.querySelectorAll('[data-rarea]').forEach((b) => b.onclick = () => { try { localStorage.setItem('rArea', b.dataset.rarea); } catch (e) { /* 무시 */ } after(); });
   $app.querySelectorAll('[data-rck]').forEach((b) => b.onclick = async () => {
     b.disabled = true;
     try { await setDoc(doc(db, 'routineDone', ymd(new Date())), { [b.dataset.rck]: b.dataset.on === '1' ? null : { name: me.name, uid: me.uid, at: new Date() } }, { merge: true }); after(); }
