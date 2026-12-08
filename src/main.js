@@ -6475,10 +6475,14 @@ const md = (s) => s ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : '-'
 function labList(list, edit = false) {
   if (!list.length) return '<p class="muted sm">예정된 원내 기공이 없어요.</p>';
   const td = ymd(new Date());
-  return `<div class="labList">${list.map((x) => `<div class="labRow ${x.done ? 'done' : ''}">
+  // 마감(다음 내원일)이 가까운 순서. 끝낸 작업은 아래로
+  const sorted = [...list].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.nextVisit || '9').localeCompare(b.nextVisit || '9') || (a.date || '').localeCompare(b.date || ''));
+  const dd = (x) => { if (x.done || !x.nextVisit) return ''; const n = Math.round((new Date(x.nextVisit + 'T00:00:00') - new Date(td + 'T00:00:00')) / 86400000);
+    return `<span class="ddTag ${n <= 1 ? 'dd-red' : n <= 3 ? 'dd-yellow' : 'dd-gray'}">${n <= 0 ? '오늘' : n === 1 ? '내일' : 'D-' + n}</span> `; };
+  return `<div class="labList">${sorted.map((x) => `<div class="labRow ${x.done ? 'done' : ''}">
     <button class="labCk" data-lck="${x.id}" title="${x.done ? '누르면 완료 취소' : '작업 완료'}">${x.done ? '✓' : ''}</button>
-    <div class="labTxt"><b>${esc(x.patient || '')}</b> · ${esc(x.work || '')}
-      <div class="sm muted">작업 ${md(x.date)} · 다음 내원 <b class="${x.nextVisit === td ? 'accent' : ''}">${md(x.nextVisit)}${x.nextVisit === td ? ' (오늘)' : ''}</b> · 담당 ${esc(x.whoName || '미정')}${x.done && x.doneBy ? ` · ${esc(x.doneBy)} 완료` : ''}</div></div>
+    <div class="labTxt">${dd(x)}<b>${esc(x.patient || '')}</b> · ${esc(x.work || '')}
+      <div class="sm muted">작업 ${md(x.date)} · 완성 기한(다음 내원) <b class="${x.nextVisit === td ? 'accent' : ''}">${md(x.nextVisit)}</b> · 담당 ${esc(x.whoName || '미정')}${x.done && x.doneBy ? ` · ${esc(x.doneBy)} 완료` : ''}</div></div>
     ${edit && canLabEdit(x) ? `<span class="row"><button class="ghost sm" data-led="${x.id}">수정</button><button class="ghost sm" data-ldel="${x.id}">삭제</button></span>` : ''}</div>`).join('')}</div>`;
 }
 const canLabEdit = (x) => ['admin', 'chief', 'leader', 'common'].includes(me.role) || x.by === me.uid;
