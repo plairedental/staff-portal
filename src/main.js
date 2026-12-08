@@ -4213,6 +4213,11 @@ async function stampLeave(l, code) {
   const days = HALF[l.type] ? [l.start] : [];
   if (!days.length) for (let d = parseD(l.start); d <= parseD(l.end); d.setDate(d.getDate() + 1)) if (d.getDay() !== 0) days.push(ymd(d));
   days.forEach((s) => { (byMonth[s.slice(0, 7)] ||= []).push(Number(s.slice(8))); });
+  // 같은 날 근무표에서 직접 넣어 둔 '근무표 입력' 연차가 있으면 겹치지 않게 지워요 (이제 신청 연차로 셈)
+  if (code && l.source !== 'schedule' && canApprove()) {
+    const dup = (await getDocs(query(collection(db, 'leaves'), where('uid', '==', l.uid)))).docs.filter((d) => d.data().source === 'schedule' && days.includes(d.data().start));
+    for (const d of dup) await deleteDoc(d.ref);
+  }
   for (const [month, ds] of Object.entries(byMonth)) {
     const ref = doc(db, 'schedules', month);
     const snap = await getDoc(ref);
@@ -4223,6 +4228,43 @@ async function stampLeave(l, code) {
     await setDoc(ref, data);
   }
 }
+// 근무표에 원장·실장이 직접 넣은 연차·반차를 연차 사용 기록(leaves)과 맞춰요.
+// - 근무표에 연차 칸이 있는데 그 날을 덮는 승인된 연차가 없으면 → '근무표 입력' 연차를 하나 만들어요(하루 1건)
+// - 근무표에서 지웠거나 다른 종류로 바꾼 칸의 '근무표 입력' 연차는 지워요
+// - 신청해서 승인된 연차는 건드리지 않아요 (취소는 연차 승인 화면에서)
+const SCHED_LV = { '연차': ['연차', 1], '오전반차': ['오전반차', 0.4], '오후반차': ['오후반차', 0.6], '반차': ['반차', 0.5] };
+async function syncSchedLeaves(month, data) {
+  if (!canApprove()) return { add: 0, del: 0, kept: 0 };
+  const from = new Date(month + '-01T00:00:00'); from.setDate(from.getDate() - 40);
+  const snap = await getDocs(query(collection(db, 'leaves'), where('start', '>=', ymd(from)), where('start', '<=', month + '-31')));
+  const all = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const mine = all.filter((l) => l.source === 'schedule' && l.start.startsWith(month));
+  const covered = (uid, ds, code) => all.some((l) => l.source !== 'schedule' && l.uid === uid && l.status === '승인' && l.start <= ds && (l.end || l.start) >= ds && stampCode(l) === code);
+  let add = 0, del = 0, kept = 0;
+  const want = {};   // key uid|date → code
+  Object.entries(data.cells || {}).forEach(([uid, days]) => Object.entries(days || {}).forEach(([d, c]) => { const code = codeOf(c); if (SCHED_LV[code]) want[`${uid}|${month}-${pad(+d)}`] = code; }));
+  for (const l of mine) {   // 지웠거나 바뀐 칸
+    const k = `${l.uid}|${l.start}`;
+    if (want[k] === stampCode(l)) { delete want[k]; continue; }
+    await deleteDoc(doc(db, 'leaves', l.id)); del++;
+  }
+  // 신청 연차인데 근무표에서 지운 칸은 알려만 줘요
+  all.filter((l) => l.source !== 'schedule' && l.status === '승인' && SCHED_LV[stampCode(l)]).forEach((l) => {
+    const days = HALF[l.type] ? [l.start] : []; if (!days.length) for (let d = parseD(l.start); d <= parseD(l.end || l.start); d.setDate(d.getDate() + 1)) if (d.getDay() !== 0) days.push(ymd(d));
+    days.filter((ds) => ds.startsWith(month)).forEach((ds) => { if (codeOf(data.cells?.[l.uid]?.[+ds.slice(8)]) !== stampCode(l)) kept++; });
+  });
+  for (const [k, code] of Object.entries(want)) {
+    const [uid, ds] = k.split('|');
+    if (covered(uid, ds, code)) continue;
+    const pp = (data.people || []).find((x) => x.uid === uid) || {};
+    const [type, days] = SCHED_LV[code];
+    await addDoc(collection(db, 'leaves'), { uid, name: pp.name || '', team: pp.team || '', type, start: ds, end: ds, days, deduct: true, reason: '근무표 입력',
+      status: '승인', source: 'schedule', files: 0, createdAt: serverTimestamp(), createdBy: me.name, decidedBy: me.name });
+    add++;
+  }
+  return { add, del, kept };
+}
+const syncMsg = (r) => [r.add ? `연차 기록 ${r.add}건 추가` : '', r.del ? `${r.del}건 정리` : '', r.kept ? `⚠️ 신청으로 승인된 연차 ${r.kept}일은 근무표에서 지워도 남아 있어요(연차 승인 화면에서 취소)` : ''].filter(Boolean).join(' · ');
 const stampCode = (l) => ({ '종일': '연차', '오전반차': '오전반차', '오후반차': '오후반차' })[LEAVE_TYPES[l.type]] || l.type;
 
 async function renderWork() {
@@ -5170,7 +5212,11 @@ async function renderSchedule() {
   const shift = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const hol = (d) => data.holidays[d] || HOLIDAYS[`${month}-${pad(d)}`] || '';
   const nameOf = (uid) => data.people.find((p) => p.uid === uid)?.name || '';
-  const saveAll = async () => { await setDoc(ref, { people: data.people, cells: data.cells, holidays: data.holidays, updatedAt: serverTimestamp(), updatedBy: me.name }); };
+  const saveAll = async () => {
+    await setDoc(ref, { people: data.people, cells: data.cells, holidays: data.holidays, updatedAt: serverTimestamp(), updatedBy: me.name });
+    try { const r = await syncSchedLeaves(month, data); const msg = syncMsg(r); if (msg) setTimeout(() => toast('🌴 ' + msg), 600); }
+    catch (e) { console.warn(e); alert('근무표는 저장했지만 연차 기록을 맞추지 못했어요: ' + (e.code || e.message)); }
+  };
 
   const head = `
     <div class="row between"><div><p class="eyebrow">SCHEDULE</p><h1>근무표</h1></div>
@@ -5352,6 +5398,7 @@ async function importInitFile(file) {
       cur.cells[p.uid] = { ...(cur.cells[p.uid] || {}), ...days };
     });
     await setDoc(ref, cur);
+    await syncSchedLeaves(month, cur).catch((e) => console.warn(e));
   }
   if (init.leaveRules && !(await getDoc(doc(db, 'settings', 'leaveRules'))).exists())
     await setDoc(doc(db, 'settings', 'leaveRules'), { text: init.leaveRules, updatedAt: serverTimestamp(), updatedBy: me.name });
