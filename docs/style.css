@@ -1120,3 +1120,9 @@ select.mchip { appearance: auto; cursor: pointer; }
 .rArea { margin-bottom: .5rem; } .rArea .chip small { opacity: .7; margin-left: .15rem; } .rRow.rMine { border-left: 3px solid var(--gold, #b8923a); }
 .sideSep { border: 0; border-top: 1px solid var(--line); margin: .5rem .6rem; } .pinGate { max-width: 360px; margin: 3rem auto; text-align: center; display: grid; gap: .6rem; } .pinIcon { font-size: 2.4rem; } .pinIn { font-size: 1.6rem; letter-spacing: .5rem; text-align: center; }
 .pinCover { position: fixed; inset: 0; background: rgba(15,25,45,.55); backdrop-filter: blur(14px); z-index: 9999; display: flex; align-items: center; justify-content: center; } .pinCover .pinGate { margin: 0; background: #fff; }
+.ptCal { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; margin-top: .6rem; }
+.ptD { padding: .25rem 0; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: .8rem; line-height: 1.2; display: flex; flex-direction: column; align-items: center; min-height: 3.2rem; }
+.ptD small { font-size: .62rem; color: var(--muted); } .ptD i { font-style: normal; font-size: .9rem; min-height: 1rem; }
+.ptD.on { background: #fff6d8; border-color: #e0c46a; } .ptD.extra { background: #dcf3e0; border-color: #6cbf7a; }
+.ptD.off { background: #fde2e2; border-color: #e99; color: #a33; } .ptD.closed { background: #f2f2f2; color: #bbb; }
+.mini3 .kpi { padding: .3rem .6rem; } .mini3 .kpi b { font-size: 1rem; }

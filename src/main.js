@@ -322,6 +322,7 @@ function categories() {
     ], admin: [
       ['hr', '직원 명부', '📇', '직원 정보, 연봉, 가입 승인을 관리해요.', can.hr],
       ['payroll', '직원 급여 관리', '💰', '전체 직원 급여대장과 총 인건비를 봐요.', () => me.role === 'admin'],
+      ['parttime', '파트타임 직원 관리', '🧽', '파트타임 직원의 근무 요일·출근일을 관리하고 세무사용 엑셀을 받아요.', () => me.role === 'admin'],
       ['slipsAdm', '급여명세서 관리', '🧾', '직원을 골라 그 직원이 보는 급여명세서를 확인해요.', () => me.role === 'admin'],
       ['meet1', '면담 기록', '🗣️', '직원 면담 일정·기록·합의 목표를 관리해요.', canMeet]
     ] },
@@ -636,6 +637,7 @@ async function render() {
     if (view === 'daily' && isBiz()) return await renderDaily();
     if (view === 'goods' && isBiz()) return await renderGoods();
     if (view === 'payroll' && me.role === 'admin') return await renderPayroll();
+    if (view === 'parttime' && me.role === 'admin') return await renderPartTime();
     if (view === 'docs' && me.role === 'admin') return await renderDocs();
     if (view === 'docreq') return await renderDocReq();
     if (view === 'meet1' && canMeet()) return await renderMeet1();
@@ -5172,6 +5174,97 @@ async function parsePayrollExcel(file) {
   return { month, payDate, people };
 }
 
+// ---------- 파트타임 직원 관리 ----------
+// partTime/conf: { people: { uid: { dows: [요일], hours: 하루 시간, wage: 시급 } } }  (원장만)
+// partTime/{YYYY-MM}: { off: { uid: { 일: true } } (원래 나오는 날인데 안 나옴), extra: { uid: { 일: true } } (원래 안 나오는 날인데 나옴) }
+async function renderPartTime() {
+  const month = sub?.month || ymd(new Date()).slice(0, 7);
+  const [y, m] = month.split('-').map(Number), last = new Date(y, m, 0).getDate();
+  const shift = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+  const [people, cfD, moD, org] = await Promise.all([loadPeople(), getDoc(doc(db, 'partTime', 'conf')).catch(() => null), getDoc(doc(db, 'partTime', month)).catch(() => null), loadOrg()]);
+  const conf = cfD?.exists() ? cfD.data() : { people: {} }; conf.people ||= {};
+  const mo = moD?.exists() ? moD.data() : {}; mo.off ||= {}; mo.extra ||= {};
+  const ord = orgOrder(org), rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
+  const list = people.filter((p) => isPart(p) && ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사').sort((a, b) => rk(a.name) - rk(b.name) || a.name.localeCompare(b.name, 'ko'));
+  const cf = (u) => ({ dows: [], hours: 2, wage: 0, ...(conf.people[u] || {}) });
+  const closed = (d) => { const dt = new Date(y, m - 1, d); return dt.getDay() === 0 || !!HOLIDAYS[`${month}-${pad(d)}`]; };
+  const planned = (u, d) => cf(u).dows.includes(new Date(y, m - 1, d).getDay()) && !closed(d);
+  const worked = (u, d) => (planned(u, d) && !mo.off[u]?.[d]) || !!mo.extra[u]?.[d];
+  const daysOf = (u) => Array.from({ length: last }, (_, i) => i + 1).filter((d) => worked(u, d));
+  const DW = [[1, '월'], [2, '화'], [3, '수'], [4, '목'], [5, '금'], [6, '토']];
+  const row = (p) => { const c = cf(p.uid), ds = daysOf(p.uid), hrs = ds.length * num(c.hours);
+    return `<section class="card ptCard"><div class="row between"><h3>${esc(p.name)} <small class="muted">${esc(p.job || '')}</small></h3>
+      <div class="kpis mini3"><div class="kpi"><span>근무일</span><b>${ds.length}일</b></div><div class="kpi"><span>근무시간</span><b>${hrs}시간</b></div><div class="kpi"><span>급여</span><b>${c.wage ? comma(hrs * num(c.wage)) + '원' : '-'}</b></div></div></div>
+      <div class="row wrap sm">근무 요일 ${DW.map(([d, l]) => `<label class="chk"><input type="checkbox" data-pdw="${p.uid}" value="${d}" ${c.dows.includes(d) ? 'checked' : ''}> ${l}</label>`).join('')}
+        · 하루 <input type="number" class="numBox" data-phr="${p.uid}" value="${c.hours}" min="0.5" step="0.5" style="width:4.5em">시간
+        · 시급 <input class="numBox" data-pwg="${p.uid}" inputmode="numeric" value="${c.wage ? comma(c.wage) : ''}" placeholder="예: 13,000" style="width:7em">원</div>
+      <div class="ptCal">${Array.from({ length: last }, (_, i) => { const d = i + 1, dw = new Date(y, m - 1, d).getDay(), pl = planned(p.uid, d), w = worked(p.uid, d);
+        const st = closed(d) ? 'closed' : w ? (pl ? 'on' : 'extra') : pl ? 'off' : '';
+        return `<button class="ptD ${st}" data-pt="${p.uid}:${d}" ${closed(d) && !w ? 'disabled' : ''} title="${st === 'off' ? '안 나온 날 (누르면 출근으로)' : st === 'extra' ? '추가로 나온 날' : st === 'on' ? '출근 (누르면 안 나온 날로)' : '누르면 추가 출근'}"><small>${'일월화수목금토'[dw]}</small>${d}<i>${w ? '●' : st === 'off' ? '✕' : ''}</i></button>`; }).join('')}</div></section>`; };
+  shell(`
+    <div class="row between"><div><p class="eyebrow">PART-TIME</p><h1>🧽 파트타임 직원 관리</h1></div>
+      <div class="row"><button class="primary" id="ptXlsx" ${list.length ? '' : 'disabled'}>📥 세무사용 엑셀 받기</button></div></div>
+    <div class="row between month"><button id="pPrev" class="ghost">◀</button><b>${y}년 ${m}월</b><button id="pNext" class="ghost">▶</button></div>
+    <p class="muted sm">근무 요일을 정하면 그 요일에 <b>●</b>(출근)이 자동으로 찍혀요. 못 나온 날은 눌러서 <b>✕</b>로, 원래 요일이 아닌데 나온 날은 빈칸을 눌러 <b>●</b>(초록)으로 바꿔요. 일요일·공휴일은 빼요.</p>
+    ${list.length ? list.map(row).join('') : '<section class="card"><p class="muted">파트타임 직원이 없어요. 직원 명부에서 그 직원의 <b>☑ 파트타임</b>을 체크해 주세요.</p></section>'}
+    <label class="chk sm"><input type="checkbox" id="ptRrn"> 엑셀에 주민등록번호 넣기 <span class="muted">(직원 명부에 입력된 번호)</span></label>`);
+  document.getElementById('pPrev').onclick = () => go('parttime', { month: shift(-1) });
+  document.getElementById('pNext').onclick = () => go('parttime', { month: shift(1) });
+  const saveConf = async (uid, patch) => { conf.people[uid] = { ...cf(uid), ...patch }; await setDoc(doc(db, 'partTime', 'conf'), { people: conf.people, updatedAt: serverTimestamp() }); go('parttime', { month }); };
+  $app.querySelectorAll('[data-pdw]').forEach((c) => c.onchange = () => { const u = c.dataset.pdw; saveConf(u, { dows: [...$app.querySelectorAll(`[data-pdw="${u}"]:checked`)].map((x) => +x.value) }); });
+  $app.querySelectorAll('[data-phr]').forEach((c) => c.onchange = () => saveConf(c.dataset.phr, { hours: num(c.value) || 2 }));
+  $app.querySelectorAll('[data-pwg]').forEach((c) => c.onchange = () => saveConf(c.dataset.pwg, { wage: num(c.value) }));
+  $app.querySelectorAll('[data-pt]').forEach((b) => b.onclick = async () => {
+    const [u, d] = b.dataset.pt.split(':'); const dn = +d;
+    if (planned(u, dn)) { (mo.off[u] ||= {}); if (mo.off[u][dn]) delete mo.off[u][dn]; else mo.off[u][dn] = true; }
+    else { (mo.extra[u] ||= {}); if (mo.extra[u][dn]) delete mo.extra[u][dn]; else mo.extra[u][dn] = true; }
+    await setDoc(doc(db, 'partTime', month), { off: mo.off, extra: mo.extra, updatedAt: serverTimestamp(), updatedBy: me.name }); go('parttime', { month });
+  });
+  document.getElementById('ptXlsx').onclick = async (ev) => {
+    ev.target.disabled = true;
+    try {
+      const withRrn = document.getElementById('ptRrn').checked;
+      const rrn = {}; if (withRrn) await Promise.all(list.map(async (p) => { const d = await getDoc(doc(db, 'privInfo', p.uid)).catch(() => null); rrn[p.uid] = d?.exists() ? d.data().rrn || '' : ''; }));
+      const mod = await import('exceljs/dist/exceljs.min.js'); const ExcelJS = mod.default || mod;
+      const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet(`${m}월`);
+      const thin = { style: 'thin' }, box = { top: thin, left: thin, bottom: thin, right: thin };
+      const hours0 = list.length ? num(cf(list[0].uid).hours) : 2;
+      ws.getCell('A1').value = `${y}년`; ws.getCell('B1').value = `${m}월`; ws.getCell('C1').value = `● : 한타임 근무 (${hours0}시간)`;
+      // 머리글 (3~4행): 성명 · 주민등록번호 · 1~15 / 16~31 · 근무일수 · 근무시간(정상·연장) · 급여 칸
+      const H1 = 3, H2 = 4, dayCol = (i) => 3 + i;   // C열부터 16칸
+      ws.mergeCells(H1, 1, H2, 1); ws.getCell(H1, 1).value = '성명';
+      ws.mergeCells(H1, 2, H2, 2); ws.getCell(H1, 2).value = '주민등록번호';
+      for (let i = 0; i < 16; i++) { ws.getCell(H1, dayCol(i)).value = i < 15 ? i + 1 : ''; ws.getCell(H2, dayCol(i)).value = 16 + i <= 31 ? 16 + i : ''; }
+      const cW = dayCol(16), cN = cW + 1, cX = cW + 2, cPay = cW + 3;
+      ws.mergeCells(H1, cW, H2, cW); ws.getCell(H1, cW).value = '근무\n일수';
+      ws.mergeCells(H1, cN, H1, cX); ws.getCell(H1, cN).value = '근무시간'; ws.getCell(H2, cN).value = '정상'; ws.getCell(H2, cX).value = '연장';
+      [['급여총액', '건강보험료'], ['국민연금', '요양보험료'], ['소득세등', '기타공제액'], ['고용보험료', '차인지급액']].forEach(([a, b], k) => { ws.getCell(H1, cPay + k).value = a; ws.getCell(H2, cPay + k).value = b; });
+      let r = H2 + 1, sumPay = 0;
+      list.forEach((p) => {
+        const c = cf(p.uid), ds = new Set(daysOf(p.uid)), hrs = ds.size * num(c.hours), pay = hrs * num(c.wage); sumPay += pay;
+        ws.mergeCells(r, 1, r + 1, 1); ws.getCell(r, 1).value = p.name;
+        ws.mergeCells(r, 2, r + 1, 2); ws.getCell(r, 2).value = withRrn ? rrn[p.uid] || '' : '';
+        for (let i = 0; i < 16; i++) { if (i < 15 && ds.has(i + 1)) ws.getCell(r, dayCol(i)).value = '●'; if (16 + i <= last && ds.has(16 + i)) ws.getCell(r + 1, dayCol(i)).value = '●'; }
+        ws.mergeCells(r, cW, r + 1, cW); ws.getCell(r, cW).value = ds.size;
+        ws.mergeCells(r, cN, r + 1, cN); ws.getCell(r, cN).value = hrs;
+        ws.mergeCells(r, cX, r + 1, cX);
+        ws.getCell(r, cPay).value = pay || null; ws.getCell(r + 1, cPay + 3).value = pay || null;
+        r += 2;
+      });
+      ws.mergeCells(r, 1, r + 1, 2); ws.getCell(r, 1).value = `인원 : ${list.length}명`;
+      ws.getCell(r, cPay).value = sumPay || null; ws.getCell(r + 1, cPay + 3).value = sumPay || null;
+      for (let rr = H1; rr <= r + 1; rr++) for (let cc = 1; cc <= cPay + 3; cc++) { const cell = ws.getCell(rr, cc); cell.border = box; cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; if (rr <= H2) cell.font = { bold: true }; }
+      for (let rr = H2 + 1; rr <= r + 1; rr++) for (let k = 0; k < 4; k++) ws.getCell(rr, cPay + k).numFmt = '#,##0';
+      ws.getColumn(1).width = 10; ws.getColumn(2).width = 16; for (let i = 0; i < 16; i++) ws.getColumn(dayCol(i)).width = 4.2;
+      [cW, cN, cX].forEach((c2) => { ws.getColumn(c2).width = 6; }); for (let k = 0; k < 4; k++) ws.getColumn(cPay + k).width = 11;
+      const buf = await wb.xlsx.writeBuffer();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = `파트타임_근무_${y}년${m}월.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast('엑셀을 받았어요');
+    } catch (e) { console.error(e); alert('엑셀을 만들지 못했어요: ' + (e.message || e)); }
+    ev.target.disabled = false;
+  };
+}
 async function renderPayroll() {
   const now = new Date();
   const month = sub?.month || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
