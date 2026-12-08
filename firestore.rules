@@ -212,8 +212,8 @@ service cloud.firestore {
     }
     // 면담 기록: 관리자·총괄실장 (총괄실장은 자기 면담 기록은 못 봐요)
     match /meetings/{id} {
-      allow read, update, delete: if isAdmin() || (hasRole(['chief']) && resource.data.pid != request.auth.uid
-        && (request.resource == null || request.resource.data.pid != request.auth.uid));
+      allow read, delete: if isAdmin() || (hasRole(['chief']) && resource.data.pid != request.auth.uid);
+      allow update: if isAdmin() || (hasRole(['chief']) && resource.data.pid != request.auth.uid && request.resource.data.pid != request.auth.uid);
       allow create: if isAdmin() || (hasRole(['chief']) && request.resource.data.pid != request.auth.uid);
     }
     // 직원에게 공개하는 합의 목표: 본인은 읽기와 '확인했어요'만
