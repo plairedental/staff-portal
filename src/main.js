@@ -4395,7 +4395,10 @@ function scheduleRulesHtml(withStage = true) {
 // 승인되면 근무표(schedules)에 '비번'으로 들어가요. 근무표에는 승인된 것만 보여요
 async function renderOffReq() {
   const now = new Date(); const nx = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  const month = sub?.month || `${nx.getFullYear()}-${pad(nx.getMonth() + 1)}`;
+  // 승인하는 사람이 달을 정하지 않고 들어오면(알림·처리할 일) 승인 대기가 있는 가장 빠른 달을 바로 열어요
+  let pendMonth = '';
+  if (!sub?.month && canApprove()) { const ps = await getDocs(query(collection(db, 'offReqs'), where('pending', '>', 0))).catch(() => null); pendMonth = (ps?.docs || []).map((d) => d.data().month).filter(Boolean).sort()[0] || ''; }
+  const month = sub?.month || pendMonth || `${nx.getFullYear()}-${pad(nx.getMonth() + 1)}`;
   const [y, m] = month.split('-').map(Number); const last = new Date(y, m, 0).getDate();
   const shift = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const [ss, rs] = await Promise.all([getDoc(doc(db, 'schedules', month)), getDocs(query(collection(db, 'offReqs'), where('month', '==', month)))]);
@@ -5000,7 +5003,8 @@ async function renderLeaveAll() {
   const org = await loadOrg();
   const tm = {}, deptOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { tm[m.name] = m.title || ''; deptOf[m.name] = g.name; }));
   // 달력용: 그 달 비번(근무표 승인분 + 신청 중) — 연차 계산에는 쓰지 않고 표시만
-  const calM = sub?.cal || ymd(new Date()).slice(0, 7);
+  // 달력: 정하지 않았으면 승인 대기 중인 가장 빠른 휴가가 있는 달(없으면 이번 달)
+  const calM = sub?.cal || pending.map((l) => (l.start || '').slice(0, 7)).filter(Boolean).sort()[0] || ymd(new Date()).slice(0, 7);
   const colorOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { colorOf[m.name] = m.color || ''; }));
   const [calSch, calReq] = await Promise.all([getDoc(doc(db, 'schedules', calM)).catch(() => null), getDocs(query(collection(db, 'offReqs'), where('month', '==', calM))).catch(() => ({ docs: [] }))]);
   const offs = [];
