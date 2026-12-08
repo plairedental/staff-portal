@@ -6196,13 +6196,14 @@ function routineCtx(org, sch, today) {
 }
 // 구역(공통·진료실·데스크·운영): 부서의 맨 위 부서 이름으로 정해요. 사람 담당은 그 사람 부서로
 const R_AREAS = ['공통', '진료실', '데스크', '운영'];
+// 그 부서부터 위로 올라가며 이름에 데스크·고객 / 진료가 처음 나오는 곳으로 정해요 (예: 진료팀2 → 진료팀 → 진료실). 끝까지 없으면 운영(총괄·경영실·원장)
 function deptArea(name, ctx) {
+  const pick = (n) => (/데스크|고객|코디|상담/.test(n) ? '데스크' : /진료/.test(n) ? '진료실' : '');
   if (!name) return '운영';
-  if (/데스크|고객|코디|상담/.test(name)) return '데스크';
-  let g = ctx.orgGroups.find((x) => x.name === name); if (!g) return /진료/.test(name) ? '진료실' : '운영';
-  while (g.parent && ctx.byId[g.parent]?.parent) g = ctx.byId[g.parent];   // 원장 바로 아래 부서까지 올라가요
-  if (!g.parent) return '운영';
-  return /데스크|고객|코디|상담/.test(g.name) ? '데스크' : /진료/.test(g.name) ? '진료실' : '운영';
+  let g = ctx.orgGroups.find((x) => x.name === name);
+  if (!g) return pick(name) || '운영';
+  for (let i = 0; g && i < 20; g = ctx.byId[g.parent], i++) { const a = pick(g.name); if (a) return a; }
+  return '운영';
 }
 function routineArea(r, ctx) {
   const t = routineTo(r, ctx);
