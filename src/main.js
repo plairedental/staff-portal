@@ -322,6 +322,7 @@ function categories() {
     ], admin: [
       ['hr', '직원 명부', '📇', '직원 정보, 연봉, 가입 승인을 관리해요.', can.hr],
       ['payroll', '직원 급여 관리', '💰', '전체 직원 급여대장과 총 인건비를 봐요.', () => me.role === 'admin'],
+      ['slipsAdm', '급여명세서 관리', '🧾', '직원을 골라 그 직원이 보는 급여명세서를 확인해요.', () => me.role === 'admin'],
       ['meet1', '면담 기록', '🗣️', '직원 면담 일정·기록·합의 목표를 관리해요.', canMeet]
     ] },
     { key: 'manual', label: '원내매뉴얼', icon: '📘', show: isBiz, items: [   // 준비 중: 관리자·총괄실장만
@@ -645,7 +646,8 @@ async function render() {
     if (view === 'routine') return await renderRoutine();
     if (view === 'lab') return await renderLab();
     if (view === 'meal') return await renderMeal();
-    if (view === 'slips') return await renderMySlips();
+    if (view === 'slips') return await renderMySlips(false);
+    if (view === 'slipsAdm' && me.role === 'admin') return await renderMySlips(true);
     if (view === 'security') return renderSecurity();
     if (view === 'org') return await renderOrg();
     if (view === 'my') return await renderMy();
@@ -5420,8 +5422,9 @@ function slipHtml(s) {
     <p class="slipFoot">귀하의 노고에 감사드립니다.</p>
   </div>`;
 }
-async function renderMySlips() {
-  const admin = me.role === 'admin';
+// 내 급여명세서: 누구든 본인 것만. 급여명세서 관리(원장): 직원을 골라서 봐요
+async function renderMySlips(adminMode) {
+  const admin = adminMode && me.role === 'admin';
   const snap = await getDocs(admin ? collection(db, 'payslips') : query(collection(db, 'payslips'), where('uid', '==', me.uid)));
   const all = snap.docs.map((d) => d.data());
   // 관리자: 직원을 골라서 볼 수 있음
@@ -5431,12 +5434,12 @@ async function renderMySlips() {
     const order = orgOrder(await loadOrg());
     const rankOf = (n) => { const i = order.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
     people = Object.entries(names).map(([uid, name]) => ({ uid, name })).sort((a, b) => rankOf(a.name) - rankOf(b.name) || a.name.localeCompare(b.name, 'ko'));
-    who = sub?.uid || (names[me.uid] !== undefined ? me.uid : people[0]?.uid);
+    who = sub?.uid || people[0]?.uid;
   }
   const slips = all.filter((x) => x.uid === who).sort((a, b) => b.month.localeCompare(a.month));
   const cur = slips.find((x) => x.month === sub?.month) || slips[0];
   shell(`
-    <div class="row between noprint"><div><p class="eyebrow">PAYSLIP</p><h1>급여명세서</h1></div>
+    <div class="row between noprint"><div><p class="eyebrow">PAYSLIP</p><h1>${admin ? '급여명세서 관리' : '내 급여명세서'}</h1></div>
       <div class="row">
         ${admin && people.length ? `<select id="su" style="width:auto;flex:none" title="관리자: 직원 선택">${people.map((x) => `<option value="${x.uid}" ${x.uid === who ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
         ${slips.length ? `<select id="sm" style="width:auto;flex:none">${slips.map((x) => `<option value="${x.month}" ${x === cur ? 'selected' : ''}>${monthTitle(x.month)}</option>`).join('')}</select>
@@ -5444,8 +5447,9 @@ async function renderMySlips() {
     ${admin ? '<p class="muted sm noprint">관리자는 직원을 골라 그 직원이 보는 명세서를 그대로 확인할 수 있어요. (상태가 확정·지급완료인 달만 직원에게 보여요)</p>' : ''}
     ${cur ? `<section class="card slipCard">${slipHtml(cur)}</section>` : '<section class="card"><p class="muted">아직 공개된 급여명세서가 없어요.</p></section>'}
     <p class="muted sm noprint">명세서는 본인과 관리자만 볼 수 있어요.</p>`);
-  document.getElementById('su')?.addEventListener('change', (e) => go('slips', { uid: e.target.value }));
-  document.getElementById('sm')?.addEventListener('change', (e) => go('slips', { uid: who, month: e.target.value }));
+  const v = admin ? 'slipsAdm' : 'slips';
+  document.getElementById('su')?.addEventListener('change', (e) => go(v, { uid: e.target.value }));
+  document.getElementById('sm')?.addEventListener('change', (e) => go(v, { uid: who, month: e.target.value }));
   document.getElementById('print')?.addEventListener('click', () => window.print());
 }
 
