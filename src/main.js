@@ -4676,14 +4676,12 @@ function otSum(list, uid, month, docs = {}) {
   return { carry, plus, minus, wait, waitN: mine.filter((x) => x.status === '대기').length, total: carry + plus - minus, prevUndecided: !prev?.choice && prevTotal !== 0 };
 }
 function otForm(admin, people) {
-  const hh = Array.from({ length: 9 }, (_, i) => `<option value="${i}">${i}시간</option>`).join('');
-  const mm = [0, 10, 20, 30, 40, 50].map((m) => `<option value="${m}">${m}분</option>`).join('');
   return `<section class="card" id="otCard" style="display:none"><div class="row between"><h2>⏱️ ${admin ? '오버타임 직접 입력' : '오버타임 신청'}</h2><button class="ghost sm" id="otClose">닫기</button></div>
     <div class="grid2">
       ${admin ? `<label>직원<select id="op"><option value="">선택</option>${people.map((p) => `<option value="${p.uid}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
       <label>구분<select id="ok"><option value="ot">초과근무 (+)</option><option value="early">조기퇴근에 사용 (−)</option></select></label>
       <label>날짜<input type="date" id="od" value="${ymd(new Date())}"></label>
-      <label>시간<span class="row"><select id="oh">${hh}</select><select id="om">${mm}</select></span></label>
+      <label>초과 시간 (분)<span class="row"><input type="number" id="omin" min="1" step="1" inputmode="numeric" placeholder="예: 40" style="width:7em"> 분 <small class="muted" id="ominTxt"></small></span></label>
       <label class="otP">환자명<input id="opat" placeholder="예: 홍길동"></label>
       <label class="otP">진료내용<input id="owork" placeholder="예: #36 임플란트 식립 어시스트"></label>
     </div>
@@ -4698,9 +4696,10 @@ function bindOTForm({ admin, people = [], after }) {
   const upd = () => { const early = val('ok') === 'early'; card.querySelectorAll('.otP').forEach((x) => { x.style.display = early ? 'none' : ''; });
     document.getElementById('ohint').textContent = early ? '모은 초과 시간에서 빼요.' : '승인되면 이번 달 누적 시간에 더해져요.'; };
   document.getElementById('ok').onchange = upd; upd();
+  document.getElementById('omin').oninput = () => { const m = num(val('omin')); document.getElementById('ominTxt').textContent = m >= 60 ? `= ${fmtM(m)}` : ''; };
   document.getElementById('osend').onclick = async (ev) => {
     const p = admin ? people.find((x) => x.uid === val('op')) : me; if (!p) return toast('직원을 골라 주세요');
-    const kind = val('ok'), date = val('od'), min = num(val('oh')) * 60 + num(val('om'));
+    const kind = val('ok'), date = val('od'), min = Math.round(num(val('omin')));
     if (!date) return toast('날짜를 골라 주세요'); if (!min) return toast('시간을 골라 주세요');
     if (kind === 'ot' && !val('opat').trim() && !val('oreason').trim()) return toast('환자명이나 사유를 적어 주세요');
     const inst = admin && document.getElementById('oinst').checked;
@@ -4773,12 +4772,14 @@ async function renderOTAll() {
     ${otForm(true, staff)}
     <section class="card" id="otBulk" style="display:none"><div class="row between"><h2>📥 이전 초과근무 한꺼번에 넣기</h2><button class="ghost sm" id="otBulkClose">닫기</button></div>
       <p class="sm">엑셀·구글 시트에서 칸을 그대로 복사해 붙여 넣으세요. 한 줄에 한 건이고, 두 가지 형식 중 하나면 돼요.</p>
-      <div class="grid2 sm"><div class="pwTip"><b>① 사람별 남은 시간만</b> (지금까지 쌓인 시간)<br><code>이름 · 시간</code><br>예) 김하나 &nbsp;12:30 &nbsp;또는 &nbsp;김하나, 12.5</div>
-        <div class="pwTip"><b>② 건별 기록</b><br><code>날짜 · 이름 · 환자명 · 진료내용 · 사유 · 시간</code><br>예) 2026-11-20 &nbsp;김하나 &nbsp;홍길동 &nbsp;임플란트 &nbsp;수술 지연 &nbsp;1:30<br><span class="muted">시간 앞에 −를 붙이면 조기퇴근 사용으로 들어가요.</span></div></div>
+      <div class="grid2 sm"><div class="pwTip"><b>① 사람별 남은 시간만</b> (지금까지 쌓인 시간)<br><code>이름 · 분</code><br>예) 김하나 &nbsp;750 &nbsp;(=12시간 30분)<br><span class="muted">숫자만 쓰면 <b>분</b>이에요. 12:30처럼 쓰면 12시간 30분이에요.</span></div>
+        <div class="pwTip"><b>② 건별 기록</b><br><code>날짜 · 이름 · 환자명 · 진료내용 · 사유 · 시간</code><br>예) 2026-11-20 &nbsp;김하나 &nbsp;홍길동 &nbsp;임플란트 &nbsp;수술 지연 &nbsp;90<br><span class="muted">시간 앞에 −를 붙이면 조기퇴근 사용으로 들어가요.</span></div></div>
       <label>①은 이 달에 넣을게요<input type="month" id="obMonth" value="${month}"></label>
       <textarea id="obText" rows="8" placeholder="여기에 붙여 넣기"></textarea>
       <div class="row"><button class="ghost" id="obPreview">미리보기</button><button class="primary" id="obSave" disabled>모두 승인으로 넣기</button></div>
-      <div id="obOut" class="sm"></div></section>
+      <div id="obOut" class="sm"></div>
+      <details class="sm" style="margin-top:.8rem"><summary>잘못 넣었을 때: 가져온 기록 모두 지우기</summary>
+        <p>이 화면으로 가져온 기록만 지워요. 직원이 신청한 기록과 직접 입력한 기록은 그대로예요.</p><button class="ghost danger sm" id="obClear">📥 가져온 기록 모두 지우기</button></details></section>
     <section class="card"><h2>승인 대기 ${pend.length ? `<span class="badge">${pend.length}</span>` : ''}</h2>
       ${pend.map((x) => otRow(x, `<button class="sm" data-oya="${x.id}">승인</button><button class="ghost sm" data-ono="${x.id}">반려</button>`)).join('') || '<p class="muted">대기 중인 신청이 없어요.</p>'}</section>
     ${otMonthNav(month)}
@@ -4803,7 +4804,7 @@ async function renderOTAll() {
   document.getElementById('otBulkOpen').onclick = () => { bulk.style.display = ''; bulk.scrollIntoView({ behavior: 'smooth' }); };
   document.getElementById('otBulkClose').onclick = () => { bulk.style.display = 'none'; };
   const toMin = (t) => { t = String(t || '').trim().replace(/시간\s*/, ':').replace(/분/, '').replace(/\s/g, ''); if (!t) return NaN; const neg = /^[-−]/.test(t); t = t.replace(/^[-−+]/, '');
-    let m; if ((m = t.match(/^(\d+):(\d{1,2})$/))) m = +m[1] * 60 + +m[2]; else if (/^\d+(\.\d+)?$/.test(t)) m = Math.round(parseFloat(t) * 60); else return NaN; return neg ? -m : m; };
+    let m; if ((m = t.match(/^(\d+):(\d{1,2})$/))) m = +m[1] * 60 + +m[2]; else if (/^\d+(\.\d+)?$/.test(t)) m = Math.round(parseFloat(t)); else return NaN; return neg ? -m : m; };   // 숫자만 쓰면 '분'
   const normDate = (t) => { const m = String(t || '').trim().match(/^(\d{4})[-./]\s*(\d{1,2})[-./]\s*(\d{1,2})/); return m ? `${m[1]}-${pad(+m[2])}-${pad(+m[3])}` : ''; };
   let parsed = [];
   document.getElementById('obPreview').onclick = () => {
@@ -4822,6 +4823,13 @@ async function renderOTAll() {
       <div class="tbl"><table><tr><th>날짜</th><th>이름</th><th>시간</th><th>내용</th></tr>${parsed.map((r) => `<tr><td>${r.date}</td><td>${esc(r.name)}</td><td>${r.min < 0 ? '−' : '+'}${fmtM(Math.abs(r.min))}</td><td class="muted">${esc([r.patient, r.work, r.reason].filter(Boolean).join(' · '))}</td></tr>`).join('')}</table></div>
       ${bad.length ? `<p class="muted">${bad.join('<br>')}</p>` : ''}`;
     document.getElementById('obSave').disabled = !parsed.length;
+  };
+  document.getElementById('obClear').onclick = async (ev) => {
+    const sn = await getDocs(query(collection(db, 'overtime'), where('source', '==', 'import')));
+    if (!sn.size) return toast('가져온 기록이 없어요');
+    if (!confirm(`가져온 기록 ${sn.size}건을 모두 지울까요? (되돌릴 수 없어요)`)) return;
+    ev.target.disabled = true; for (const d of sn.docs) await deleteDoc(d.ref);
+    toast(`${sn.size}건을 지웠어요. 다시 붙여 넣어 주세요`); go('work', { tab: 'otall', month });
   };
   document.getElementById('obSave').onclick = async (ev) => {
     if (!parsed.length || !confirm(`${parsed.length}건을 승인된 기록으로 넣을까요?`)) return;
