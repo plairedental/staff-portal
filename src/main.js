@@ -345,7 +345,7 @@ function categories() {
       ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', () => me.role === 'admin']
     ] }
   ].filter((c) => !c.show || c.show())
-   .map((c) => ({ ...c, items: f(c.items).filter((i) => !isCommon() || !PERSONAL.includes(i[0])), admin: f(c.admin) }))
+   .map((c) => ({ ...c, items: f(c.items).filter((i) => (!isCommon() || !PERSONAL.includes(i[0])) && !(isPart(me) && PART_HIDE.includes(i[0]))), admin: f(c.admin) }))
    .filter((c) => c.items.length || c.admin.length);
 }
 // 좌측 아래: 관리자 메뉴(카테고리마다 다름) → 맨 아래 내 계정
@@ -971,7 +971,8 @@ async function renderPerson(uid) {
         <div class="row"><input id="cpY" type="number" min="0" style="width:6em" value="${Math.floor(num(p.careerPrior) / 12) || ''}" placeholder="0"> 년 <input id="cpM" type="number" min="0" max="11" style="width:6em" value="${num(p.careerPrior) % 12 || ''}" placeholder="0"> 개월
         ${p.hireDate || p.careerPrior ? `<span class="muted sm">총 경력 ${ymStr(careerMonths(p))}</span>` : ''}</div></label>
       ${f('annualAdjust', '연차 조정 (일, 예: 2 또는 -1)', p.annualAdjust ?? '', 'number')}
-      <label class="row sm"><input type="checkbox" id="noLeave" ${noLeave(p, tmP) ? 'checked' : ''}> 연차 대상 아님 (연차 현황 목록에서 빼기)</label>
+      <label class="row sm"><input type="checkbox" id="partTime" ${isPart(p) ? 'checked' : ''}> 파트타임 (예: 소독사 · 연차·비번·오버타임 없음 → 그 메뉴와 근무표·연차·오버타임 명단에서 빠져요)</label>
+      <label class="row sm"><input type="checkbox" id="noLeave" ${p.noLeave === true || (p.noLeave === undefined && noLeave({ ...p, partTime: false }, tmP)) ? 'checked' : ''}> 연차 대상 아님 (연차 현황 목록에서 빼기)</label>
       <label class="row sm"><input type="checkbox" id="noPay" ${noPay(p, tmP) ? 'checked' : ''}> 급여 관리 대상 아님 (직원 급여 관리에서 빼기)</label>
       <h3 class="subH">연봉</h3>
       <label>연봉 (원)
@@ -1001,6 +1002,7 @@ async function renderPerson(uid) {
       post: document.getElementById('post').value, careerPrior: num(val('cpY')) * 12 + num(val('cpM')),
       annualAdjust: val('annualAdjust') === '' ? 0 : Number(val('annualAdjust')),
       noLeave: document.getElementById('noLeave').checked,
+      partTime: document.getElementById('partTime').checked,
       noPay: document.getElementById('noPay').checked
     };
     if (isRoster) data.email = val('email');
@@ -4241,7 +4243,10 @@ const ddayCls = (n) => n <= 30 ? 'dd-red' : n <= 60 ? 'dd-yellow' : '';
 const ddayTxt = (n) => n > 0 ? `D-${n}` : n === 0 ? 'D-DAY' : `D+${-n}`;
 // 연차 대상 아님: 직원 명부에서 체크했거나, 대표원장
 const noPay = (u, titleMap = {}) => u.noPay === true || (u.noPay === undefined && /대표원장/.test(`${u.job || ''} ${titleMap[u.name] || ''}`));   // 급여 관리에서 빼기
-const noLeave = (u, titleMap = {}) => u.noLeave === true || (u.noLeave === undefined && /대표원장/.test(`${u.job || ''} ${titleMap[u.name] || ''}`));
+// 파트타임(예: 소독사 2시간 근무): 연차·비번·오버타임이 없어요. 그 메뉴가 안 보이고, 근무표·연차·오버타임 명단에서 빠져요
+const isPart = (u) => u?.partTime === true;
+const PART_HIDE = ['work:offreq', 'work:leave', 'work:ot'];
+const noLeave = (u, titleMap = {}) => isPart(u) || u.noLeave === true || (u.noLeave === undefined && /대표원장/.test(`${u.job || ''} ${titleMap[u.name] || ''}`));
 
 // 근로기준법 기준 연차 (입사일 기준, 출근율 80% 이상 가정)
 // - 입사 1년 미만: 1개월 개근마다 1일 (최대 11일)
@@ -4363,6 +4368,7 @@ const stampCode = (l) => ({ '종일': '연차', '오전반차': '오전반차', 
 async function renderWork() {
   const tab = sub?.tab || 'schedule';
   if (tab === 'leave') return renderMyLeave();
+  if (PART_HIDE.includes('work:' + tab) && isPart(me)) return shell('<section class="card"><p class="muted">파트타임 근무는 연차·비번·오버타임을 쓰지 않아요.</p></section>');
   if (tab === 'ot' && !isCommon()) return renderMyOT();
   if (tab === 'otall' && canApprove()) return renderOTAll();
   if (tab === 'all' && canApprove()) return renderLeaveAll();
@@ -4849,7 +4855,7 @@ async function renderOTAll() {
   const pend = pendSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.date.localeCompare(b.date));
   const pm = {}; mPrev.docs.forEach((d) => { pm[d.data().uid] = d.data(); });
   const cm = {}; mCur.docs.forEach((d) => { cm[d.data().uid] = { id: d.id, ...d.data() }; });
-  const staff = people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common' && !noPay(p));
+  const staff = people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common' && !noPay(p) && !isPart(p));
   const rows = staff.map((p) => ({ p, t: otSum(list, p.uid, month, { prev: pm[p.uid], pp: ppm[p.uid] }), c: cm[p.uid] }))
     .filter((r) => r.t.total || r.t.plus || r.t.minus || r.t.waitN || r.c).sort((a, b) => b.t.total - a.t.total);
   const sumAll = rows.reduce((s, r) => s + r.t.total, 0), payAll = rows.filter((r) => r.c?.choice === '수당').reduce((s, r) => s + r.t.total, 0);
@@ -5014,7 +5020,7 @@ async function renderLeaveAll() {
   const rows = people.filter((p) => !noLeave(p, tm)).map((p) => ({ p, b: balanceOf(p, leaves) }))
     .sort((a, b) => b.b.left - a.b.left || a.p.name.localeCompare(b.p.name, 'ko'));
   const ord = orgOrder(org); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
-  const formPeople = [...people].sort((a, b) => rk(a.name) - rk(b.name) || a.name.localeCompare(b.name, 'ko'));
+  const formPeople = people.filter((p) => !isPart(p)).sort((a, b) => rk(a.name) - rk(b.name) || a.name.localeCompare(b.name, 'ko'));
   const month = sub?.month || '';
   const months = [...new Set(leaves.map((l) => l.start.slice(0, 7)))].sort().reverse();
   const hist = leaves.filter((l) => !month || l.start.startsWith(month));
@@ -5509,7 +5515,7 @@ async function renderSchedule() {
   const order = orgOrder(org);
   let seeded = false;
   if (editor) {   // 재직자로 명단 맞추기
-    const act = (await loadPeople()).filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사');
+    const act = (await loadPeople()).filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && !isPart(p));
     act.forEach((p) => { const o = data.people.find((x) => x.uid === p.uid); if (o) { o.name = p.name; o.team = p.team || ''; } else data.people.push({ uid: p.uid, name: p.name, team: p.team || '' }); });
     data.people = data.people.filter((x) => act.some((p) => p.uid === x.uid) || Object.keys(data.cells[x.uid] || {}).length);
   }
@@ -6517,7 +6523,7 @@ async function renderMeal() {
   const people = (await loadPeople()).filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
   const ord = orgOrder(await loadOrg()); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
   people.sort((a, b) => rk(a.name) - rk(b.name));
-  let uids = cfgD?.exists() ? (cfgD.data().uids || []) : people.map((p) => p.uid);
+  let uids = cfgD?.exists() ? (cfgD.data().uids || []) : people.filter((p) => !isPart(p)).map((p) => p.uid);
   const list = uids.map((u) => people.find((p) => p.uid === u)).filter(Boolean);
   // 비번·연차·반차인 날은 식사 안 해요 (반차도 보통 안 먹어요). 아직 열어 보지 않은 달은 근무표의 고정 비번도 반영해요
   const fixedS = await loadFixedOff();
