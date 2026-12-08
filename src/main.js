@@ -106,7 +106,7 @@ function writerName() {
   if (!v) { alert('작성자 이름을 골라 주세요.'); return null; }
   commonWriter = v; sessionStorage.setItem('commonWriter', v); return v;
 }
-const PERSONAL = ['work:offreq', 'work:leave', 'slips', 'docreq', 'mymeet', 'my', 'edu', 'eduprog', 'm:notes'];
+const PERSONAL = ['work:offreq', 'work:leave', 'work:ot', 'slips', 'docreq', 'mymeet', 'my', 'edu', 'eduprog', 'm:notes'];
 const WORK = ['재직', '휴직', '퇴사'];
 
 // ---------- 화면 설정 (글씨체·크기·색·이름·로고) ----------
@@ -302,9 +302,11 @@ function categories() {
       ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
       ['work:offreq', '근무표 신청', '📝', '달력에서 내 비번일을 골라 신청해요.'],
       ['work:leave', '내 연차', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
+      ['work:ot', '오버타임', '⏱️', '초과근무를 신청하고 이번 달 누적 시간을 확인해요.'],
       ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.']
     ], admin: [
       ['work:all', '연차 승인·현황', '✅', '직원 연차 신청을 승인하고 사용 현황을 봐요.', canApprove],
+      ['work:otall', '오버타임 승인·현황', '⏱️', '초과근무를 승인하고 이번 달 직원별 누적 시간을 봐요.', canApprove],
       ['docs', '서류 발급', '🖨️', '근로계약서·재직증명서를 만들어 인쇄해요.', () => me.role === 'admin']
     ] },
     { key: 'perf', label: '성과', icon: '🏅', show: isBiz, items: [   // 미완성: 관리자·총괄실장만
@@ -370,7 +372,7 @@ function goKey(key) {
   if (key === 'work:schedule') return go('work', { tab: 'schedule' });
   if (key === 'work:leave') return go('work', { tab: 'leave' });
   if (key === 'work:all') return go('work', { tab: 'all' });
-  if (key === 'work:offreq') return go('work', { tab: 'offreq' });
+  if (key.startsWith('work:')) return go('work', { tab: key.slice(5) });
   if (key === 'm:new') return go('manual', { edit: null });
   if (key.startsWith('mp:')) return go('manual', { id: key.slice(3) });
   if (key.startsWith('m:')) return go('manual', { tab: key.slice(2) });
@@ -464,7 +466,7 @@ async function loadToday() {
   const [sch, nt, tk, rt, lb, myLv, pendLv, pendEdu, pendUsers, ppl] = await Promise.all([
     safe(getDoc(doc(db, 'schedules', month))), safe(loadNotices()), safe(loadTasks()), safe(loadRoutines()), safe(loadLabs()),
     lvMine ? safe(getDocs(query(collection(db, 'leaves'), where('uid', '==', me.uid)))) : null,
-    canApprove() ? safe(Promise.all([getDocs(query(collection(db, 'leaves'), where('status', '==', '대기'))), getDocs(query(collection(db, 'offReqs'), where('pending', '>', 0)))]).then(([a, b]) => { a.offPending = b.docs.reduce((s2, x) => s2 + num(x.data().pending), 0); return a; })) : null,
+    canApprove() ? safe(Promise.all([getDocs(query(collection(db, 'leaves'), where('status', '==', '대기'))), getDocs(query(collection(db, 'offReqs'), where('pending', '>', 0))), getDocs(query(collection(db, 'overtime'), where('status', '==', '대기'))).catch(() => ({ size: 0 }))]).then(([a, b, c]) => { a.offPending = b.docs.reduce((s2, x) => s2 + num(x.data().pending), 0); a.otPending = c.size; return a; })) : null,
     mentor ? safe(getDocs(query(collection(db, 'eduStatus'), where('status', 'in', ['신청', '일정 확정', '확인 요청'])))) : null,
     me.role === 'admin' ? safe(getDocs(query(collection(db, 'users'), where('status', '==', 'pending')))) : null,
     me.role === 'leader' ? safe(loadPeople()) : null]);
@@ -485,6 +487,7 @@ async function loadToday() {
   if (rLeft) todo.push(['routine', '🔁', '오늘 반복 업무 · 남은 일', rLeft]);
   if (pendUsers?.size) todo.push(['hr', '👤', '가입 승인 대기', pendUsers.size]);
   if (pendLv?.size) todo.push(['work:all', '🌴', '연차 승인 대기', pendLv.size]);
+  if (pendLv?.otPending) todo.push(['work:otall', '⏱️', '오버타임 승인 대기', pendLv.otPending]);
   if (pendLv?.offPending) todo.push(['work:offreq', '📝', '비번 신청 승인 대기', pendLv.offPending]);
   if (me.role === 'admin' && docPending) todo.push(['docs', '📨', '서류 발급 신청', docPending]);
   if (meetPending) todo.push([canMeet() ? 'meet1' : 'mymeet', '🗣️', canMeet() ? '면담 요청 · 답이 필요해요' : '면담 일정 · 내 답이 필요해요', meetPending]);
@@ -494,7 +497,15 @@ async function loadToday() {
     if (n && isBiz()) todo.push(['eduprog', '🎓', '교육 신청 · 이수 확인 요청', n]);
   }
   if (isBiz() && can.editManual() && mcache?.pending) todo.push(['m:log', '🔄', '매뉴얼 수정 제안', mcache.pending]);
-  hcache = { uid: me.uid, at: Date.now(), ds, closedToday, off, bal, todo, notices: nt?.list || [], reads: nt?.reads || {}, tasks: tk?.list || [], routines: rt ? todayRoutines(rt.list) : [], rdone: rt?.done || {}, labs: lb || [] };
+  // 내 이번 달 오버타임
+  let ot = null;
+  if (!isCommon() && me.role !== 'admin') {
+    const cm = ymd(new Date()).slice(0, 7);
+    const md = (mo) => getDoc(doc(db, 'otMonth', `${mo}__${me.uid}`)).then((x) => (x.exists() ? x.data() : null)).catch(() => null);
+    const [os, pp, pv] = await Promise.all([safe(getDocs(query(collection(db, 'overtime'), where('uid', '==', me.uid)))), md(prevMonth(prevMonth(cm))), md(prevMonth(cm))]);
+    if (os) { const l = os.docs.map((x) => x.data()); const s0 = otSum(l, me.uid, cm, { prev: pv, pp }); if (s0.total || s0.waitN || s0.carry) ot = s0; }
+  }
+  hcache = { uid: me.uid, at: Date.now(), ds, closedToday, off, bal, ot, todo, notices: nt?.list || [], reads: nt?.reads || {}, tasks: tk?.list || [], routines: rt ? todayRoutines(rt.list) : [], rdone: rt?.done || {}, labs: lb || [] };
   return hcache;
 }
 async function fillToday() {
@@ -527,6 +538,7 @@ async function fillToday() {
       <section class="card tdCard" data-k="work:schedule"><h4>🗓️ ${offTitle}</h4>
         ${t.off.length ? `<div class="offList">${t.off.map((o) => `<span>${esc(o.name)} <em>${esc(o.code)}</em></span>`).join('')}</div>` : '<p class="big2">모두 근무</p><small class="muted">근무표 기준</small>'}</section>
       ${t.bal ? `<section class="card tdCard" data-k="work:leave"><h4>🌴 내 남은 연차</h4><div class="lvNum">${lvTxt}</div></section>` : ''}
+      ${t.ot ? `<section class="card tdCard" data-k="work:ot"><h4>⏱️ 이번 달 오버타임</h4><div class="lvNum"><b class="accent">${fmtM(t.ot.total)}</b><small>${t.ot.carry ? `이월 ${fmtM(t.ot.carry)} 포함` : '승인된 시간 기준'}${t.ot.waitN ? ` · 승인 대기 ${t.ot.waitN}건` : ''}</small></div></section>` : ''}
     </div>`;
   box.querySelectorAll('[data-k]').forEach((b) => b.onclick = (e) => { e.preventDefault(); goKey(b.dataset.k); });
   box.querySelectorAll('[data-nopen]').forEach((b) => b.onclick = () => go('notice', { open: b.dataset.nopen }));
@@ -4270,6 +4282,8 @@ const stampCode = (l) => ({ '종일': '연차', '오전반차': '오전반차', 
 async function renderWork() {
   const tab = sub?.tab || 'schedule';
   if (tab === 'leave') return renderMyLeave();
+  if (tab === 'ot' && !isCommon()) return renderMyOT();
+  if (tab === 'otall' && canApprove()) return renderOTAll();
   if (tab === 'all' && canApprove()) return renderLeaveAll();
   if (tab === 'offreq' && !isCommon()) return renderOffReq();
   return renderSchedule();
@@ -4641,6 +4655,152 @@ function bindRules(text) {
   });
 }
 
+// ---------- 오버타임(초과근무) ----------
+// overtime/{id}: { uid, name, team, date, month, kind: 'ot'(초과 +) | 'early'(조기퇴근 사용 −), patient, work, reason, min, status 대기|승인|반려 }
+// otMonth/{YYYY-MM}__{uid}: { carry(지난달에서 넘어온 분), net(이달 승인 합계), total, choice '이월'|'수당', at }
+const fmtM = (m) => { m = Math.round(m || 0); const neg = m < 0; m = Math.abs(m); const h = Math.floor(m / 60), r = m % 60; return (neg ? '−' : '') + (h ? `${h}시간` : '') + (r ? `${h ? ' ' : ''}${r}분` : h ? '' : '0분'); };
+const prevMonth = (mo) => { const d = new Date(mo + '-01T00:00:00'); d.setMonth(d.getMonth() - 1); return ymd(d).slice(0, 7); };
+const nextMonth = (mo) => { const d = new Date(mo + '-01T00:00:00'); d.setMonth(d.getMonth() + 1); return ymd(d).slice(0, 7); };
+// 한 사람의 한 달 계산: 이월 + 초과(승인) − 조기퇴근(승인)
+function otNet(list, uid, month) { return list.filter((x) => x.uid === uid && x.month === month && x.status === '승인').reduce((s, x) => s + (x.kind === 'early' ? -1 : 1) * num(x.min), 0); }
+// docs: { prev: 지난달 otMonth, pp: 지지난달 otMonth } — 지난달이 확정 전이면 지금 내역으로 다시 계산해요
+function otSum(list, uid, month, docs = {}) {
+  const { prev, pp } = docs;
+  const prevTotal = prev?.locked ? num(prev.total) : (pp?.choice === '이월' ? num(pp.total) : 0) + otNet(list, uid, prevMonth(month));
+  const mine = list.filter((x) => x.uid === uid && x.month === month);
+  const ok = mine.filter((x) => x.status === '승인');
+  const plus = ok.filter((x) => x.kind !== 'early').reduce((s, x) => s + num(x.min), 0);
+  const minus = ok.filter((x) => x.kind === 'early').reduce((s, x) => s + num(x.min), 0);
+  const wait = mine.filter((x) => x.status === '대기').reduce((s, x) => s + (x.kind === 'early' ? -1 : 1) * num(x.min), 0);
+  const carry = prev?.choice === '이월' ? prevTotal : 0;
+  return { carry, plus, minus, wait, waitN: mine.filter((x) => x.status === '대기').length, total: carry + plus - minus, prevUndecided: !prev?.choice && prevTotal !== 0 };
+}
+function otForm(admin, people) {
+  const hh = Array.from({ length: 9 }, (_, i) => `<option value="${i}">${i}시간</option>`).join('');
+  const mm = [0, 10, 20, 30, 40, 50].map((m) => `<option value="${m}">${m}분</option>`).join('');
+  return `<section class="card" id="otCard" style="display:none"><div class="row between"><h2>⏱️ ${admin ? '오버타임 직접 입력' : '오버타임 신청'}</h2><button class="ghost sm" id="otClose">닫기</button></div>
+    <div class="grid2">
+      ${admin ? `<label>직원<select id="op"><option value="">선택</option>${people.map((p) => `<option value="${p.uid}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+      <label>구분<select id="ok"><option value="ot">초과근무 (+)</option><option value="early">조기퇴근에 사용 (−)</option></select></label>
+      <label>날짜<input type="date" id="od" value="${ymd(new Date())}"></label>
+      <label>시간<span class="row"><select id="oh">${hh}</select><select id="om">${mm}</select></span></label>
+      <label class="otP">환자명<input id="opat" placeholder="예: 홍길동"></label>
+      <label class="otP">진료내용<input id="owork" placeholder="예: #36 임플란트 식립 어시스트"></label>
+    </div>
+    <label>사유<textarea id="oreason" rows="2" placeholder="예: 수술이 길어져 마무리까지 진행"></textarea></label>
+    ${admin ? '<label class="chk"><input type="checkbox" id="oinst" checked> 바로 승인으로 등록</label>' : ''}
+    <div class="row"><button class="primary" id="osend">${admin ? '등록' : '신청하기'}</button><span class="muted sm" id="ohint"></span></div></section>`;
+}
+function bindOTForm({ admin, people = [], after }) {
+  const card = document.getElementById('otCard');
+  document.getElementById('otOpen').onclick = () => { card.style.display = ''; card.scrollIntoView({ behavior: 'smooth' }); };
+  document.getElementById('otClose').onclick = () => { card.style.display = 'none'; };
+  const upd = () => { const early = val('ok') === 'early'; card.querySelectorAll('.otP').forEach((x) => { x.style.display = early ? 'none' : ''; });
+    document.getElementById('ohint').textContent = early ? '모은 초과 시간에서 빼요.' : '승인되면 이번 달 누적 시간에 더해져요.'; };
+  document.getElementById('ok').onchange = upd; upd();
+  document.getElementById('osend').onclick = async (ev) => {
+    const p = admin ? people.find((x) => x.uid === val('op')) : me; if (!p) return toast('직원을 골라 주세요');
+    const kind = val('ok'), date = val('od'), min = num(val('oh')) * 60 + num(val('om'));
+    if (!date) return toast('날짜를 골라 주세요'); if (!min) return toast('시간을 골라 주세요');
+    if (kind === 'ot' && !val('opat').trim() && !val('oreason').trim()) return toast('환자명이나 사유를 적어 주세요');
+    const inst = admin && document.getElementById('oinst').checked;
+    ev.target.disabled = true;
+    try {
+      const ref = await addDoc(collection(db, 'overtime'), { uid: p.uid, name: p.name, team: p.team || '', kind, date, month: date.slice(0, 7), min,
+        patient: kind === 'ot' ? val('opat').trim() : '', work: kind === 'ot' ? val('owork').trim() : '', reason: val('oreason').trim(),
+        status: inst ? '승인' : '대기', createdAt: serverTimestamp(), createdBy: me.name, ...(inst ? { decidedBy: me.name } : {}) });
+      if (!inst && p.uid === me.uid) pushReq('ot', ref.id);
+      toast(inst ? '등록했어요' : '신청했어요'); after(date.slice(0, 7));
+    } catch (e) { ev.target.disabled = false; alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  };
+}
+function otRow(x, actions = '') {
+  const early = x.kind === 'early';
+  return `<div class="lv"><div><b>${esc(x.name)}</b> <span class="muted sm">${x.date} · <span class="tag ${early ? 'gray' : ''}">${early ? '조기퇴근 사용' : '초과근무'}</span> <b>${early ? '−' : '+'}${fmtM(x.min)}</b></span>
+    ${early ? '' : `<div class="sm">${x.patient ? `환자: ${esc(x.patient)}` : ''}${x.work ? ` · ${esc(x.work)}` : ''}</div>`}${x.reason ? `<div class="sm muted">${esc(x.reason)}</div>` : ''}</div>
+    <div class="row"><span class="tag ${x.status === '승인' ? '' : 'gray'}">${x.status}</span>${actions}</div></div>`;
+}
+const otMonthNav = (month) => `<div class="row between month"><button id="omPrev" class="ghost">◀</button><b>${month.slice(0, 4)}년 ${+month.slice(5)}월</b><button id="omNext" class="ghost">▶</button></div>`;
+async function renderMyOT() {
+  const month = sub?.month || ymd(new Date()).slice(0, 7);
+  const md = (mo) => getDoc(doc(db, 'otMonth', `${mo}__${me.uid}`)).then((d) => (d.exists() ? d.data() : null)).catch(() => null);
+  const [snap, ppDoc, prevDoc, curDoc] = await Promise.all([getDocs(query(collection(db, 'overtime'), where('uid', '==', me.uid))), md(prevMonth(prevMonth(month))), md(prevMonth(month)), md(month)]);
+  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const t = otSum(list, me.uid, month, { prev: prevDoc, pp: ppDoc });
+  const rows = list.filter((x) => x.month === month).sort((a, b) => b.date.localeCompare(a.date));
+  const today0 = ymd(new Date()), lastDay = ymd(new Date(+month.slice(0, 4), +month.slice(5), 0));
+  const canDecide = today0 >= ymd(new Date(+month.slice(0, 4), +month.slice(5) - 1, 24)) && !curDoc?.locked;   // 24일부터 결정 가능
+  shell(`
+    <div class="row between"><div><p class="eyebrow">OVERTIME</p><h1>⏱️ 오버타임</h1></div><button class="primary" id="otOpen">+ 오버타임 신청</button></div>
+    ${otMonthNav(month)}
+    <div class="leftBanner otBanner"><div><small>${+month.slice(5)}월 누적 초과 시간</small><b>${fmtM(t.total)}</b></div>
+      <div class="sm">${t.carry ? `지난달 이월 ${fmtM(t.carry)} + ` : ''}초과 ${fmtM(t.plus)}${t.minus ? ` − 조기퇴근 ${fmtM(t.minus)}` : ''}${t.waitN ? `<br>승인 대기 ${t.waitN}건 (${fmtM(t.wait)})` : ''}</div>
+      <div class="sm">${curDoc?.choice ? `월말 선택: <b>${curDoc.choice === '수당' ? '💰 수당으로 받기' : '➡️ 다음 달로 이월'}</b>` : '월말에 이월할지 수당으로 받을지 정해 주세요.'}</div></div>
+    ${t.prevUndecided ? `<p class="msg">⚠️ 지난달(${+prevMonth(month).slice(5)}월) 누적 시간을 아직 정하지 않았어요. <a href="#" id="goPrev">지난달로 가서 정하기</a></p>` : ''}
+    ${canDecide && (t.total || curDoc?.choice) ? `<section class="card"><h2>📌 ${+month.slice(5)}월 마감: 누적 ${fmtM(t.total)}를 어떻게 할까요?</h2>
+      <div class="row"><button class="${curDoc?.choice === '이월' ? 'primary' : 'ghost'}" data-oc="이월">➡️ 다음 달로 이월</button><button class="${curDoc?.choice === '수당' ? 'primary' : 'ghost'}" data-oc="수당">💰 수당으로 받기</button></div>
+      <p class="muted sm">${lastDay}까지 바꿀 수 있어요. 관리자가 급여를 확정하면 바꿀 수 없어요. 승인 대기 중인 시간은 승인된 뒤 다시 계산돼요.</p></section>` : ''}
+    ${otForm(false)}
+    <section class="card"><h2>${+month.slice(5)}월 내역</h2>${rows.map((x) => otRow(x, x.status === '대기' ? `<button class="ghost sm" data-odel="${x.id}">취소</button>` : '')).join('') || '<p class="muted">이번 달 내역이 없어요.</p>'}</section>`);
+  document.getElementById('omPrev').onclick = () => go('work', { tab: 'ot', month: prevMonth(month) });
+  document.getElementById('omNext').onclick = () => go('work', { tab: 'ot', month: nextMonth(month) });
+  document.getElementById('goPrev')?.addEventListener('click', (e) => { e.preventDefault(); go('work', { tab: 'ot', month: prevMonth(month) }); });
+  bindOTForm({ admin: false, after: (mo) => go('work', { tab: 'ot', month: mo }) });
+  $app.querySelectorAll('[data-odel]').forEach((b) => b.onclick = async () => { if (!confirm('이 신청을 취소할까요?')) return; await deleteDoc(doc(db, 'overtime', b.dataset.odel)); go('work', { tab: 'ot', month }); });
+  $app.querySelectorAll('[data-oc]').forEach((b) => b.onclick = async () => {
+    try { await setDoc(doc(db, 'otMonth', `${month}__${me.uid}`), { uid: me.uid, name: me.name, month, carry: t.carry, net: t.plus - t.minus, total: t.total, choice: b.dataset.oc, at: serverTimestamp() }, { merge: true });
+      toast(b.dataset.oc === '수당' ? '수당으로 받기로 했어요' : '다음 달로 이월했어요'); go('work', { tab: 'ot', month }); }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+}
+async function renderOTAll() {
+  const month = sub?.month || ymd(new Date()).slice(0, 7);
+  const [snap, mPP, mPrev, mCur, people] = await Promise.all([getDocs(query(collection(db, 'overtime'), where('month', 'in', [month, prevMonth(month)]))),
+    getDocs(query(collection(db, 'otMonth'), where('month', '==', prevMonth(prevMonth(month))))), getDocs(query(collection(db, 'otMonth'), where('month', '==', prevMonth(month)))), getDocs(query(collection(db, 'otMonth'), where('month', '==', month))), loadPeople()]);
+  const ppm = {}; mPP.docs.forEach((d) => { ppm[d.data().uid] = d.data(); });
+  const pendSnap = await getDocs(query(collection(db, 'overtime'), where('status', '==', '대기')));
+  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const pend = pendSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.date.localeCompare(b.date));
+  const pm = {}; mPrev.docs.forEach((d) => { pm[d.data().uid] = d.data(); });
+  const cm = {}; mCur.docs.forEach((d) => { cm[d.data().uid] = { id: d.id, ...d.data() }; });
+  const staff = people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common' && !noPay(p));
+  const rows = staff.map((p) => ({ p, t: otSum(list, p.uid, month, { prev: pm[p.uid], pp: ppm[p.uid] }), c: cm[p.uid] }))
+    .filter((r) => r.t.total || r.t.plus || r.t.minus || r.t.waitN || r.c).sort((a, b) => b.t.total - a.t.total);
+  const sumAll = rows.reduce((s, r) => s + r.t.total, 0), payAll = rows.filter((r) => r.c?.choice === '수당').reduce((s, r) => s + r.t.total, 0);
+  const pick = sub?.who ? staff.find((p) => p.uid === sub.who) : null;
+  shell(`
+    <div class="row between"><div><p class="eyebrow">OVERTIME</p><h1>⏱️ 오버타임 승인·현황</h1></div><button class="primary" id="otOpen">+ 직접 입력</button></div>
+    ${otForm(true, staff)}
+    <section class="card"><h2>승인 대기 ${pend.length ? `<span class="badge">${pend.length}</span>` : ''}</h2>
+      ${pend.map((x) => otRow(x, `<button class="sm" data-oya="${x.id}">승인</button><button class="ghost sm" data-ono="${x.id}">반려</button>`)).join('') || '<p class="muted">대기 중인 신청이 없어요.</p>'}</section>
+    ${otMonthNav(month)}
+    <div class="kpis"><div class="kpi"><span>${+month.slice(5)}월 누적 합계</span><b>${fmtM(sumAll)}</b></div><div class="kpi"><span>수당 선택</span><b>${fmtM(payAll)}</b></div>
+      <div class="kpi"><span>미결정</span><b>${rows.filter((r) => !r.c?.choice && r.t.total).length}명</b></div></div>
+    <section class="card"><h2>직원별 ${+month.slice(5)}월 오버타임</h2><div class="tbl"><table>
+      <tr><th>이름</th><th>팀</th><th>이월</th><th>초과(승인)</th><th>조기퇴근</th><th>누적</th><th>대기</th><th>월말 선택</th><th></th></tr>
+      ${rows.map(({ p, t, c }) => `<tr class="click" data-ow="${p.uid}"><td><b>${esc(p.name)}</b></td><td>${esc(p.team || '-')}</td><td>${t.carry ? fmtM(t.carry) : ''}</td><td>${fmtM(t.plus)}</td><td>${t.minus ? '−' + fmtM(t.minus) : ''}</td>
+        <td><b>${fmtM(t.total)}</b></td><td>${t.waitN ? `${t.waitN}건` : ''}</td>
+        <td>${c?.choice ? `<span class="tag ${c.choice === '수당' ? '' : 'gray'}">${c.choice === '수당' ? '💰 수당' : '➡️ 이월'}</span>` : t.total ? '<span class="muted sm">미정</span>' : ''}${t.prevUndecided ? ' <span class="tag gray">지난달 미정</span>' : ''}</td>
+        <td>${c?.locked ? '🔒' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">이번 달 오버타임이 없어요.</td></tr>'}
+    </table></div>
+    <div class="row"><button class="ghost sm" id="otLock">🔒 ${+month.slice(5)}월 확정 (직원 선택 잠그기)</button><span class="muted sm">급여에 반영한 뒤 누르면 직원이 선택을 바꿀 수 없어요. 미정인 사람은 '이월'로 확정돼요.</span></div>
+    <p class="muted sm">누적 = 지난달 이월 + 초과(승인) − 조기퇴근 사용(승인). 이름을 누르면 그 직원의 이번 달 내역을 봐요.</p></section>
+    ${pick ? `<section class="card"><h2>${esc(pick.name)} · ${+month.slice(5)}월 내역</h2>${list.filter((x) => x.uid === pick.uid && x.month === month).sort((a, b) => a.date.localeCompare(b.date)).map((x) => otRow(x, `<button class="ghost sm" data-odx="${x.id}">삭제</button>`)).join('') || '<p class="muted">내역이 없어요.</p>'}</section>` : ''}`);
+  const back = (extra = {}) => go('work', { tab: 'otall', month, ...extra });
+  document.getElementById('omPrev').onclick = () => go('work', { tab: 'otall', month: prevMonth(month) });
+  document.getElementById('omNext').onclick = () => go('work', { tab: 'otall', month: nextMonth(month) });
+  bindOTForm({ admin: true, people: staff, after: (mo) => go('work', { tab: 'otall', month: mo }) });
+  $app.querySelectorAll('[data-ow]').forEach((r) => r.onclick = () => back({ who: r.dataset.ow }));
+  const decide = async (id, st) => { await updateDoc(doc(db, 'overtime', id), { status: st, decidedBy: me.name, decidedAt: serverTimestamp() }); hcache = null; toast(st === '승인' ? '승인했어요' : '반려했어요'); back({ who: sub?.who }); };
+  $app.querySelectorAll('[data-oya]').forEach((b) => b.onclick = () => decide(b.dataset.oya, '승인'));
+  $app.querySelectorAll('[data-ono]').forEach((b) => b.onclick = () => decide(b.dataset.ono, '반려'));
+  $app.querySelectorAll('[data-odx]').forEach((b) => b.onclick = async (e) => { e.stopPropagation(); if (!confirm('이 내역을 지울까요?')) return; await deleteDoc(doc(db, 'overtime', b.dataset.odx)); back({ who: sub?.who }); });
+  document.getElementById('otLock').onclick = async () => {
+    if (!confirm(`${+month.slice(5)}월 오버타임을 확정할까요?\n· 직원별 누적 시간이 지금 숫자로 고정돼요\n· 미정인 사람은 '이월'로 처리돼요`)) return;
+    for (const { p, t, c } of rows) await setDoc(doc(db, 'otMonth', `${month}__${p.uid}`), { uid: p.uid, name: p.name, month, carry: t.carry, net: t.plus - t.minus, total: t.total, choice: c?.choice || '이월', locked: true, lockedBy: me.name, at: serverTimestamp() }, { merge: true });
+    toast('확정했어요'); back();
+  };
+}
 async function renderMyLeave() {
   const leaves = (await loadLeaves()).filter((l) => l.uid === me.uid);
   const tm = {}; ((await loadOrg()).groups || []).forEach((g) => (g.members || []).forEach((m) => { tm[m.name] = m.title || ''; }));
@@ -6096,7 +6256,7 @@ async function loadMe(user, rerender = true) {
   enablePush(false).catch(() => null);   // 이미 허용한 기기는 알림 주소를 새로 고쳐 둬요
 }
 // 알림을 눌러 이미 열린 포털로 들어올 때
-const HASH_KEY = { notice: 'notice', leave: 'work:all', offreq: 'work:offreq', docs: 'docs', meet: 'meet1' };
+const HASH_KEY = { notice: 'notice', leave: 'work:all', offreq: 'work:offreq', docs: 'docs', meet: 'meet1', ot: 'work:otall' };
 window.addEventListener('hashchange', () => { const hk = HASH_KEY[location.hash.slice(1)]; if (me && hk) { history.replaceState(null, '', location.pathname); goKey(hk); } });
 
 applyTheme();

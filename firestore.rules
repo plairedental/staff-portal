@@ -271,6 +271,21 @@ service cloud.firestore {
       allow update: if hasRole(['admin', 'chief']) || (staffOnly() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid);
       allow delete: if hasRole(['admin', 'chief']);
     }
+    // 오버타임: 본인과 원장·총괄실장만 (환자명 포함). 직원은 대기로만 신청, 대기 중일 때만 취소
+    match /overtime/{id} {
+      allow read: if active() && (resource.data.uid == request.auth.uid || hasRole(['admin', 'chief']));
+      allow create: if hasRole(['admin', 'chief'])
+        || (staffOnly() && request.resource.data.uid == request.auth.uid && request.resource.data.status == '대기');
+      allow update: if hasRole(['admin', 'chief']);
+      allow delete: if hasRole(['admin', 'chief']) || (staffOnly() && resource.data.uid == request.auth.uid && resource.data.status == '대기');
+    }
+    // 오버타임 월말 선택(이월·수당): 본인은 잠기기 전까지만, 확정(잠금)은 원장·총괄실장
+    match /otMonth/{id} {
+      allow read: if active() && (resource.data.uid == request.auth.uid || hasRole(['admin', 'chief']));
+      allow create, update: if hasRole(['admin', 'chief'])
+        || (staffOnly() && request.resource.data.uid == request.auth.uid && id == request.resource.data.month + '__' + request.auth.uid
+            && !('locked' in request.resource.data) && (resource == null || !('locked' in resource.data)));
+    }
     // 휴대폰 알림 받을 기기 목록: 본인 기기만 등록·삭제, 보내는 건 서버(함수)가 해요
     match /pushTokens/{t} {
       allow create, update: if active() && request.resource.data.uid == request.auth.uid;

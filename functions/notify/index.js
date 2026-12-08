@@ -16,6 +16,8 @@ const REQ = {
     body: (x) => `${x.name || ''} · ${String(x.month || '').slice(5).replace(/^0/, '')}월 ${Object.keys(x.days || {}).filter((d) => x.days[d] === '대기').sort((a, b) => a - b).join(', ')}일 승인 대기` },
   doc: { col: 'docReqs', to: ['admin'], hash: 'docs', title: '📨 서류 발급 신청', waiting: (x) => x.status === '신청', key: () => 'new',
     body: (x) => `${x.name || ''} · ${x.type || ''}${x.needDate ? ' (' + x.needDate + '까지)' : ''}` },
+  ot: { col: 'overtime', to: ['admin', 'chief'], hash: 'ot', title: '⏱️ 오버타임 신청', waiting: (x) => x.status === '대기', key: () => 'new',
+    body: (x) => `${x.name || ''} · ${x.date || ''} ${x.kind === 'early' ? '조기퇴근 사용' : '초과근무'} ${Math.floor((x.min || 0) / 60) ? Math.floor(x.min / 60) + '시간 ' : ''}${(x.min || 0) % 60 ? (x.min % 60) + '분' : ''}` },
   meet: { col: 'meetReqs', to: ['admin'], hash: 'meet', title: '🗣️ 면담 신청', waiting: (x) => x.turn === 'admin' && x.status !== '완료', key: (x) => 'm' + (x.msgs || []).length,
     body: (x) => `${x.name || ''}${(x.msgs || []).length ? ' · 일정에 답했어요' : ' · 새 면담 신청'}${x.topic ? ' — ' + String(x.topic).slice(0, 40) : ''}` }
 };
