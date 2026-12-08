@@ -10,8 +10,8 @@ service cloud.firestore {
     function isAdmin() { return hasRole(['admin']); }
     // 공용 PC 계정이 아닌 직원 (공용 계정은 공지·근무표·조직도·매뉴얼만)
     function staffOnly() { return active() && me().role != 'common'; }
-    // 면담 기록을 볼 수 있는 사람 (나중에 총괄실장·팀장에게 열 때 여기만 바꿈)
-    function canMeet() { return isAdmin(); }
+    // 면담 기록을 볼 수 있는 사람: 관리자·총괄실장
+    function canMeet() { return hasRole(['admin', 'chief']); }
 
     // 직원 기본정보 (급여는 여기 없음)
     match /users/{uid} {
@@ -210,9 +210,11 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'pageId', 'pageTitle']));
       allow delete: if hasRole(['admin', 'chief']) || (active() && resource.data.uid == request.auth.uid);
     }
-    // 면담 기록: 관리자만 (원장 메모 포함)
+    // 면담 기록: 관리자·총괄실장 (총괄실장은 자기 면담 기록은 못 봐요)
     match /meetings/{id} {
-      allow read, write: if canMeet();
+      allow read, update, delete: if isAdmin() || (hasRole(['chief']) && resource.data.pid != request.auth.uid
+        && (request.resource == null || request.resource.data.pid != request.auth.uid));
+      allow create: if isAdmin() || (hasRole(['chief']) && request.resource.data.pid != request.auth.uid);
     }
     // 직원에게 공개하는 합의 목표: 본인은 읽기와 '확인했어요'만
     match /meetGoals/{uid} {
@@ -223,11 +225,13 @@ service cloud.firestore {
     }
     // 면담 신청·날짜 조율: 본인과 관리자. 직원은 자기 신청만 만들고, 시간 고르기·제안·취소만
     match /meetReqs/{id} {
-      allow read: if canMeet() || (active() && resource.data.uid == request.auth.uid);
+      // 받는 사람(toName): 직원이 고른 팀장 등도 자기에게 온 신청을 보고 답해요
+      allow read: if canMeet() || (active() && (resource.data.uid == request.auth.uid || resource.data.get('toName', '') == me().name));
       allow create: if canMeet() || (active() && request.resource.data.uid == request.auth.uid && request.resource.data.from == 'staff');
-      allow update: if canMeet() || (active() && resource.data.uid == request.auth.uid
+      allow update: if canMeet() || (active() && (resource.data.uid == request.auth.uid || resource.data.get('toName', '') == me().name)
         && request.resource.data.uid == resource.data.uid && request.resource.data.from == resource.data.from
-        && request.resource.data.status in ['조율 중', '확정', '취소']);
+        && request.resource.data.get('toName', '') == resource.data.get('toName', '')
+        && request.resource.data.status in ['조율 중', '확정', '취소', '완료']);
       allow delete: if canMeet();
     }
     // 공지사항: 모두 읽고, 원장·총괄실장·팀장이 써요
