@@ -1115,3 +1115,4 @@ select.mchip { appearance: auto; cursor: pointer; }
 .m-rice { background: #ffe8b3; color: #7a5200; } .m-salad { background: #d6f0cf; color: #2c6b23; }
 .m-no { background: #eee; color: #666; } .m-off { background: #cfe2f7; color: #1f4f80; } .m-none { background: #fff; border: 1px dashed #bbb; color: #999; }
 .xs { font-size: .7rem; }
+.m-sand { background: #f6dccb; color: #8a4a1f; }

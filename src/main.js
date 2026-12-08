@@ -6269,7 +6269,7 @@ function bindLabs(list, after) {
 // ---------- 식사(점심 도시락) 주문 ----------
 // meals/{그 주 월요일}: { picks: { uid: { 'YYYY-MM-DD': '밥'|'샐러드'|'안 먹음' } }, ok: { uid: true }, ordered, orderedBy }
 // meals/_config: { uids: [명단 순서] } — 원장·총괄실장이 정해요
-const MEAL_OPTS = ['밥', '샐러드', '안 먹음'];
+const MEAL_OPTS = ['밥', '샐러드', '샌드위치', '안 먹음'];
 const MEAL_DOW = [1, 2, 3, 5];   // 월·화·수·금 (목요일은 다른 메뉴)
 const mondayOf = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 const mealOrderWeek = () => { const m = mondayOf(new Date()); m.setDate(m.getDate() + 7); return ymd(m); };   // 월요일마다 다음 주 주문으로 넘어가요
@@ -6292,8 +6292,8 @@ async function renderMeal() {
   people.sort((a, b) => rk(a.name) - rk(b.name));
   let uids = cfgD?.exists() ? (cfgD.data().uids || []) : people.map((p) => p.uid);
   const list = uids.map((u) => people.find((p) => p.uid === u)).filter(Boolean);
-  const offOf = (uid, ds) => { const c = codeOf(sch[ds.slice(0, 7)]?.cells?.[uid]?.[+ds.slice(8)]); return ['비번', '연차'].includes(c) ? c : ''; };
-  const halfOf = (uid, ds) => { const c = codeOf(sch[ds.slice(0, 7)]?.cells?.[uid]?.[+ds.slice(8)]); return c === '오전반차' ? '오전 반차' : c === '오후반차' ? '오후 반차' : ''; };
+  // 비번·연차·반차인 날은 식사 안 해요 (반차도 보통 안 먹어요)
+  const offOf = (uid, ds) => { const c = codeOf(sch[ds.slice(0, 7)]?.cells?.[uid]?.[+ds.slice(8)]); return ['비번', '연차'].includes(c) ? c : ['오전반차', '오후반차', '반차'].includes(c) ? '반차' : ''; };
   // 기본값: 지난 주(없으면 그 전 주) 같은 요일에 고른 것
   const dowOf = (ds) => new Date(ds + 'T00:00:00').getDay();
   const prevPick = (uid, ds) => { for (const [k, pv] of prevs.entries()) { const pd = ymd(new Date(new Date(ds + 'T00:00:00').getTime() - 7 * (k + 1) * 86400000)); const v = pv.picks?.[uid]?.[pd]; if (MEAL_OPTS.includes(v)) return v; } return ''; };
@@ -6301,9 +6301,9 @@ async function renderMeal() {
   const eff = (uid, ds) => holi(ds) ? '' : offOf(uid, ds) || cur.picks[uid]?.[ds] || prevPick(uid, ds);
   const late = new Date() > deadline, locked = !!cur.ordered;
   const canEdit = (uid) => canMealAll() || (!locked && !late && uid === me.uid) || (!locked && !late && !isCommon());
-  const cnt = (ds) => { const c = { 밥: 0, 샐러드: 0, '안 먹음': 0, 비번: 0, 연차: 0, 미정: 0 }; list.forEach((p) => { const v = eff(p.uid, ds); c[v || '미정'] = (c[v || '미정'] || 0) + 1; }); return c; };
+  const cnt = (ds) => { const c = { 밥: 0, 샐러드: 0, 샌드위치: 0, '안 먹음': 0, 비번: 0, 연차: 0, 반차: 0, 미정: 0 }; list.forEach((p) => { const v = eff(p.uid, ds); c[v || '미정'] = (c[v || '미정'] || 0) + 1; }); return c; };
   const dl = (ds) => { const d = new Date(ds + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`; };
-  const cls = { 밥: 'm-rice', 샐러드: 'm-salad', '안 먹음': 'm-no', 비번: 'm-off', 연차: 'm-off' };
+  const cls = { 밥: 'm-rice', 샐러드: 'm-salad', 샌드위치: 'm-sand', '안 먹음': 'm-no', 비번: 'm-off', 연차: 'm-off', 반차: 'm-off' };
   const thisWk = ymd(mondayOf(new Date()));
   shell(`
     <div class="row between"><div><p class="eyebrow">LUNCH</p><h1>🍱 식사 주문</h1></div>
@@ -6312,16 +6312,16 @@ async function renderMeal() {
     <p class="${late && !locked ? 'msg' : 'muted sm'}">${locked ? `✅ ${esc(cur.orderedBy || '')}님이 업체에 주문을 넣었어요. 바꿔야 하면 데스크에 말해 주세요.` : late ? `⏰ 주문 마감(${dl(ymd(deadline))} 오후 2시)이 지났어요. 바꿔야 하면 데스크에 말해 주세요.` : `주문 마감: <b>${dl(ymd(deadline))} 오후 2시</b> · 지난주 주문이 기본으로 들어가 있어요. 바꿀 것만 고르고 '확인'을 눌러 주세요.`}</p>
     <section class="card"><div class="tbl"><table class="mealT">
       <tr><th>이름</th>${dates.map((ds) => `<th>${dl(ds)}${holi(ds) ? `<br><small class="neg">${esc(holi(ds))}</small>` : ''}</th>`).join('')}<th>확인</th></tr>
-      ${list.map((p) => `<tr${p.uid === me.uid ? ' class="meRow"' : ''}><td><b>${esc(p.name)}</b></td>${dates.map((ds) => { const off = offOf(p.uid, ds), v = eff(p.uid, ds), half = halfOf(p.uid, ds);
+      ${list.map((p) => `<tr${p.uid === me.uid ? ' class="meRow"' : ''}><td><b>${esc(p.name)}</b></td>${dates.map((ds) => { const off = offOf(p.uid, ds), v = eff(p.uid, ds);
         if (holi(ds)) return '<td class="muted">휴진</td>';
         if (off) return `<td><span class="mchip m-off">${off}</span></td>`;
-        return `<td><select class="mchip ${cls[v] || 'm-none'}" data-mu="${p.uid}" data-md="${ds}" ${canEdit(p.uid) ? '' : 'disabled'}><option value="">선택</option>${MEAL_OPTS.map((o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>${half ? `<div class="muted xs">${half}</div>` : ''}</td>`; }).join('')}
+        return `<td><select class="mchip ${cls[v] || 'm-none'}" data-mu="${p.uid}" data-md="${ds}" ${canEdit(p.uid) ? '' : 'disabled'}><option value="">선택</option>${MEAL_OPTS.map((o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select></td>`; }).join('')}
         <td><input type="checkbox" data-mok="${p.uid}" ${cur.ok[p.uid] ? 'checked' : ''} ${canEdit(p.uid) ? '' : 'disabled'}></td></tr>`).join('')}
     </table></div>
-    <p class="muted sm">근무표에 <b>비번·연차</b>가 있는 날은 자동으로 비번·연차로 바뀌어요(승인된 것만). 반차인 날은 이름 아래에 작게 표시되니 확인해 주세요.</p></section>
+    <p class="muted sm">근무표에 <b>비번·연차·반차</b>가 있는 날은 자동으로 빠져요(승인된 것만). 다른 사람 칸도 마감 전까지 바꿀 수 있어요.</p></section>
     <section class="card"><h2>📊 요일별 합계</h2><div class="tbl"><table class="mealT">
       <tr><th>메뉴</th>${dates.map((ds) => `<th>${dl(ds)}</th>`).join('')}</tr>
-      ${['밥', '샐러드', '안 먹음', '비번', '연차', '미정'].map((k) => `<tr><td><span class="mchip ${cls[k] || 'm-none'}">${k}</span></td>${dates.map((ds) => { const n = holi(ds) ? '' : cnt(ds)[k]; return `<td class="r ${k === '미정' && n ? 'neg' : ''}">${n === '' ? '-' : n}</td>`; }).join('')}</tr>`).join('')}
+      ${['밥', '샐러드', '샌드위치', '안 먹음', '비번', '연차', '반차', '미정'].map((k) => `<tr><td><span class="mchip ${cls[k] || 'm-none'}">${k}</span></td>${dates.map((ds) => { const n = holi(ds) ? '' : cnt(ds)[k]; return `<td class="r ${k === '미정' && n ? 'neg' : ''}">${n === '' ? '-' : n}</td>`; }).join('')}</tr>`).join('')}
       <tr class="strong"><td>명단 ${list.length}명 맞는지</td>${dates.map((ds) => { if (holi(ds)) return '<td class="r">-</td>'; const c = cnt(ds); const s2 = Object.values(c).reduce((a, b) => a + b, 0); return `<td class="r">${s2 === list.length ? '✅' : '⚠️'} ${s2}</td>`; }).join('')}</tr>
     </table></div>
     ${canMealAll() ? `<div class="row">${locked ? `<button class="ghost" id="mlUnlock">주문 완료 취소</button>` : `<button class="primary" id="mlOrder">✅ 업체에 주문 완료</button>`}<span class="muted sm">주문 완료를 누르면 지금 내용이 그대로 저장되고 직원들은 더 바꿀 수 없어요.</span></div>` : ''}</section>
@@ -6339,7 +6339,7 @@ async function renderMeal() {
     try { await setDoc(ref, { picks: { [u]: row }, ok: { [u]: el.checked }, updatedAt: serverTimestamp() }, { merge: true }); toast(el.checked ? '확인했어요' : '확인을 풀었어요'); }
     catch (e) { el.checked = !el.checked; alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
-  const text = () => [`[플레르치과 도시락 주문] ${dl(dates[0])} ~ ${dl(dates[3])}`, ...dates.filter((ds) => !holi(ds)).map((ds) => { const c = cnt(ds); return `${dl(ds)} 밥 ${c.밥} · 샐러드 ${c.샐러드}`; })].join('\n');
+  const text = () => [`[플레르치과 도시락 주문] ${dl(dates[0])} ~ ${dl(dates[3])}`, ...dates.filter((ds) => !holi(ds)).map((ds) => { const c = cnt(ds); return `${dl(ds)} 밥 ${c.밥} · 샐러드 ${c.샐러드}${c.샌드위치 ? ` · 샌드위치 ${c.샌드위치}` : ''}`; })].join('\n');
   document.getElementById('mlCopy').onclick = async () => { try { await navigator.clipboard.writeText(text()); toast('주문 내용을 복사했어요'); } catch (e) { prompt('아래 내용을 복사해 주세요', text()); } };
   document.getElementById('mlOrder')?.addEventListener('click', async () => {
     const miss = dates.filter((ds) => !holi(ds)).reduce((s2, ds) => s2 + cnt(ds).미정, 0);
