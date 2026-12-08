@@ -6165,13 +6165,47 @@ async function importBoard(d) {
 // routineDone/{YYYY-MM-DD}: { <업무id>: { name, at } } — 그날 누가 했는지
 const canRoutine = () => ['admin', 'chief', 'leader'].includes(me?.role);
 const DOW = '일월화수목금토';
+// 반복 업무 담당: to = { type: 'all' } | { type: 'dept', name: 부서 } | { type: 'person', uid, name }, backup = { uid, name } (담당자가 비번·연차인 날 대신)
+// 원장·총괄실장은 전부 보고, 다른 직원은 내 부서(위 부서 포함)·내 담당·오늘 대신 맡은 것만 봐요
 async function loadRoutines() {
   const today = ymd(new Date());
-  const [rs, dn] = await Promise.all([getDocs(collection(db, 'routines')), getDoc(doc(db, 'routineDone', today)).catch(() => null)]);
-  return { list: sortRoutines(rs.docs.map((d) => ({ id: d.id, ...d.data() }))), done: dn?.exists() ? dn.data() : {}, today };
+  const [rs, dn, org, sch] = await Promise.all([getDocs(collection(db, 'routines')), getDoc(doc(db, 'routineDone', today)).catch(() => null),
+    loadOrg().catch(() => null), getDoc(doc(db, 'schedules', today.slice(0, 7))).catch(() => null)]);
+  const all = sortRoutines(rs.docs.map((d) => ({ id: d.id, ...d.data() })));
+  const ctx = routineCtx(org, sch?.exists() ? sch.data() : {}, today);
+  all.forEach((r) => { r._sub = ''; const t = routineTo(r, ctx);
+    if (t.type === 'person' && ctx.absent[t.uid] && r.backup?.uid) r._sub = `${t.name} ${ctx.absent[t.uid]} → ${r.backup.name} 대신`; });
+  const list = ['admin', 'chief'].includes(me?.role) ? all : all.filter((r) => routineVisible(r, ctx));
+  return { list, all, done: dn?.exists() ? dn.data() : {}, today, ctx };
+}
+function routineCtx(org, sch, today) {
+  const groups = org?.groups || [];
+  const byId = Object.fromEntries(groups.map((g) => [g.id, g]));
+  const mine = groups.find((g) => (g.members || []).some((m) => (m.name || '').trim() === me?.name));
+  const chain = new Set(); for (let g = mine; g; g = byId[g.parent]) chain.add(g.name);
+  if (me?.role === 'leader' && mine) { const down = (id) => groups.filter((g) => g.parent === id).forEach((g) => { chain.add(g.name); down(g.id); }); down(mine.id); }
+  const absent = {}; Object.entries(sch.cells || {}).forEach(([uid, days]) => { const c = codeOf(days?.[+today.slice(8)]); if (c === '비번' || c === '연차') absent[uid] = c; });
+  return { groups: groups.map((g) => g.name), chain, absent };
+}
+// 예전에 글자로 적은 담당(who)도 부서·이름으로 맞춰 봐요
+function routineTo(r, ctx) {
+  if (r.to?.type) return r.to;
+  const w = (r.who || '').replace(/\s/g, '');
+  if (!w || /전직원|전체|모두|공통/.test(w)) return { type: 'all' };
+  const g = ctx.groups.find((n) => n.replace(/\s/g, '') === w) || ctx.groups.find((n) => n.replace(/\s/g, '').includes(w) || w.includes(n.replace(/\s/g, '')));
+  if (g) return { type: 'dept', name: g };
+  if (w === me?.name) return { type: 'person', uid: me.uid, name: me.name };
+  return { type: 'all' };
+}
+function routineVisible(r, ctx) {
+  const t = routineTo(r, ctx);
+  if (t.type === 'all') return true;
+  if (t.type === 'dept') return ctx.chain.has(t.name);
+  if (t.uid === me.uid) return true;
+  return !!(r.backup?.uid === me.uid && ctx.absent[t.uid]);
 }
 // 기본 순서: 전직원 대상(담당 비었거나 '전직원') → 데스크 → 나머지. 직접 ▲▼로 바꾸면 ord 순서를 따라요
-const routineRank = (r) => { const w = (r.who || '').replace(/\s/g, ''); return !w || /전직원|전체|모두|공통/.test(w) ? 0 : /데스크/.test(w) ? 1 : 2; };
+const routineRank = (r) => { const w = (r.who || '').replace(/\s/g, ''); return !w || /전직원|전체|모두|공통/.test(w) ? 0 : /데스크|고객지원/.test(w) ? 1 : 2; };
 const FREQ_ORD = { daily: 0, weekly: 1, monthly: 2 };
 function sortRoutines(list) {
   const key = (r) => (typeof r.ord === 'number' ? r.ord : 1e6 + routineRank(r) * 1e4);
@@ -6205,7 +6239,7 @@ const freqLabel = (r) => r.freq === 'daily' ? '매일' : r.freq === 'weekly' ? `
 function routineList(list, done) {
   if (!list.length) return '<p class="muted sm">오늘 할 반복 업무가 없어요.</p>';
   return `<div class="rList">${list.map((r) => { const d = done[r.id]; return `<button class="rRow ${d ? 'done' : ''}" data-rck="${r.id}" data-on="${d ? 1 : 0}">
-    <span class="rBox">${d ? '✓' : ''}</span><span class="rT">${esc(r.title)}${r.who ? ` <small class="muted">· ${esc(r.who)}</small>` : ''}</span>
+    <span class="rBox">${d ? '✓' : ''}</span><span class="rT">${esc(r.title)}${r.who ? ` <small class="muted">· ${esc(r.who)}</small>` : ''}${r._sub ? ` <small class="tag gray">🔁 ${esc(r._sub)}</small>` : ''}</span>
     <small class="muted">${d ? `${esc(d.name || '')} 완료` : freqLabel(r)}</small></button>`; }).join('')}</div>`;
 }
 function bindRoutines(after) {
@@ -6216,14 +6250,19 @@ function bindRoutines(after) {
   });
 }
 async function renderRoutine() {
-  const { list, done } = await loadRoutines();
+  const { list, done, ctx } = await loadRoutines();
+  const people = (await loadPeople().catch(() => [])).filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
   const editing = sub?.edit !== undefined ? (list.find((r) => r.id === sub.edit) || { freq: 'daily', dows: [] }) : null;
-  const group = (f, l) => { const xs = list.filter((r) => r.freq === f); return xs.length ? `<div class="rGroup rg-${f}"><h4 class="rgHead">${l} <small>${xs.length}개</small></h4>${xs.map((r, i) => `<div class="row between rEdit"><span>${canRoutine() ? `<span class="rMove"><button class="ghost xs" data-rup="${r.id}" ${i ? '' : 'disabled'} title="위로">▲</button><button class="ghost xs" data-rdn="${r.id}" ${i < xs.length - 1 ? '' : 'disabled'} title="아래로">▼</button></span>` : ''}<b>${esc(r.title)}</b> <small class="muted">${freqLabel(r)} · ${r.who ? esc(r.who) : '전직원'}</small></span>${canRoutine() ? `<span class="row"><button class="ghost sm" data-red="${r.id}">수정</button><button class="ghost sm" data-rdel="${r.id}">삭제</button></span>` : ''}</div>`).join('')}</div>` : ''; };
+  const group = (f, l) => { const xs = list.filter((r) => r.freq === f); return xs.length ? `<div class="rGroup rg-${f}"><h4 class="rgHead">${l} <small>${xs.length}개</small></h4>${xs.map((r, i) => `<div class="row between rEdit"><span>${canRoutine() ? `<span class="rMove"><button class="ghost xs" data-rup="${r.id}" ${i ? '' : 'disabled'} title="위로">▲</button><button class="ghost xs" data-rdn="${r.id}" ${i < xs.length - 1 ? '' : 'disabled'} title="아래로">▼</button></span>` : ''}<b>${esc(r.title)}</b> <small class="muted">${freqLabel(r)} · ${r.who ? esc(r.who) : '전직원'}${r.backup?.name ? ` (부재 시 ${esc(r.backup.name)})` : ''}</small></span>${canRoutine() ? `<span class="row"><button class="ghost sm" data-red="${r.id}">수정</button><button class="ghost sm" data-rdel="${r.id}">삭제</button></span>` : ''}</div>`).join('')}</div>` : ''; };
   shell(`
     <div class="row between"><div><p class="eyebrow">ROUTINE</p><h1>🔁 반복 업무</h1></div>${canRoutine() && !editing ? '<button class="primary" id="rNew">+ 반복 업무 추가</button>' : ''}</div>
     ${editing ? `<section class="card"><h3>${editing.id ? '반복 업무 수정' : '새 반복 업무'}</h3>
       <label>할 일<input id="rT" value="${esc(editing.title || '')}" placeholder="예) 대기실 정수기 주변 청소"></label>
-      <label>담당 <span class="muted sm">(선택 · 예: 데스크, 진료실, 김하나)</span><input id="rW" value="${esc(editing.who || '')}"></label>
+      ${(() => { const t = routineTo(editing, ctx); const cur = t.type === 'dept' ? 'd:' + t.name : t.type === 'person' ? 'p:' + t.uid : 'all';
+        return `<label>담당 <span class="muted sm">(그 부서·사람에게만 보여요. 원장·총괄실장은 모두 봐요)</span><select id="rW"><option value="all" ${cur === 'all' ? 'selected' : ''}>👥 전직원</option>
+          <optgroup label="부서 (아래 팀 포함)">${ctx.groups.map((n) => `<option value="d:${esc(n)}" ${cur === 'd:' + n ? 'selected' : ''}>🏷️ ${esc(n)}</option>`).join('')}</optgroup>
+          <optgroup label="담당자">${people.map((p) => `<option value="p:${p.uid}" ${cur === 'p:' + p.uid ? 'selected' : ''}>👤 ${esc(p.name)}</option>`).join('')}</optgroup></select></label>
+        <label id="rBkL" ${t.type === 'person' ? '' : 'hidden'}>담당자가 비번·연차인 날 대신할 사람 <span class="muted sm">(선택 · 근무표 기준)</span><select id="rBk"><option value="">없음</option>${people.map((p) => `<option value="${p.uid}" ${editing.backup?.uid === p.uid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`; })()}
       <label>반복</label><div class="chips" id="rF">${[['daily', '매일'], ['weekly', '매주'], ['monthly', '매월']].map(([k, l]) => `<button type="button" class="chip ${editing.freq === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
       <div id="rWk" class="chips" ${editing.freq === 'weekly' ? '' : 'hidden'}>${[1, 2, 3, 4, 5, 6, 0].map((x) => `<button type="button" class="chip ${(editing.dows || []).includes(x) ? 'on' : ''}" data-d="${x}">${DOW[x]}</button>`).join('')}</div>
       <label id="rMo" ${editing.freq === 'monthly' ? '' : 'hidden'}>매월 며칠 <span class="muted sm">(그날이 일요일·공휴일이면 그 전 근무일에 떠요)</span><select id="rD"><option value="first" ${editing.dom === 'first' ? 'selected' : ''}>첫 근무일</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${String(editing.dom) === String(i + 1) ? 'selected' : ''}>${i + 1}일</option>`).join('')}<option value="last" ${editing.dom === 'last' ? 'selected' : ''}>말일 (마지막 근무일)</option></select></label>
@@ -6237,12 +6276,17 @@ async function renderRoutine() {
   document.getElementById('rCancel')?.addEventListener('click', () => go('routine'));
   $app.querySelectorAll('#rF .chip').forEach((b) => b.onclick = () => { $app.querySelectorAll('#rF .chip').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('rWk').hidden = b.dataset.f !== 'weekly'; document.getElementById('rMo').hidden = b.dataset.f !== 'monthly'; });
   $app.querySelectorAll('#rWk .chip').forEach((b) => b.onclick = () => b.classList.toggle('on'));
+  document.getElementById('rW')?.addEventListener('change', (e) => { document.getElementById('rBkL').hidden = !e.target.value.startsWith('p:'); });
   document.getElementById('rSave')?.addEventListener('click', async () => {
     const title = document.getElementById('rT').value.trim(); if (!title) return alert('할 일을 써 주세요.');
     const freq = $app.querySelector('#rF .chip.on')?.dataset.f || 'daily';
     const dows = [...$app.querySelectorAll('#rWk .chip.on')].map((x) => Number(x.dataset.d));
     if (freq === 'weekly' && !dows.length) return alert('요일을 하나 이상 골라 주세요.');
-    const d = { title, who: document.getElementById('rW').value.trim(), freq, dows: freq === 'weekly' ? dows : [], dom: freq === 'monthly' ? document.getElementById('rD').value : '' };
+    const wv = document.getElementById('rW').value, pp = wv.startsWith('p:') ? people.find((p) => p.uid === wv.slice(2)) : null;
+    const to = wv === 'all' ? { type: 'all' } : wv.startsWith('d:') ? { type: 'dept', name: wv.slice(2) } : { type: 'person', uid: pp?.uid || '', name: pp?.name || '' };
+    const bk = to.type === 'person' ? people.find((p) => p.uid === document.getElementById('rBk').value) : null;
+    if (bk && bk.uid === to.uid) return alert('대신할 사람은 담당자와 달라야 해요.');
+    const d = { title, to, who: to.type === 'all' ? '전직원' : to.name, backup: bk ? { uid: bk.uid, name: bk.name } : null, freq, dows: freq === 'weekly' ? dows : [], dom: freq === 'monthly' ? document.getElementById('rD').value : '' };
     try { if (editing.id) await updateDoc(doc(db, 'routines', editing.id), d); else {
       const xs = list.filter((r) => r.freq === freq && typeof r.ord === 'number'); const rk = routineRank(d);
       const before = xs.filter((r) => routineRank(r) <= rk).map((r) => r.ord);
