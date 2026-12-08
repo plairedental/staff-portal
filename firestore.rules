@@ -286,6 +286,13 @@ service cloud.firestore {
         || (staffOnly() && request.resource.data.uid == request.auth.uid && id == request.resource.data.month + '__' + request.auth.uid
             && !('locked' in request.resource.data) && (resource == null || !('locked' in resource.data)));
     }
+    // 식사(도시락) 주문: 모두 보기. 직원은 주문 완료 전까지 고칠 수 있고, 주문 완료·명단은 원장·총괄실장·공용 PC(데스크)
+    match /meals/{id} {
+      allow read: if active();
+      allow write: if id == '_config' ? hasRole(['admin', 'chief'])
+        : (hasRole(['admin', 'chief', 'common'])
+          || (staffOnly() && (resource == null || resource.data.get('ordered', false) != true) && request.resource.data.get('ordered', false) != true));
+    }
     // 휴대폰 알림 받을 기기 목록: 본인 기기만 등록·삭제, 보내는 건 서버(함수)가 해요
     match /pushTokens/{t} {
       allow create, update: if active() && request.resource.data.uid == request.auth.uid;

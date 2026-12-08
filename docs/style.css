@@ -1107,3 +1107,11 @@ a.btn { display: inline-flex; align-items: center; padding: .55rem 1rem; border-
 .mdBody h3 { font-size: 1.05rem; margin: .8rem 0 .3rem; } .mdBody h4 { font-size: .98rem; margin: .7rem 0 .25rem; color: var(--c); }
 .mdBody p { margin: .3rem 0; } .mdBody ul, .mdBody ol { margin: .2rem 0 .4rem 1.2rem; padding: 0; }
 .meetNote details { margin-top: .6rem; } .meetNote summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.mealT td, .mealT th { text-align: center; }
+.mealT td:first-child, .mealT th:first-child { text-align: left; }
+.mealT .meRow td { background: color-mix(in srgb, var(--c2) 60%, white); }
+.mchip { border-radius: 999px; padding: .15rem .6rem; border: 0; font-size: .85rem; min-width: 5.5rem; display: inline-block; }
+select.mchip { appearance: auto; cursor: pointer; }
+.m-rice { background: #ffe8b3; color: #7a5200; } .m-salad { background: #d6f0cf; color: #2c6b23; }
+.m-no { background: #eee; color: #666; } .m-off { background: #cfe2f7; color: #1f4f80; } .m-none { background: #fff; border: 1px dashed #bbb; color: #999; }
+.xs { font-size: .7rem; }

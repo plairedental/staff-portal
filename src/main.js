@@ -296,6 +296,7 @@ function categories() {
       ['log', '업무일지', '📋', '업무 요청·지시를 올리고 확인·완료를 눌러요.'],
       ['routine', '반복 업무', '🔁', '매일·매주·매월 하는 일을 정하고 체크해요.'],
       ['lab', '원내 기공', '🦷', '원내 기공 작업을 올리고 완료를 표시해요.'],
+      ['meal', '식사 주문', '🍱', '다음 주 점심 도시락(밥·샐러드)을 고르고 모두의 주문을 봐요.'],
       ['logdone', '완료 업무', '🗂️', '끝난 업무 기록을 봐요.']
     ], admin: [] },
     { key: 'work', label: '업무·연차', icon: '🗓️', items: [
@@ -497,6 +498,13 @@ async function loadToday() {
     if (n && isBiz()) todo.push(['eduprog', '🎓', '교육 신청 · 이수 확인 요청', n]);
   }
   if (isBiz() && can.editManual() && mcache?.pending) todo.push(['m:log', '🔄', '매뉴얼 수정 제안', mcache.pending]);
+  // 식사 주문: 금요일 마감 전까지 내 다음 주 주문을 확인하지 않았으면 알려 줘요
+  if (!isCommon()) {
+    const nowD = new Date(), wk = mealOrderWeek(), [cf, md] = await Promise.all([safe(getDoc(doc(db, 'meals', '_config'))), safe(getDoc(doc(db, 'meals', wk)))]);
+    const inList = cf?.exists() ? (cf.data().uids || []).includes(me.uid) : true;
+    const dl = new Date(wk + 'T14:00:00'); dl.setDate(dl.getDate() - 3);
+    if (inList && nowD.getDay() >= 3 && nowD < dl && !md?.data()?.ok?.[me.uid] && !md?.data()?.ordered) todo.push(['meal', '🍱', '다음 주 식사 주문 확인 (금 2시 마감)', '']);
+  }
   // 내 이번 달 오버타임
   let ot = null;
   if (!isCommon() && me.role !== 'admin') {
@@ -575,6 +583,7 @@ async function render() {
     if (view === 'logdone') return await renderLogDone();
     if (view === 'routine') return await renderRoutine();
     if (view === 'lab') return await renderLab();
+    if (view === 'meal') return await renderMeal();
     if (view === 'slips') return await renderMySlips();
     if (view === 'security') return renderSecurity();
     if (view === 'org') return await renderOrg();
@@ -6255,6 +6264,102 @@ function bindLabs(list, after) {
     const x = list.find((y) => y.id === b.dataset.lck); b.disabled = true;
     try { await updateDoc(doc(db, 'labs', x.id), x.done ? { done: false, doneBy: '', doneAt: null } : { done: true, doneBy: me.name, doneAt: serverTimestamp() }); toast(x.done ? '완료를 취소했어요' : '작업 완료!'); after(); }
     catch (e) { b.disabled = false; alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+}
+// ---------- 식사(점심 도시락) 주문 ----------
+// meals/{그 주 월요일}: { picks: { uid: { 'YYYY-MM-DD': '밥'|'샐러드'|'안 먹음' } }, ok: { uid: true }, ordered, orderedBy }
+// meals/_config: { uids: [명단 순서] } — 원장·총괄실장이 정해요
+const MEAL_OPTS = ['밥', '샐러드', '안 먹음'];
+const MEAL_DOW = [1, 2, 3, 5];   // 월·화·수·금 (목요일은 다른 메뉴)
+const mondayOf = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const mealOrderWeek = () => { const m = mondayOf(new Date()); m.setDate(m.getDate() + 7); return ymd(m); };   // 월요일마다 다음 주 주문으로 넘어가요
+const canMealAll = () => ['admin', 'chief', 'common'].includes(me?.role);
+async function renderMeal() {
+  const wk = sub?.wk || mealOrderWeek();
+  const mon = new Date(wk + 'T00:00:00');
+  const dates = MEAL_DOW.map((dw) => { const d = new Date(mon); d.setDate(d.getDate() + dw - 1); return ymd(d); });
+  const deadline = new Date(mon); deadline.setDate(deadline.getDate() - 3); deadline.setHours(14, 0, 0, 0);   // 전주 금요일 오후 2시
+  const wkOf = (k) => { const d = new Date(mon); d.setDate(d.getDate() - 7 * k); return ymd(d); };
+  const months = [...new Set(dates.map((d) => d.slice(0, 7)))];
+  const [cfgD, curD, ...rest] = await Promise.all([getDoc(doc(db, 'meals', '_config')).catch(() => null), getDoc(doc(db, 'meals', wk)).catch(() => null),
+    ...[1, 2, 3, 4].map((k) => getDoc(doc(db, 'meals', wkOf(k))).catch(() => null)), ...months.map((mo) => getDoc(doc(db, 'schedules', mo)).catch(() => null))]);
+  const prevs = rest.slice(0, 4).map((x) => (x?.exists() ? x.data() : {}));
+  const sch = {}; rest.slice(4).forEach((x, i) => { sch[months[i]] = x?.exists() ? x.data() : {}; });
+  const cur = curD?.exists() ? curD.data() : {}; cur.picks ||= {}; cur.ok ||= {};
+  // 명단: 저장된 명단 → 없으면 재직 중인 전 직원(조직도 순서)
+  const people = (await loadPeople()).filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
+  const ord = orgOrder(await loadOrg()); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
+  people.sort((a, b) => rk(a.name) - rk(b.name));
+  let uids = cfgD?.exists() ? (cfgD.data().uids || []) : people.map((p) => p.uid);
+  const list = uids.map((u) => people.find((p) => p.uid === u)).filter(Boolean);
+  const offOf = (uid, ds) => { const c = codeOf(sch[ds.slice(0, 7)]?.cells?.[uid]?.[+ds.slice(8)]); return ['비번', '연차'].includes(c) ? c : ''; };
+  const halfOf = (uid, ds) => { const c = codeOf(sch[ds.slice(0, 7)]?.cells?.[uid]?.[+ds.slice(8)]); return c === '오전반차' ? '오전 반차' : c === '오후반차' ? '오후 반차' : ''; };
+  // 기본값: 지난 주(없으면 그 전 주) 같은 요일에 고른 것
+  const dowOf = (ds) => new Date(ds + 'T00:00:00').getDay();
+  const prevPick = (uid, ds) => { for (const [k, pv] of prevs.entries()) { const pd = ymd(new Date(new Date(ds + 'T00:00:00').getTime() - 7 * (k + 1) * 86400000)); const v = pv.picks?.[uid]?.[pd]; if (MEAL_OPTS.includes(v)) return v; } return ''; };
+  const holi = (ds) => HOLIDAYS[ds] || '';
+  const eff = (uid, ds) => holi(ds) ? '' : offOf(uid, ds) || cur.picks[uid]?.[ds] || prevPick(uid, ds);
+  const late = new Date() > deadline, locked = !!cur.ordered;
+  const canEdit = (uid) => canMealAll() || (!locked && !late && uid === me.uid) || (!locked && !late && !isCommon());
+  const cnt = (ds) => { const c = { 밥: 0, 샐러드: 0, '안 먹음': 0, 비번: 0, 연차: 0, 미정: 0 }; list.forEach((p) => { const v = eff(p.uid, ds); c[v || '미정'] = (c[v || '미정'] || 0) + 1; }); return c; };
+  const dl = (ds) => { const d = new Date(ds + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`; };
+  const cls = { 밥: 'm-rice', 샐러드: 'm-salad', '안 먹음': 'm-no', 비번: 'm-off', 연차: 'm-off' };
+  const thisWk = ymd(mondayOf(new Date()));
+  shell(`
+    <div class="row between"><div><p class="eyebrow">LUNCH</p><h1>🍱 식사 주문</h1></div>
+      <div class="row"><button class="ghost" id="mlCopy">📋 주문 내용 복사</button>${canApprove() ? '<button class="ghost" id="mlCfg">👥 명단</button>' : ''}</div></div>
+    <div class="row between month"><button id="mlPrev" class="ghost">◀</button><b>${dl(dates[0])} ~ ${dl(dates[3])} ${wk === mealOrderWeek() ? '<span class="tag">주문할 주</span>' : wk === thisWk ? '<span class="tag gray">이번 주</span>' : ''}</b><button id="mlNext" class="ghost">▶</button></div>
+    <p class="${late && !locked ? 'msg' : 'muted sm'}">${locked ? `✅ ${esc(cur.orderedBy || '')}님이 업체에 주문을 넣었어요. 바꿔야 하면 데스크에 말해 주세요.` : late ? `⏰ 주문 마감(${dl(ymd(deadline))} 오후 2시)이 지났어요. 바꿔야 하면 데스크에 말해 주세요.` : `주문 마감: <b>${dl(ymd(deadline))} 오후 2시</b> · 지난주 주문이 기본으로 들어가 있어요. 바꿀 것만 고르고 '확인'을 눌러 주세요.`}</p>
+    <section class="card"><div class="tbl"><table class="mealT">
+      <tr><th>이름</th>${dates.map((ds) => `<th>${dl(ds)}${holi(ds) ? `<br><small class="neg">${esc(holi(ds))}</small>` : ''}</th>`).join('')}<th>확인</th></tr>
+      ${list.map((p) => `<tr${p.uid === me.uid ? ' class="meRow"' : ''}><td><b>${esc(p.name)}</b></td>${dates.map((ds) => { const off = offOf(p.uid, ds), v = eff(p.uid, ds), half = halfOf(p.uid, ds);
+        if (holi(ds)) return '<td class="muted">휴진</td>';
+        if (off) return `<td><span class="mchip m-off">${off}</span></td>`;
+        return `<td><select class="mchip ${cls[v] || 'm-none'}" data-mu="${p.uid}" data-md="${ds}" ${canEdit(p.uid) ? '' : 'disabled'}><option value="">선택</option>${MEAL_OPTS.map((o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>${half ? `<div class="muted xs">${half}</div>` : ''}</td>`; }).join('')}
+        <td><input type="checkbox" data-mok="${p.uid}" ${cur.ok[p.uid] ? 'checked' : ''} ${canEdit(p.uid) ? '' : 'disabled'}></td></tr>`).join('')}
+    </table></div>
+    <p class="muted sm">근무표에 <b>비번·연차</b>가 있는 날은 자동으로 비번·연차로 바뀌어요(승인된 것만). 반차인 날은 이름 아래에 작게 표시되니 확인해 주세요.</p></section>
+    <section class="card"><h2>📊 요일별 합계</h2><div class="tbl"><table class="mealT">
+      <tr><th>메뉴</th>${dates.map((ds) => `<th>${dl(ds)}</th>`).join('')}</tr>
+      ${['밥', '샐러드', '안 먹음', '비번', '연차', '미정'].map((k) => `<tr><td><span class="mchip ${cls[k] || 'm-none'}">${k}</span></td>${dates.map((ds) => { const n = holi(ds) ? '' : cnt(ds)[k]; return `<td class="r ${k === '미정' && n ? 'neg' : ''}">${n === '' ? '-' : n}</td>`; }).join('')}</tr>`).join('')}
+      <tr class="strong"><td>명단 ${list.length}명 맞는지</td>${dates.map((ds) => { if (holi(ds)) return '<td class="r">-</td>'; const c = cnt(ds); const s2 = Object.values(c).reduce((a, b) => a + b, 0); return `<td class="r">${s2 === list.length ? '✅' : '⚠️'} ${s2}</td>`; }).join('')}</tr>
+    </table></div>
+    ${canMealAll() ? `<div class="row">${locked ? `<button class="ghost" id="mlUnlock">주문 완료 취소</button>` : `<button class="primary" id="mlOrder">✅ 업체에 주문 완료</button>`}<span class="muted sm">주문 완료를 누르면 지금 내용이 그대로 저장되고 직원들은 더 바꿀 수 없어요.</span></div>` : ''}</section>
+    <div id="mlCfgBox"></div>`);
+  const ref = doc(db, 'meals', wk);
+  document.getElementById('mlPrev').onclick = () => go('meal', { wk: wkOf(1) });
+  document.getElementById('mlNext').onclick = () => { const d = new Date(mon); d.setDate(d.getDate() + 7); go('meal', { wk: ymd(d) }); };
+  $app.querySelectorAll('[data-mu]').forEach((el) => el.onchange = async () => {
+    try { await setDoc(ref, { picks: { [el.dataset.mu]: { [el.dataset.md]: el.value } }, updatedAt: serverTimestamp() }, { merge: true }); go('meal', { wk }); }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+  $app.querySelectorAll('[data-mok]').forEach((el) => el.onchange = async () => {
+    // 확인을 누르면 지금 보이는 기본값(지난주 주문)도 그대로 저장해요
+    const u = el.dataset.mok, row = {}; dates.forEach((ds) => { if (!holi(ds) && !offOf(u, ds)) { const v = eff(u, ds); if (v) row[ds] = v; } });
+    try { await setDoc(ref, { picks: { [u]: row }, ok: { [u]: el.checked }, updatedAt: serverTimestamp() }, { merge: true }); toast(el.checked ? '확인했어요' : '확인을 풀었어요'); }
+    catch (e) { el.checked = !el.checked; alert('저장하지 못했어요: ' + (e.code || e.message)); }
+  });
+  const text = () => [`[플레르치과 도시락 주문] ${dl(dates[0])} ~ ${dl(dates[3])}`, ...dates.filter((ds) => !holi(ds)).map((ds) => { const c = cnt(ds); return `${dl(ds)} 밥 ${c.밥} · 샐러드 ${c.샐러드}`; })].join('\n');
+  document.getElementById('mlCopy').onclick = async () => { try { await navigator.clipboard.writeText(text()); toast('주문 내용을 복사했어요'); } catch (e) { prompt('아래 내용을 복사해 주세요', text()); } };
+  document.getElementById('mlOrder')?.addEventListener('click', async () => {
+    const miss = dates.filter((ds) => !holi(ds)).reduce((s2, ds) => s2 + cnt(ds).미정, 0);
+    if (miss && !confirm(`아직 '미정'인 칸이 ${miss}개 있어요. 그래도 주문 완료로 할까요?`)) return;
+    const picks = {}; list.forEach((p) => { picks[p.uid] = {}; dates.forEach((ds) => { if (!holi(ds)) { const v = eff(p.uid, ds); if (v) picks[p.uid][ds] = v; } }); });
+    await setDoc(ref, { picks, ordered: true, orderedBy: me.role === 'common' ? '데스크' : me.name, orderedAt: serverTimestamp() }, { merge: true });
+    try { await navigator.clipboard.writeText(text()); toast('주문 완료 · 주문 내용을 복사했어요'); } catch (e) { toast('주문 완료로 저장했어요'); }
+    go('meal', { wk });
+  });
+  document.getElementById('mlUnlock')?.addEventListener('click', async () => { await setDoc(ref, { ordered: false }, { merge: true }); go('meal', { wk }); });
+  document.getElementById('mlCfg')?.addEventListener('click', () => {
+    const box = document.getElementById('mlCfgBox');
+    box.innerHTML = `<section class="card"><h2>👥 식사 명단</h2><p class="muted sm">체크한 사람만 주문표에 나와요. ▲▼로 순서를 바꿔요.</p><div id="mlPeople"></div><div class="row"><button class="primary" id="mlCfgSave">명단 저장</button></div></section>`;
+    let order = [...uids, ...people.filter((p) => !uids.includes(p.uid)).map((p) => p.uid)], on = new Set(uids);
+    const draw = () => { document.getElementById('mlPeople').innerHTML = order.map((u, i) => { const p = people.find((x) => x.uid === u); return p ? `<div class="row"><label class="chk"><input type="checkbox" data-mc="${u}" ${on.has(u) ? 'checked' : ''}> ${esc(p.name)}</label><button class="ghost xs" data-mup="${i}">▲</button><button class="ghost xs" data-mdn="${i}">▼</button></div>` : ''; }).join('');
+      box.querySelectorAll('[data-mc]').forEach((c) => c.onchange = () => { c.checked ? on.add(c.dataset.mc) : on.delete(c.dataset.mc); });
+      box.querySelectorAll('[data-mup]').forEach((b) => b.onclick = () => { const i = +b.dataset.mup; if (i) { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw(); } });
+      box.querySelectorAll('[data-mdn]').forEach((b) => b.onclick = () => { const i = +b.dataset.mdn; if (i < order.length - 1) { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw(); } }); };
+    draw(); box.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('mlCfgSave').onclick = async () => { await setDoc(doc(db, 'meals', '_config'), { uids: order.filter((u) => on.has(u)), updatedAt: serverTimestamp(), updatedBy: me.name }); toast('명단을 저장했어요'); go('meal', { wk }); };
   });
 }
 async function renderLab() {
