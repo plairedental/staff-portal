@@ -6298,7 +6298,10 @@ async function renderMeal() {
   const dowOf = (ds) => new Date(ds + 'T00:00:00').getDay();
   const prevPick = (uid, ds) => { for (const [k, pv] of prevs.entries()) { const pd = ymd(new Date(new Date(ds + 'T00:00:00').getTime() - 7 * (k + 1) * 86400000)); const v = pv.picks?.[uid]?.[pd]; if (MEAL_OPTS.includes(v)) return v; } return ''; };
   const holi = (ds) => HOLIDAYS[ds] || '';
-  const eff = (uid, ds) => holi(ds) ? '' : offOf(uid, ds) || cur.picks[uid]?.[ds] || prevPick(uid, ds);
+  // 고정 비번 요일(명단에서 정해요): 근무표에 따로 없으면 그 요일은 비번. 그날 직접 고르면 그게 우선이에요
+  const fixedOff = (cfgD?.exists() && cfgD.data().fixedOff) || {};
+  const isFixedOff = (uid, ds) => (fixedOff[uid] || []).includes(dowOf(ds));
+  const eff = (uid, ds) => holi(ds) ? '' : offOf(uid, ds) || cur.picks[uid]?.[ds] || (isFixedOff(uid, ds) ? '비번' : '') || prevPick(uid, ds);
   const late = new Date() > deadline, locked = !!cur.ordered;
   const canEdit = (uid) => canMealAll() || (!locked && !late && uid === me.uid) || (!locked && !late && !isCommon());
   const cnt = (ds) => { const c = { 밥: 0, 샐러드: 0, 샌드위치: 0, '안 먹음': 0, 비번: 0, 연차: 0, 반차: 0, 미정: 0 }; list.forEach((p) => { const v = eff(p.uid, ds); c[v || '미정'] = (c[v || '미정'] || 0) + 1; }); return c; };
@@ -6315,7 +6318,7 @@ async function renderMeal() {
       ${list.map((p) => `<tr${p.uid === me.uid ? ' class="meRow"' : ''}><td><b>${esc(p.name)}</b></td>${dates.map((ds) => { const off = offOf(p.uid, ds), v = eff(p.uid, ds);
         if (holi(ds)) return '<td class="muted">휴진</td>';
         if (off) return `<td><span class="mchip m-off">${off}</span></td>`;
-        return `<td><select class="mchip ${cls[v] || 'm-none'}" data-mu="${p.uid}" data-md="${ds}" ${canEdit(p.uid) ? '' : 'disabled'}><option value="">선택</option>${MEAL_OPTS.map((o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select></td>`; }).join('')}
+        return `<td><select class="mchip ${cls[v] || 'm-none'}" data-mu="${p.uid}" data-md="${ds}" ${canEdit(p.uid) ? '' : 'disabled'}><option value="">선택</option>${[...MEAL_OPTS, ...(isFixedOff(p.uid, ds) || v === '비번' ? ['비번'] : [])].map((o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>${isFixedOff(p.uid, ds) ? '<div class="muted xs">고정 비번</div>' : ''}</td>`; }).join('')}
         <td><input type="checkbox" data-mok="${p.uid}" ${cur.ok[p.uid] ? 'checked' : ''} ${canEdit(p.uid) ? '' : 'disabled'}></td></tr>`).join('')}
     </table></div>
     <p class="muted sm">근무표에 <b>비번·연차·반차</b>가 있는 날은 자동으로 빠져요(승인된 것만). 다른 사람 칸도 마감 전까지 바꿀 수 있어요.</p></section>
@@ -6352,14 +6355,16 @@ async function renderMeal() {
   document.getElementById('mlUnlock')?.addEventListener('click', async () => { await setDoc(ref, { ordered: false }, { merge: true }); go('meal', { wk }); });
   document.getElementById('mlCfg')?.addEventListener('click', () => {
     const box = document.getElementById('mlCfgBox');
-    box.innerHTML = `<section class="card"><h2>👥 식사 명단</h2><p class="muted sm">체크한 사람만 주문표에 나와요. ▲▼로 순서를 바꿔요.</p><div id="mlPeople"></div><div class="row"><button class="primary" id="mlCfgSave">명단 저장</button></div></section>`;
-    let order = [...uids, ...people.filter((p) => !uids.includes(p.uid)).map((p) => p.uid)], on = new Set(uids);
-    const draw = () => { document.getElementById('mlPeople').innerHTML = order.map((u, i) => { const p = people.find((x) => x.uid === u); return p ? `<div class="row"><label class="chk"><input type="checkbox" data-mc="${u}" ${on.has(u) ? 'checked' : ''}> ${esc(p.name)}</label><button class="ghost xs" data-mup="${i}">▲</button><button class="ghost xs" data-mdn="${i}">▼</button></div>` : ''; }).join('');
+    box.innerHTML = `<section class="card"><h2>👥 식사 명단</h2><p class="muted sm">체크한 사람만 주문표에 나와요. ▲▼로 순서를 바꿔요. 비번 요일이 정해진 사람은 '고정 비번'을 고르면 그 요일은 자동으로 비번이 돼요(그날만 바꾸려면 주문표에서 직접 고르면 돼요).</p><div id="mlPeople"></div><div class="row"><button class="primary" id="mlCfgSave">명단 저장</button></div></section>`;
+    let order = [...uids, ...people.filter((p) => !uids.includes(p.uid)).map((p) => p.uid)], on = new Set(uids); const fx = { ...fixedOff };
+    const draw = () => { document.getElementById('mlPeople').innerHTML = order.map((u, i) => { const p = people.find((x) => x.uid === u); return p ? `<div class="row"><label class="chk"><input type="checkbox" data-mc="${u}" ${on.has(u) ? 'checked' : ''}> ${esc(p.name)}</label><button class="ghost xs" data-mup="${i}">▲</button><button class="ghost xs" data-mdn="${i}">▼</button>
+        <select data-mf="${u}" class="sm"><option value="">고정 비번 없음</option>${[[1, '월'], [2, '화'], [3, '수'], [5, '금']].map(([d, l]) => `<option value="${d}" ${(fx[u] || []).includes(d) ? 'selected' : ''}>매주 ${l}요일 비번</option>`).join('')}</select></div>` : ''; }).join('');
+      box.querySelectorAll('[data-mf]').forEach((sl) => sl.onchange = () => { if (sl.value) fx[sl.dataset.mf] = [+sl.value]; else delete fx[sl.dataset.mf]; });
       box.querySelectorAll('[data-mc]').forEach((c) => c.onchange = () => { c.checked ? on.add(c.dataset.mc) : on.delete(c.dataset.mc); });
       box.querySelectorAll('[data-mup]').forEach((b) => b.onclick = () => { const i = +b.dataset.mup; if (i) { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw(); } });
       box.querySelectorAll('[data-mdn]').forEach((b) => b.onclick = () => { const i = +b.dataset.mdn; if (i < order.length - 1) { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw(); } }); };
     draw(); box.scrollIntoView({ behavior: 'smooth' });
-    document.getElementById('mlCfgSave').onclick = async () => { await setDoc(doc(db, 'meals', '_config'), { uids: order.filter((u) => on.has(u)), updatedAt: serverTimestamp(), updatedBy: me.name }); toast('명단을 저장했어요'); go('meal', { wk }); };
+    document.getElementById('mlCfgSave').onclick = async () => { await setDoc(doc(db, 'meals', '_config'), { uids: order.filter((u) => on.has(u)), fixedOff: fx, updatedAt: serverTimestamp(), updatedBy: me.name }); toast('명단을 저장했어요'); go('meal', { wk }); };
   });
 }
 async function renderLab() {
