@@ -6753,10 +6753,23 @@ async function renderMeal() {
   const sch = {}; rest.slice(4).forEach((x, i) => { sch[months[i]] = x?.exists() ? x.data() : {}; });
   const cur = curD?.exists() ? curD.data() : {}; cur.picks ||= {}; cur.ok ||= {};
   // 명단: 저장된 명단 → 없으면 재직 중인 전 직원(조직도 순서)
-  const people = (await loadPeople()).filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
-  const ord = orgOrder(await loadOrg()); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
+  // 직원 명부는 관리자·총괄실장·원장만 읽을 수 있어요 → 그 사람들이 열 때 명단 이름을 식사 설정에 같이 저장해 두고,
+  // 다른 직원·공용 PC·팀장은 그 저장본(없으면 근무표 명단)을 써요
+  const cfg = cfgD?.exists() ? cfgD.data() : {};
+  const fullRead = ['admin', 'chief', 'doctor'].includes(me.role);
+  let people = null;
+  if (fullRead) people = await loadPeople().then((ps) => ps.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common')).catch(() => null);
+  if (people && canApprove()) {
+    const snap = people.map((p) => ({ uid: p.uid, name: p.name || '', part: isPart(p) ? true : false }));
+    if (JSON.stringify(snap) !== JSON.stringify(cfg.people || [])) setDoc(doc(db, 'meals', '_config'), { people: snap }, { merge: true }).catch(() => {});
+  }
+  if (!people) {
+    const fromSch = []; Object.values(sch).forEach((sd) => (sd.people || []).forEach((x) => { if (x?.uid && !fromSch.some((y) => y.uid === x.uid)) fromSch.push({ uid: x.uid, name: x.name || '' }); }));
+    people = (cfg.people?.length ? cfg.people : fromSch).map((x) => ({ ...x, partTime: !!x.part }));
+  }
+  const ord = orgOrder(await loadOrg().catch(() => ({}))); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
   people.sort((a, b) => rk(a.name) - rk(b.name));
-  let uids = cfgD?.exists() ? (cfgD.data().uids || []) : people.filter((p) => !isPart(p)).map((p) => p.uid);
+  let uids = cfg.uids ? cfg.uids : people.filter((p) => !isPart(p)).map((p) => p.uid);
   const list = uids.map((u) => people.find((p) => p.uid === u)).filter(Boolean);
   // 비번·연차·반차인 날은 식사 안 해요 (반차도 보통 안 먹어요). 아직 열어 보지 않은 달은 근무표의 고정 비번도 반영해요
   const fixedS = await loadFixedOff();
@@ -6829,7 +6842,7 @@ async function renderMeal() {
       box.querySelectorAll('[data-mup]').forEach((b) => b.onclick = () => { const i = +b.dataset.mup; if (i) { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw(); } });
       box.querySelectorAll('[data-mdn]').forEach((b) => b.onclick = () => { const i = +b.dataset.mdn; if (i < order.length - 1) { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw(); } }); };
     draw(); box.scrollIntoView({ behavior: 'smooth' });
-    document.getElementById('mlCfgSave').onclick = async () => { await setDoc(doc(db, 'meals', '_config'), { uids: order.filter((u) => on.has(u)), updatedAt: serverTimestamp(), updatedBy: me.name }); toast('명단을 저장했어요'); go('meal', { wk }); };
+    document.getElementById('mlCfgSave').onclick = async () => { await setDoc(doc(db, 'meals', '_config'), { uids: order.filter((u) => on.has(u)), people: people.map((p) => ({ uid: p.uid, name: p.name || '', part: isPart(p) ? true : false })), updatedAt: serverTimestamp(), updatedBy: me.name }); toast('명단을 저장했어요'); go('meal', { wk }); };
   });
 }
 async function renderLab() {
