@@ -298,7 +298,7 @@ service cloud.firestore {
     match /meals/{id} {
       allow read: if active();
       allow write: if id == '_config' ? hasRole(['admin', 'chief'])
-        : (hasRole(['admin', 'chief', 'common'])
+        : (hasRole(['admin', 'chief', 'common']) || (staffOnly() && me().get('dept', '').matches('.*(고객지원|데스크).*'))
           || (staffOnly() && (resource == null || resource.data.get('ordered', false) != true) && request.resource.data.get('ordered', false) != true));
     }
     // 인사·급여 PIN(해시): 본인만 읽고 정하기, 원장은 초기화(삭제)만

@@ -6749,7 +6749,10 @@ const MEAL_OPTS = ['밥', '샐러드', '샌드위치', '안 먹음'];
 const MEAL_DOW = [1, 2, 3, 5];   // 월·화·수·금 (목요일은 다른 메뉴)
 const mondayOf = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 const mealOrderWeek = () => { const m = mondayOf(new Date()); m.setDate(m.getDate() + 7); return ymd(m); };   // 월요일마다 다음 주 주문으로 넘어가요
-const canMealAll = () => ['admin', 'chief', 'common'].includes(me?.role);
+// 식사 업체 주문·마감 뒤 수정: 관리자·총괄실장·공용 PC, 그리고 고객지원팀(데스크) 직원
+// 데스크 여부는 직원 명부의 부서(dept, 조직도를 저장할 때 맞춰져요) — 권한 규칙도 같은 기준이에요
+const isDeskStaff = () => /고객지원|데스크/.test(me?.dept || '') || /고객지원|데스크/.test(me?.team || '');
+const canMealAll = () => ['admin', 'chief', 'common'].includes(me?.role) || isDeskStaff();
 async function renderMeal() {
   const wk = sub?.wk || mealOrderWeek();
   const mon = new Date(wk + 'T00:00:00');
@@ -6777,7 +6780,9 @@ async function renderMeal() {
     const fromSch = []; Object.values(sch).forEach((sd) => (sd.people || []).forEach((x) => { if (x?.uid && !fromSch.some((y) => y.uid === x.uid)) fromSch.push({ uid: x.uid, name: x.name || '' }); }));
     people = (cfg.people?.length ? cfg.people : fromSch).map((x) => ({ ...x, partTime: !!x.part }));
   }
-  const ord = orgOrder(await loadOrg().catch(() => ({}))); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
+  const orgM = await loadOrg().catch(() => ({}));
+  if (me.role === 'admin' && orgM.groups?.length) syncUserTeams(orgM.groups).catch(() => {});
+  const ord = orgOrder(orgM); const rk = (n) => { const i = ord.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
   people.sort((a, b) => rk(a.name) - rk(b.name));
   let uids = cfg.uids ? cfg.uids : people.filter((p) => !isPart(p)).map((p) => p.uid);
   const list = uids.map((u) => people.find((p) => p.uid === u)).filter(Boolean);
