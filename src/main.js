@@ -776,6 +776,16 @@ function tenure(hire) {
   const y = Math.floor(m / 12), r = m % 12;
   return y ? `${y}년${r ? ` ${r}개월` : ''}` : `${r}개월`;
 }
+// 전 직원 이름 명단: 직원 명부를 다 읽을 수 있는 사람(관리자·총괄실장·원장)은 명부에서,
+// 그 밖의 사람(팀장·직원)은 관리자·총괄실장이 저장해 둔 이름 명단(식사 설정) → 없으면 이번 달 근무표 명단에서
+async function loadRoster() {
+  if (['admin', 'chief', 'doctor'].includes(me.role)) return (await loadPeople()).filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
+  const cf = await getDoc(doc(db, 'meals', '_config')).catch(() => null);
+  const ps = cf?.exists() ? cf.data().people || [] : [];
+  if (ps.length) return ps.map((x) => ({ ...x, partTime: !!x.part }));
+  const sc = await getDoc(doc(db, 'schedules', ymd(new Date()).slice(0, 7))).catch(() => null);
+  return (sc?.exists() ? sc.data().people || [] : []).map((x) => ({ uid: x.uid, name: x.name || '' }));
+}
 async function loadPeople(all = false) {
   const col = collection(db, 'users');
   const q = me.role === 'leader' ? query(col, where('team', '==', me.team || '')) : col;
@@ -6614,7 +6624,7 @@ function bindRoutines(after) {
 }
 async function renderRoutine() {
   const { list, done, ctx } = await loadRoutines();
-  const people = (await loadPeople().catch(() => [])).filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
+  const people = await loadRoster().catch(() => []);
   const editing = sub?.edit !== undefined ? (list.find((r) => r.id === sub.edit) || { freq: 'daily', dows: [] }) : null;
   const group = (f, l) => { const xs = list.filter((r) => r.freq === f); return xs.length ? `<div class="rGroup rg-${f}"><h4 class="rgHead">${l} <small>${xs.length}개</small></h4>${xs.map((r, i) => `<div class="row between rEdit"><span>${canRoutine() ? `<span class="rMove"><button class="ghost xs" data-rup="${r.id}" ${i ? '' : 'disabled'} title="위로">▲</button><button class="ghost xs" data-rdn="${r.id}" ${i < xs.length - 1 ? '' : 'disabled'} title="아래로">▼</button></span>` : ''}<b>${esc(r.title)}</b> <small class="muted">${freqLabel(r)} · ${r.who ? esc(r.who) : '전직원'}${r.backup?.name ? ` (부재 시 ${esc(r.backup.name)}${r.backup2?.name ? ` → ${esc(r.backup2.name)}` : ''})` : ''}</small></span>${canRoutine() ? `<span class="row"><button class="ghost sm" data-red="${r.id}">수정</button><button class="ghost sm" data-rdel="${r.id}">삭제</button></span>` : ''}</div>`).join('')}</div>` : ''; };
   shell(`
