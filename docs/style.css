@@ -1127,3 +1127,7 @@ select.mchip { appearance: auto; cursor: pointer; }
 .ptD.off { background: #fde2e2; border-color: #e99; color: #a33; } .ptD.closed { background: #f2f2f2; color: #bbb; }
 .mini3 .kpi { padding: .3rem .6rem; } .mini3 .kpi b { font-size: 1rem; }
 .ln em.wt { border: 1.5px dashed #64748b; border-radius: 4px; padding: 0 .25rem; opacity: .85; }
+/* 5분 잠금: 내용 부분만 가려요 (위·왼쪽 메뉴는 보이고 눌러져요) */
+main { position: relative; }
+.pinCover.inMain { position: absolute; inset: 0; z-index: 50; align-items: flex-start; border-radius: 12px; min-height: 60vh; }
+.pinCover.inMain .pinGate { position: sticky; top: 18vh; margin-top: 12vh; }

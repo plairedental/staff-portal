@@ -563,14 +563,15 @@ async function fillToday() {
 let hrUnlockedAt = 0;   // 마지막으로 손댄 시각 (입력·클릭할 때마다 새로 고쳐요)
 const HR_IDLE = 5 * 60 * 1000;
 ['keydown', 'pointerdown', 'input', 'wheel'].forEach((ev) => document.addEventListener(ev, () => { if (hrUnlockedAt && !document.getElementById('pinCover')) hrUnlockedAt = Date.now(); }, { passive: true, capture: true }));
-// 5분 동안 아무것도 안 하면 화면 위에 잠금막을 덮어요. 쓰던 글은 그대로 남고, PIN을 넣으면 이어서 써요
+// 5분 동안 아무것도 안 하면 내용 부분에만 잠금막을 덮어요(위·왼쪽 메뉴는 그대로 쓸 수 있어요). 쓰던 글은 그대로 남고, PIN을 넣으면 이어서 써요
 setInterval(() => {
   if (!me || !hrUnlockedAt || document.getElementById('pinCover')) return;
   if (catOf(curKey())?.key !== 'hr' || Date.now() - hrUnlockedAt < HR_IDLE) return;
-  const c = document.createElement('div'); c.id = 'pinCover'; c.className = 'pinCover';
-  c.innerHTML = `<div class="pinGate card"><div class="pinIcon">🔒</div><h3>잠시 자리를 비웠나요?</h3><p class="sm">5분 동안 움직임이 없어서 가렸어요. 쓰던 내용은 그대로 있어요.</p>
+  const host = document.querySelector('main') || document.body;
+  const c = document.createElement('div'); c.id = 'pinCover'; c.className = 'pinCover' + (host === document.body ? '' : ' inMain');
+  c.innerHTML = `<div class="pinGate card"><div class="pinIcon">🔒</div><h3>잠시 자리를 비웠나요?</h3><p class="sm">5분 동안 움직임이 없어서 가렸어요. 쓰던 내용은 그대로 있어요.<br><span class="muted">다른 메뉴는 위쪽·왼쪽에서 바로 눌러도 돼요.</span></p>
     <input type="password" id="pcPin" class="pinIn" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN"><button class="primary" id="pcGo">계속하기</button><p id="pcMsg" class="sm neg"></p></div>`;
-  document.body.appendChild(c);
+  host.appendChild(c);
   const tryIt = async () => {
     const pd = await getDoc(doc(db, 'pins', me.uid)).catch(() => null);
     if (pd?.exists() && (await pinHash(document.getElementById('pcPin').value.trim())) === pd.data().h) { c.remove(); hrUnlockedAt = Date.now(); }
