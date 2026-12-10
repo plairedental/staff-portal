@@ -802,6 +802,11 @@ async function renderHr() {
   const roster = people.filter((p) => p.status === 'roster');
   const staff = people.filter((p) => p.status === 'active' || p.status === 'roster');
   const order = orgOrder(await loadOrg());
+  // 연봉: 관리자만 (salaries)
+  const sal = {}; if (me.role === 'admin') (await getDocs(collection(db, 'salaries')).catch(() => ({ docs: [] }))).docs.forEach((d) => { sal[d.id] = d.data(); });
+  const annOf = (p) => num(sal[p.uid]?.annual) || 0;
+  const salCell = (p) => annOf(p) ? `${comma(annOf(p))}원<br><small class="muted">월 ${comma(Math.round(annOf(p) / 12))}</small>`
+    : isPart(p) ? '<span class="muted sm">파트타임</span>' : '<span class="muted">-</span>';
   const rankOf = (n) => { const i = order.findIndex((o) => o.name === n); return i < 0 ? 999 : i; };
   const shown = (sub?.showAll ? staff : staff.filter((p) => (p.work || '재직') !== '퇴사'))
     .sort((a, b) => rankOf(a.name) - rankOf(b.name) || a.name.localeCompare(b.name, 'ko'));
@@ -835,14 +840,16 @@ async function renderHr() {
       <div class="row between"><h2>직원 ${shown.length}명${roster.length ? ` <span class="muted sm">(미가입 ${roster.length})</span>` : ''}</h2>
         <label class="sm"><input type="checkbox" id="showAll" ${sub?.showAll ? 'checked' : ''}> 퇴사자 포함</label></div>
       <div class="tbl"><table class="staffT">
-        <tr><th>이름</th><th>직무</th><th>팀</th><th>역할</th><th>입사일</th><th>근속기간</th><th>총 경력</th><th>상태</th>${can.editHr() ? '<th></th>' : ''}</tr>
+        <tr><th>이름</th><th>직무</th><th>팀</th><th>역할</th><th>입사일</th><th>근속기간</th><th>총 경력</th>${me.role === 'admin' ? '<th class="num">연봉</th>' : ''}<th>상태</th>${can.editHr() ? '<th></th>' : ''}</tr>
         ${shown.map((p) => `<tr>
           <td><a href="#" data-p="${p.uid}"><b>${esc(p.name)}</b></a></td>
           <td>${esc(p.job || '-')}</td><td>${esc(p.team || '-')}</td><td><span class="tag">${ROLES[p.role] || '직원'}</span></td>
-          <td>${p.hireDate || '<span class="muted">-</span>'}</td><td>${tenure(p.hireDate)}</td><td>${p.hireDate || p.careerPrior ? ymStr(careerMonths(p)) : '<span class="muted">-</span>'}</td>
+          <td>${p.hireDate || '<span class="muted">-</span>'}</td><td>${tenure(p.hireDate)}</td><td>${p.hireDate || p.careerPrior ? ymStr(careerMonths(p)) : '<span class="muted">-</span>'}</td>${me.role === 'admin' ? `<td class="num nowrap">${salCell(p)}</td>` : ''}
           <td>${p.status === 'roster' ? '<span class="tag gray">미가입</span>' : ''}${(p.work && p.work !== '재직') ? ` <span class="tag gray">${esc(p.work)}</span>` : ''}</td>
           ${can.editHr() ? `<td class="nowrap"><button data-p="${p.uid}" class="ghost sm">✏️ 수정</button>${p.uid !== me.uid ? `<button data-delp="${p.uid}" class="ghost sm danger">🗑️ 삭제</button>` : ''}</td>` : ''}
         </tr>`).join('') || '<tr><td colspan="8" class="muted">아직 직원이 없어요.</td></tr>'}
+        ${me.role === 'admin' && shown.some(annOf) ? (() => { const on = shown.filter((p) => (p.work || '재직') !== '퇴사' && annOf(p)); const tot = on.reduce((a, p) => a + annOf(p), 0);
+          return `<tr class="sumRow"><td colspan="7"><b>연봉 합계</b> <span class="muted sm">(재직 중 · 연봉 입력된 ${on.length}명)</span></td><td class="num nowrap"><b>${comma(tot)}원</b><br><small class="muted">월 ${comma(Math.round(tot / 12))}</small></td><td colspan="${can.editHr() ? 2 : 1}"></td></tr>`; })() : ''}
       </table></div>
       <p class="muted sm">조직도 순서로 보여요. 퇴사한 직원은 삭제보다 재직상태를 "퇴사"로 바꾸는 걸 권해요.</p>
     </section>`);
