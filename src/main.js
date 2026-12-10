@@ -4626,7 +4626,7 @@ async function renderOffReq() {
         other[mo] = { cells: s2?.exists() ? (s2.data().cells?.[me.uid] || {}) : {}, days: r2?.exists() ? (r2.data().days || {}) : {} }; }
       const taken = week.filter((x) => { const mo = `${x.getFullYear()}-${pad(x.getMonth() + 1)}`, dd = String(x.getDate());
         const src = mo === month ? { cells: sch.cells[me.uid] || {}, days: mine.days || {} } : other[mo];
-        return codeOf(src.cells[dd]) === '비번' || ['대기', '승인'].includes(src.days[dd]); });
+        return isOff(codeOf(src.cells[dd])) || ['대기', '승인'].includes(src.days[dd]); });
       if (taken.length) { const t = taken[0]; return alert(`비번은 한 주(월~토)에 1개만 신청할 수 있어요.\n이번 주에는 ${t.getMonth() + 1}/${t.getDate()}에 이미 비번이 있어요. 바꾸려면 그 날을 먼저 눌러 취소해 주세요.`); }
     }
     if (cur !== '대기') { const w = groupClash(me.uid, +d); if (w.length && !confirm(`업무가 겹치는 사람이 그날 쉬어요.\n${w.join('\n')}\n\n그래도 신청할까요? (승인할 때 확인돼요)`)) return; }
@@ -5147,7 +5147,7 @@ async function renderLeaveAll() {
         if (o.start <= (l.end || l.start) && (o.end || o.start) >= l.start) out.push(`<b>${esc(g.name)}</b> 묶음의 ${esc(o.name)} 님 ${o.start}${o.end && o.end !== o.start ? '~' + o.end : ''} ${esc(o.type)} (${o.status === '승인' ? '승인됨' : '신청 중'})`); });
       dayRange(l.start, l.end || l.start).forEach((ds) => { const info = offInfo[ds.slice(0, 7)]; if (!info) return; const dd = String(+ds.slice(8));
         g.uids.filter((u) => u !== l.uid).forEach((u) => {
-          if (codeOf(info.cells[u]?.[dd]) === '비번') out.push(`<b>${esc(g.name)}</b> 묶음의 ${esc(info.reqs.find((r) => r.uid === u)?.name || people.find((p) => p.uid === u)?.name || '')} 님 ${ds} 비번 (승인됨)`);
+          if (isOff(codeOf(info.cells[u]?.[dd]))) out.push(`<b>${esc(g.name)}</b> 묶음의 ${esc(info.reqs.find((r) => r.uid === u)?.name || people.find((p) => p.uid === u)?.name || '')} 님 ${ds} 비번 (승인됨)`);
           const rq = info.reqs.find((r) => r.uid === u && r.days?.[dd] === '대기'); if (rq) out.push(`<b>${esc(g.name)}</b> 묶음의 ${esc(rq.name)} 님 ${ds} 비번 (신청 중)`); }); });
     });
     return [...new Set(out)]; };
@@ -5160,7 +5160,7 @@ async function renderLeaveAll() {
   const colorOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { colorOf[m.name] = m.color || ''; }));
   const [calSch, calReq] = await Promise.all([getDoc(doc(db, 'schedules', calM)).catch(() => null), getDocs(query(collection(db, 'offReqs'), where('month', '==', calM))).catch(() => ({ docs: [] }))]);
   const offs = [];
-  if (calSch?.exists()) { const cd = calSch.data(); Object.entries(cd.cells || {}).forEach(([u, days]) => Object.entries(days).forEach(([d, c]) => { if (codeOf(c) === '비번') offs.push({ name: (cd.people || []).find((p) => p.uid === u)?.name || people.find((p) => p.uid === u)?.name || '', date: `${calM}-${pad(d)}`, ok: true }); })); }
+  if (calSch?.exists()) { const cd = calSch.data(); Object.entries(cd.cells || {}).forEach(([u, days]) => Object.entries(days).forEach(([d, c]) => { if (isOff(codeOf(c))) offs.push({ sfx: SUFFIX[codeOf(c)] || '', name: (cd.people || []).find((p) => p.uid === u)?.name || people.find((p) => p.uid === u)?.name || '', date: `${calM}-${pad(d)}`, ok: true }); })); }
   calReq.docs.forEach((x) => { const r = x.data(); Object.entries(r.days || {}).forEach(([d, v]) => { if (v === '대기') offs.push({ name: r.name, date: `${calM}-${pad(d)}`, ok: false }); }); });
   const calExtra = { offs, colorOf, look: personLook(org) };
   const rows = people.filter((p) => !noLeave(p, tm)).map((p) => ({ p, b: balanceOf(p, leaves) }))
@@ -5242,7 +5242,7 @@ function leaveCalendar(leaves, cal, extra = {}) {
         // 근무표처럼 줄로 나눠 이름만: 연차 줄(반차는 (오전)/(오후)) · 비번 줄
         const sfx = { '오전반차': '(오전)', '오후반차': '(오후)', '연차': '' };
         const lv = [...on].sort((a, b) => look.byName(a.name, b.name)).map((l) => `<em class="${l.status === '승인' ? '' : 'wt'} ${look.cls(l.name)}" title="${esc(l.name)} ${esc(l.type)} · ${l.status}">${esc(l.name)}${sfx[l.type] ?? `(${esc(l.type)})`}</em>`).join('');
-        const of = (extra.offs || []).filter((o) => o.date === ds).sort((a, b) => look.byName(a.name, b.name)).map((o) => `<em class="${o.ok ? '' : 'wt'} ${look.cls(o.name)}" title="${esc(o.name)} 비번 · ${o.ok ? '승인' : '신청 중'}">${esc(o.name)}</em>`).join('');
+        const of = (extra.offs || []).filter((o) => o.date === ds).sort((a, b) => look.byName(a.name, b.name)).map((o) => `<em class="${o.ok ? '' : 'wt'} ${look.cls(o.name)}" title="${esc(o.name)} 비번 · ${o.ok ? '승인' : '신청 중'}">${esc(o.name)}${o.sfx || ''}</em>`).join('');
         return (lv ? `<div class="ln l-연차"><span>연차</span>${lv}</div>` : '') + (of ? `<div class="ln l-비번"><span>비번</span>${of}</div>` : '');
       })()}</div>`);
   }
@@ -5722,8 +5722,11 @@ async function renderMySlips(adminMode) {
 // 우리 치과 근무표 형식: 그날 '연차' / '비번(주휴)' / '야간빠짐(월요일 야간 오프)' 인 사람을 표시
 const LEGACY = { '휴무': '비번', '야간': '야간빠짐', '오전': '오전반차', '오후': '오후반차', '시간차': '반차' };
 const codeOf = (c) => LEGACY[c] || c || '';
-const LINES = [['연차', ['연차', '오전반차', '오후반차', '반차', ...LEAVE_KINDS.slice(3)]], ['비번', ['비번']], ['야간빠짐', ['야간빠짐']]];
-const SUFFIX = { '오전반차': '(오전)', '오후반차': '(오후)', '반차': '(반)' };
+// 오전비번·오후비번: 비번을 반나절씩 나눠 쓰는 날 (근무표에서 관리자·총괄실장만 넣어요)
+const HALF_OFF = ['오전비번', '오후비번'];
+const isOff = (c) => c === '비번' || HALF_OFF.includes(c);
+const LINES = [['연차', ['연차', '오전반차', '오후반차', '반차', ...LEAVE_KINDS.slice(3)]], ['비번', ['비번', ...HALF_OFF]], ['야간빠짐', ['야간빠짐']]];
+const SUFFIX = { '오전반차': '(오전)', '오후반차': '(오후)', '반차': '(반)', '오전비번': '(오전)', '오후비번': '(오후)' };
 const HOLIDAYS = {
   '2026-01-01': '신정', '2026-02-16': '설날', '2026-02-17': '설날', '2026-02-18': '설날', '2026-03-01': '삼일절', '2026-03-02': '대체공휴일',
   '2026-05-05': '어린이날', '2026-05-24': '부처님 오신 날', '2026-05-25': '대체공휴일', '2026-06-03': '지방선거', '2026-06-06': '현충일',
@@ -5817,14 +5820,14 @@ async function renderSchedule() {
     shell(`${head}
       <div class="calWrap"><table class="cal"><tr>${'일월화수목금토'.split('').map((w, i) => `<th class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</th>`).join('')}</tr>
         ${Array.from({ length: cells.length / 7 }, (_, w) => `<tr>${cells.slice(w * 7, w * 7 + 7).map(dayHtml).join('')}</tr>`).join('')}</table></div>
-      <div class="legend sm"><span class="ln l-연차"><span>연차</span></span> (오전)=오전반차 0.4일 (오후)=오후반차 0.6일 <span class="ln l-비번"><span>비번</span></span> 주휴 <span class="ln l-야간빠짐"><span>야간빠짐</span></span> 월요일 야간 오프 · ${anyColor ? '이름 색은 조직도에서 정한 업무 그룹 색이에요' : '<em class="t-senior">고년차</em> <em class="t-junior">저년차</em>'}
+      <div class="legend sm"><span class="ln l-연차"><span>연차</span></span> (오전)=오전반차 0.4일 (오후)=오후반차 0.6일 <span class="ln l-비번"><span>비번</span></span> 주휴 (비번 줄의 (오전)·(오후)=반나절 비번) <span class="ln l-야간빠짐"><span>야간빠짐</span></span> 월요일 야간 오프 · ${anyColor ? '이름 색은 조직도에서 정한 업무 그룹 색이에요' : '<em class="t-senior">고년차</em> <em class="t-junior">저년차</em>'}
         ${editor ? ' · <b>날짜를 누르면 쉬는 사람을 넣을 수 있어요.</b>' : ''}</div>`);
   } else {
     let stamp = sub?.stamp ?? '비번';
     const DOW = '일월화수목금토';
-    const STAMPS2 = [['', '근무'], ['비번', '비번'], ['연차', '연차'], ['오전반차', '오전반차'], ['오후반차', '오후반차'], ['야간빠짐', '야간빠짐']];
-    const SHORT = { '야간빠짐': '야간', '오전반차': '오전', '오후반차': '오후' };
-    const cellHtml = (uid, d) => { const c = codeOf(data.cells[uid]?.[d]); return `<td data-u="${uid}" data-d="${d}" title="${esc(c)}" class="c ${c ? (['비번', '연차', '오전반차', '오후반차', '야간빠짐', '반차'].includes(c) ? 'k-' + c : 'k-etc') : ''} ${new Date(y, m - 1, d).getDay() === 0 ? 'sun' : ''} ${hol(d) ? 'hol' : ''}">${SHORT[c] || (c.length > 3 ? c.slice(0, 2) : c)}</td>`; };
+    const STAMPS2 = [['', '근무'], ['비번', '비번'], ['오전비번', '오전비번'], ['오후비번', '오후비번'], ['연차', '연차'], ['오전반차', '오전반차'], ['오후반차', '오후반차'], ['야간빠짐', '야간빠짐']];
+    const SHORT = { '야간빠짐': '야간', '오전반차': '오전', '오후반차': '오후', '오전비번': '비전', '오후비번': '비후' };
+    const cellHtml = (uid, d) => { const c = codeOf(data.cells[uid]?.[d]); return `<td data-u="${uid}" data-d="${d}" title="${esc(c)}" class="c ${c ? (['비번', '연차', '오전반차', '오후반차', '야간빠짐', '반차'].includes(c) ? 'k-' + c : isOff(c) ? 'k-비번' : 'k-etc') : ''} ${new Date(y, m - 1, d).getDay() === 0 ? 'sun' : ''} ${hol(d) ? 'hol' : ''}">${SHORT[c] || (c.length > 3 ? c.slice(0, 2) : c)}</td>`; };
     let lastG = null;
     const rows = data.people.map((p) => {
       const g = groupOf(p.name);
@@ -5880,7 +5883,8 @@ async function renderSchedule() {
   document.getElementById('next').onclick = () => go('work', { tab: 'schedule', ...cur, month: shift(1) });
   document.getElementById('saveSeed')?.addEventListener('click', async () => { await saveAll(); toast('저장했어요'); go('work', { tab: 'schedule', ...cur }); });
 
-  // 달력에서 날짜 누르면 편집 창
+  // 달력에서 날짜 누르면 편집 창 (마지막에 고른 종류를 기억해요)
+  let dStamp = '연차';
   if (editor && mode === 'cal') $app.querySelectorAll('td.cd[data-day]').forEach((td) => td.onclick = () => {
     const d = Number(td.dataset.day);
     const dw = '일월화수목금토'[new Date(y, m - 1, d).getDay()];
@@ -5889,15 +5893,21 @@ async function renderSchedule() {
     const w = document.createElement('div'); w.className = 'modal';
     const groups = [];
     data.people.forEach((p) => { const g = groupOf(p.name).group; let x = groups.find((q) => q.g === g); if (!x) groups.push(x = { g, ps: [] }); x.ps.push(p); });
+    const DCODES = [['연차', '연차', '종일'], ['오전반차', '오전반차', '0.4일'], ['오후반차', '오후반차', '0.6일'], ['비번', '비번', '종일'], ['오전비번', '오전 비번', '반나절'], ['오후비번', '오후 비번', '반나절'], ['야간빠짐', '야간빠짐', '월 야간'], ['', '근무로 되돌리기', '']];
+    const lineOf = (c) => (LINES.find((l) => l[1].includes(c)) || ['기타'])[0];
+    const SHORTL = { '오전반차': '오전반차', '오후반차': '오후반차', '오전비번': '오전비번', '오후비번': '오후비번' };
     const drawM = () => {
-      w.innerHTML = `<div class="modalBox">
+      const summ = DCODES.filter(([c]) => c).map(([c, l]) => { const ns = data.people.filter((p) => sel[p.uid] === c).map((p) => esc(p.name)); return ns.length ? `<div><b class="ln l-${lineOf(c)}"><span>${l}</span></b> ${ns.join(', ')}</div>` : ''; }).join('');
+      w.innerHTML = `<div class="modalBox dayEd">
         <h2>${m}월 ${d}일 (${dw})</h2>
         <label class="sm">휴일 이름 (비우면 기본 공휴일)<input id="holName" value="${esc(data.holidays[d] || '')}" placeholder="${esc(HOLIDAYS[`${month}-${pad(d)}`] || '예: 원내 휴진, 여름휴가')}"></label>
-        ${[['연차', '연차 (종일)'], ['오전반차', '오전반차 (0.4일)'], ['오후반차', '오후반차 (0.6일)'], ['비번', '비번 (주휴)'], ['야간빠짐', '야간빠짐 (월요일 야간 오프)']].map(([code, label]) => `
-          <div class="pick"><b class="ln l-${LINES.find((l) => l[1].includes(code))[0]}"><span>${label}</span></b>
-            <div class="pickG">${groups.map((g) => `<div><small class="muted">${esc(g.g)}</small>${g.ps.map((p) => `<button data-p="${p.uid}" data-c="${code}" class="chip ${tierOf(p.name)} ${sel[p.uid] === code ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>`).join('')}</div></div>`).join('')}
+        <p class="sm"><b>① 종류를 고르고 ② 이름을 누르세요.</b> 같은 이름을 다시 누르면 근무로 돌아가요.</p>
+        <div class="dStamps">${DCODES.map(([c, l, h]) => `<button data-st="${c}" class="${dStamp === c ? 'on' : ''} ${c ? 'k-' + (isOff(c) ? '비번' : c) : ''}">${l}${h ? `<small>${h}</small>` : ''}</button>`).join('')}</div>
+        <div class="pickG">${groups.map((g) => `<div><small class="muted">${esc(g.g)}</small>${g.ps.map((p) => { const c = sel[p.uid]; return `<button data-p="${p.uid}" class="chip ${c ? 'k-' + (isOff(c) ? '비번' : ['연차', '오전반차', '오후반차', '야간빠짐'].includes(c) ? c : '반차') + ' set' : tierOf(p.name)}">${esc(p.name)}${c ? `<small> · ${esc(SHORTL[c] || c)}</small>` : ''}</button>`; }).join('')}</div>`).join('')}</div>
+        <div class="daySum">${summ || '<span class="muted sm">아직 쉬는 사람이 없어요.</span>'}</div>
         <div class="row"><button id="applyM" class="primary">저장</button><button id="closeM" class="ghost">닫기</button></div></div>`;
-      w.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { const { p, c } = b.dataset; sel[p] = sel[p] === c ? undefined : c; const hv = w.querySelector('#holName').value; drawM(); w.querySelector('#holName').value = hv; });
+      w.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => { dStamp = b.dataset.st; const hv = w.querySelector('#holName').value; drawM(); w.querySelector('#holName').value = hv; });
+      w.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { const p = b.dataset.p; sel[p] = !dStamp || sel[p] === dStamp ? undefined : dStamp; const hv = w.querySelector('#holName').value; drawM(); w.querySelector('#holName').value = hv; });
       w.querySelector('#closeM').onclick = () => w.remove();
       w.querySelector('#applyM').onclick = async () => {
         data.people.forEach((p) => { data.cells[p.uid] ||= {}; if (sel[p.uid]) data.cells[p.uid][d] = sel[p.uid]; else delete data.cells[p.uid][d]; });
@@ -6798,7 +6808,7 @@ async function renderMeal() {
   const fixedS = await loadFixedOff();
   const offOf = (uid, ds) => { const sd = sch[ds.slice(0, 7)] || {}; let c = codeOf(sd.cells?.[uid]?.[+ds.slice(8)]);
     if (!c && !sd.fixedApplied?.[uid] && (fixedS[uid] || []).includes(new Date(ds + 'T00:00:00').getDay())) c = '비번';
-    return ['비번', '연차'].includes(c) ? c : ['오전반차', '오후반차', '반차'].includes(c) ? '반차' : ''; };
+    return ['비번', '연차'].includes(c) ? c : HALF_OFF.includes(c) ? '비번' : ['오전반차', '오후반차', '반차'].includes(c) ? '반차' : ''; };
   // 기본값: 지난 주(없으면 그 전 주) 같은 요일에 고른 것
   const dowOf = (ds) => new Date(ds + 'T00:00:00').getDay();
   const prevPick = (uid, ds) => { for (const [k, pv] of prevs.entries()) { const pd = ymd(new Date(new Date(ds + 'T00:00:00').getTime() - 7 * (k + 1) * 86400000)); const v = pv.picks?.[uid]?.[pd]; if (MEAL_OPTS.includes(v)) return v; } return ''; };

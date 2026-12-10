@@ -1131,3 +1131,12 @@ select.mchip { appearance: auto; cursor: pointer; }
 main { position: relative; }
 .pinCover.inMain { position: absolute; inset: 0; z-index: 50; align-items: flex-start; border-radius: 12px; min-height: 60vh; }
 .pinCover.inMain .pinGate { position: sticky; top: 18vh; margin-top: 12vh; }
+/* 근무표 날짜 편집: 종류(도장) 고르고 이름 누르기 */
+.dayEd .dStamps { display: flex; flex-wrap: wrap; gap: .35rem; margin: .4rem 0 .8rem; }
+.dayEd .dStamps button { padding: .35rem .7rem; border-radius: 8px; font-size: .85rem; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.dayEd .dStamps button small { font-size: .65rem; opacity: .75; }
+.dayEd .dStamps button.on { outline: 3px solid var(--text); outline-offset: 1px; font-weight: 700; }
+.dayEd .chip.set { font-weight: 700; border-color: currentColor; }
+.dayEd .chip small { font-size: .7rem; font-weight: 400; }
+.dayEd .daySum { border-top: 1px solid var(--line, #e5e7eb); margin-top: .8rem; padding-top: .6rem; display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+.dayEd .daySum > div { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; } .dayEd .daySum .ln { flex: none; }
