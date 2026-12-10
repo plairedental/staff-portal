@@ -1140,3 +1140,6 @@ main { position: relative; }
 .dayEd .chip small { font-size: .7rem; font-weight: 400; }
 .dayEd .daySum { border-top: 1px solid var(--line, #e5e7eb); margin-top: .8rem; padding-top: .6rem; display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
 .dayEd .daySum > div { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; } .dayEd .daySum .ln { flex: none; }
+.schedLog .slog { border-top: 1px solid #eee; padding: .45rem 0; font-size: .85rem; }
+.schedLog .slogH { margin-bottom: .2rem; }
+.schedLog .slogC { display: flex; flex-wrap: wrap; gap: .2rem .9rem; color: #444; }

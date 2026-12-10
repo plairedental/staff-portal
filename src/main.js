@@ -4452,6 +4452,23 @@ async function loadLeaves() {
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => b.start.localeCompare(a.start));
 }
+// 근무표 변경 내역: schedules/_log_{달} 에 바뀐 칸을 남겨요 (관리자·총괄실장 근무표 아래에 보여요)
+async function logSched(month, before, after, people, how) {
+  const nm = (uid) => (people || []).find((p) => p.uid === uid)?.name || '';
+  const ch = [];
+  new Set([...Object.keys(before || {}), ...Object.keys(after || {})]).forEach((uid) => {
+    new Set([...Object.keys(before?.[uid] || {}), ...Object.keys(after?.[uid] || {})]).forEach((d) => {
+      const b = codeOf(before?.[uid]?.[d] || ''), a = codeOf(after?.[uid]?.[d] || '');
+      if (b !== a) ch.push({ d: Number(d), n: nm(uid), from: b, to: a });
+    });
+  });
+  if (!ch.length) return;
+  ch.sort((x, y) => x.d - y.d || x.n.localeCompare(y.n, 'ko'));
+  const ref = doc(db, 'schedules', '_log_' + month);
+  const cur = (await getDoc(ref).catch(() => null))?.data()?.items || [];
+  await setDoc(ref, { items: [...cur, { at: new Date().toISOString(), by: me.name || '', how, ch: ch.slice(0, 200) }].slice(-300) }).catch((e) => console.warn('근무표 내역', e));
+}
+const cloneCells = (c) => JSON.parse(JSON.stringify(c || {}));
 // 승인된 연차를 근무표에 반영 (code가 null이면 지움)
 async function stampLeave(l, code) {
   const byMonth = {};
@@ -4468,9 +4485,11 @@ async function stampLeave(l, code) {
     const snap = await getDoc(ref);
     const data = snap.exists() ? snap.data() : { people: [], cells: {} };
     data.cells ||= {}; data.cells[l.uid] ||= {}; data.people ||= [];
+    const before = cloneCells(data.cells);
     ds.forEach((d) => { if (code) data.cells[l.uid][d] = code; else delete data.cells[l.uid][d]; });
     if (!data.people.some((p) => p.uid === l.uid)) data.people.push({ uid: l.uid, name: l.name, team: l.team || '' });
     await setDoc(ref, data);
+    await logSched(month, before, data.cells, data.people, code ? '연차 승인' : '연차 취소');
   }
 }
 // 근무표에 원장·실장이 직접 넣은 연차·반차를 연차 사용 기록(leaves)과 맞춰요.
@@ -4639,8 +4658,10 @@ async function renderOffReq() {
     if (ok) { // 근무표에 비번 넣기
       const ref = doc(db, 'schedules', month); const cur = (await getDoc(ref)).data() || { people: [], cells: {}, holidays: {} };
       cur.people ||= []; cur.cells ||= {}; if (!cur.people.some((p) => p.uid === r.uid)) cur.people.push({ uid: r.uid, name: r.name, team: '' });
+      const before = cloneCells(cur.cells);
       cur.cells[r.uid] = { ...(cur.cells[r.uid] || {}) }; ds.forEach((d) => { cur.cells[r.uid][d] = '비번'; });
       await setDoc(ref, { ...cur, updatedAt: serverTimestamp(), updatedBy: me.name });
+      await logSched(month, before, cur.cells, cur.people, '비번 승인');
     }
     await saveReq({ ...r, days }); hcache = null; toast(ok ? '승인했어요 · 근무표에 넣었어요' : '반려했어요'); go('work', { tab: 'offreq', month });
   };
@@ -5766,6 +5787,7 @@ async function renderSchedule() {
   data.cells ||= {}; data.people ||= []; data.holidays ||= {};
   Object.values(data.cells).forEach((c) => Object.keys(c).forEach((d) => { c[d] = codeOf(c[d]); }));
   const editor = canApprove();
+  let savedCells = cloneCells(data.cells);   // 마지막으로 저장된 상태 (변경 내역 비교용)
   const org = await loadOrg();
   const order = orgOrder(org);
   let seeded = false;
@@ -5788,8 +5810,9 @@ async function renderSchedule() {
   const fixed = await loadFixedOff();
   let fixedNew = 0;
   if (editor && month >= ymd(new Date()).slice(0, 7)) fixedNew = applyFixedOff(data, month, fixed);   // 이번 달·앞으로의 달만
-  const saveAll = async () => {
+  const saveAll = async (how = '근무표 수정') => {
     await setDoc(ref, { people: data.people, cells: data.cells, holidays: data.holidays, fixedApplied: data.fixedApplied || {}, updatedAt: serverTimestamp(), updatedBy: me.name });
+    await logSched(month, savedCells, data.cells, data.people, how); savedCells = cloneCells(data.cells);
     try { const r = await syncSchedLeaves(month, data); const msg = syncMsg(r); if (msg) setTimeout(() => toast('🌴 ' + msg), 600); }
     catch (e) { console.warn(e); alert('근무표는 저장했지만 연차 기록을 맞추지 못했어요: ' + (e.code || e.message)); }
   };
@@ -5843,7 +5866,7 @@ async function renderSchedule() {
         ${rows || `<tr><td class="muted" colspan="${last + 1}">아직 근무표가 없어요.</td></tr>`}
       </table></div>
       ${editor ? `<div class="row"><button id="saveSched" class="primary">근무표 저장</button><button class="ghost" id="fixOpen">📌 고정 비번</button><span class="muted sm" id="dirty"></span></div><div id="fixBox"></div>` : ''}`);
-  if (fixedNew) { await saveAll(); toast(`📌 고정 비번 ${fixedNew}칸을 넣었어요`); }
+  if (fixedNew) { await saveAll('고정 비번 자동'); toast(`📌 고정 비번 ${fixedNew}칸을 넣었어요`); }
   document.getElementById('fixOpen')?.addEventListener('click', async () => {
     const box = document.getElementById('fixBox'); const fx = JSON.parse(JSON.stringify(fixed));
     const DW = [[1, '월'], [2, '화'], [3, '수'], [4, '목'], [5, '금'], [6, '토']];
@@ -5857,7 +5880,7 @@ async function renderSchedule() {
       const changed = [...new Set([...Object.keys(nf), ...Object.keys(fixed)])].filter((u) => JSON.stringify(nf[u] || []) !== JSON.stringify(fixed[u] || []));
       await setDoc(doc(db, 'schedules', '_fixed'), { fixed: nf, updatedAt: serverTimestamp(), updatedBy: me.name });
       const n = applyFixedOff(data, month, nf, changed.filter((u) => nf[u]));
-      await saveAll(); toast(`고정 비번을 저장했어요${n ? ` · 이 달에 ${n}칸 넣었어요` : ''}`); go('work', { tab: 'schedule', month, mode });
+      await saveAll('고정 비번'); toast(`고정 비번을 저장했어요${n ? ` · 이 달에 ${n}칸 넣었어요` : ''}`); go('work', { tab: 'schedule', month, mode });
     };
   });
     if (editor) {
@@ -5874,6 +5897,21 @@ async function renderSchedule() {
       $app.querySelectorAll('td.c').forEach(bindCell);
       document.getElementById('saveSched').onclick = async () => { await saveAll(); toast('근무표를 저장했어요'); document.getElementById('dirty').textContent = ''; };
     }
+  }
+
+  // 관리자·총괄실장: 이 달 근무표 변경 내역
+  if (editor) {
+    const lg = (await getDoc(doc(db, 'schedules', '_log_' + month)).catch(() => null))?.data()?.items || [];
+    const lbl = (c) => c || '근무';
+    const when = (iso) => { const t = new Date(iso); return `${t.getMonth() + 1}/${t.getDate()} ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
+    const row = (e) => `<div class="slog"><div class="slogH"><b>${when(e.at)}</b> · ${esc(e.by || '')} <span class="tag gray">${esc(e.how || '')}</span></div>
+      <div class="slogC">${(e.ch || []).map((c) => `<span>${m}/${c.d} <b>${esc(c.n)}</b> ${esc(lbl(c.from))} → <b>${esc(lbl(c.to))}</b></span>`).join('')}</div></div>`;
+    const list = [...lg].reverse();
+    const sec = document.createElement('section'); sec.className = 'card schedLog';
+    sec.innerHTML = `<h3>📝 ${m}월 근무표 변경 내역 <small class="muted">(관리자·총괄실장만 보여요 · 최근 것이 위)</small></h3>
+      ${list.length ? list.slice(0, 20).map(row).join('') + (list.length > 20 ? `<details><summary class="sm">이전 내역 ${list.length - 20}건 더 보기</summary>${list.slice(20).map(row).join('')}</details>` : '')
+        : '<p class="muted sm">아직 이 달에 바뀐 내역이 없어요. 앞으로 입력·수정·삭제하면 여기에 쌓여요.</p>'}`;
+    (document.querySelector('main') || $app).appendChild(sec);
   }
 
   // 공통 버튼
