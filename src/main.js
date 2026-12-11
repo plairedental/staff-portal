@@ -2765,11 +2765,37 @@ async function renderDash() {
       ${vbars(months6.map((mo, i) => ({ label: +mo.slice(5) + '월', v: t[i] })), { color: 'var(--ch3)', sel: 5, fmt: (v) => comma(v) })}`; };
   const lastDay = days.filter((x) => num(x.dw?.fee)).map((x) => x.id).sort().pop() || '';
   const feeAt = days.map((x) => x.dw?.feeAt || '').sort().pop() || '';
+  // ⏱ 지난달 같은 시점 비교: 이 달 자료가 들어온 마지막 날(예: 10일)까지를 지난달 1~10일과 견줘요 (달이 아직 안 끝났을 때)
+  const pace = (() => {
+    if (!lastDay) return '';
+    const cut = Number(lastDay.slice(8)); const mLast = new Date(y, m, 0).getDate();
+    if (cut >= mLast) return '';
+    const pm = shift(-1); const pmLast = new Date(y, m - 1, 0).getDate(); const pcut = Math.min(cut, pmLast);
+    const curD = days.filter((x) => Number(x.id.slice(8)) <= cut);
+    const prvD = tDocs.docs.filter((x) => x.data().month === pm && Number(x.id.slice(8)) <= pcut).map((x) => ({ id: x.id, ...x.data() }));
+    if (!prvD.length) return '';
+    const S = (arr, k) => arr.reduce((a2, x) => a2 + num(x.dw?.[k]), 0);
+    const work = (arr) => arr.filter((x) => num(x.dw?.fee) || num(x.dw?.patients)).length;
+    const wc = work(curD), wp = work(prvD);
+    const rows = [['총 매출 (총진료비)', S(curD, 'fee'), S(prvD, 'fee'), '원'], ['비급여', S(curD, 'nonpay'), S(prvD, 'nonpay'), '원'], ['공단 청구액', S(curD, 'claim'), S(prvD, 'claim'), '원'],
+      ['내원 수 (연인원)', S(curD, 'patients'), S(prvD, 'patients'), '회'], ['신환', S(curD, 'newPatients'), S(prvD, 'newPatients'), '명'],
+      ['진료일 하루 평균 매출', wc ? S(curD, 'fee') / wc : 0, wp ? S(prvD, 'fee') / wp : 0, '원'], ['진료일 하루 평균 내원', wc ? S(curD, 'patients') / wc : 0, wp ? S(prvD, 'patients') / wp : 0, '회']];
+    const kc = kpiCount(curD, kpiItems), kp = kpiCount(prvD, kpiItems);
+    const f = (v, u) => u === '원' ? W(v) + '원' : (Number.isInteger(v) ? comma(v) : v.toFixed(1)) + u;
+    const pmN = +pm.slice(5);
+    return `<section class="card paceCard"><h3>⏱ 지난달 같은 시점과 비교 <small class="muted">${m}월 1~${cut}일 vs ${pmN}월 1~${pcut}일 · 진료일 ${wc}일 vs ${wp}일</small></h3>
+      <div class="tbl"><table class="mt"><tr><th>항목</th><th class="r">이번 달 (${m}/1~${cut})</th><th class="r">지난달 (${pmN}/1~${pcut})</th><th class="r">변화</th></tr>
+      ${rows.map(([l, a2, b2, u]) => `<tr><td>${l}</td><td class="r"><b>${f(a2, u)}</b></td><td class="r">${f(b2, u)}</td><td class="r">${chg(a2, b2)}</td></tr>`).join('')}</table></div>
+      ${kpiItems.length ? `<details><summary class="sm">🦷 핵심 진료도 비교해 보기</summary><div class="tbl"><table class="mt"><tr><th>항목</th><th class="r">이번 달</th><th class="r">지난달</th><th class="r">변화</th></tr>
+        ${kpiItems.map((k2) => { const u = k2.by === 'teeth' ? '개' : '건'; return `<tr><td>${esc(k2.cat || '')} · ${esc(k2.name)}</td><td class="r"><b>${comma(kc[k2.name] || 0)}${u}</b></td><td class="r">${comma(kp[k2.name] || 0)}${u}</td><td class="r">${chg(kc[k2.name] || 0, kp[k2.name] || 0)}</td></tr>`; }).join('')}</table></div></details>` : ''}
+      <p class="muted sm">날짜(1~${cut}일)를 같게 맞춰 비교해요. 요일·공휴일 구성이 달라 진료일 수가 다를 수 있으니 '하루 평균' 줄도 같이 보세요.</p></section>`;
+  })();
 
   shell(`
     <div class="row between"><div><p class="eyebrow">DASHBOARD</p><h1>대시보드</h1></div>
       <div class="row"><button class="ghost" id="mPrev">◀</button><b class="monthLbl">${y}년 ${m}월</b><button class="ghost" id="mNext">▶</button></div></div>
     ${freshH(lastDay, feeAt, month)}
+    ${pace}
     <section class="card tbCard"><div id="tbRoot"><p class="muted">추이 보드를 불러오는 중…</p></div></section>
     <p class="muted sm tbGuide">👇 아래 숫자나 항목 이름을 누르면 위 보드가 그 항목의 흐름으로 바뀌어요.</p>
     <h3 class="dashH">💰 매출</h3>
