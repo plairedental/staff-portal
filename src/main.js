@@ -393,7 +393,7 @@ function shell(content) {
   $app.innerHTML = `
     <header class="top">
       <a href="#" id="home" class="homeLink">${brand('small')}</a>
-      <nav class="cats">${cats.map((c) => `<button data-cat="${c.key}" class="${hit?.key === c.key ? 'on' : ''}"><i>${c.icon}</i>${c.label}</button>`).join('')}</nav>
+      <nav class="cats">${cats.map((c) => `<button data-cat="${c.key}" class="${hit?.key === c.key ? 'on' : ''}"><i>${c.icon}</i>${c.label}${c.key === 'hr' && meetPending ? `<span class="badgeN catB" title="면담 답이 필요해요">${meetPending}</span>` : ''}</button>`).join('')}</nav>
       <div class="who">
         ${me.role === 'admin' ? `<button id="setBtn" class="ghost sm ${key === 'settings' ? 'on' : ''}" title="화면 설정 (글씨체·색상·로고)">⚙️<span class="hideM"> 화면 설정</span></button>` : ''}
         <a href="#" id="me">${esc(me.name)} <small>${ROLES[me.role]}</small></a>
@@ -404,7 +404,7 @@ function shell(content) {
       <aside class="side ${cat.key === 'manual' ? 'mcat' : ''}">
         <div class="sideTop">
           <div class="sideTitle">${cat.icon} ${cat.label}</div>
-          ${cat.items.map((i) => { const n = { 'm:log': mcache?.pending, mymeet: !canMeet() && meetPending, notice: noticeUnread, log: taskMine }[i[0]]; return (n ? btn(i).replace('</button>', ` <span class="badgeN">${n}</span></button>`) : btn(i)) + (cat.key === 'work' && i[0] === 'org' ? '<hr class="sideSep">' : ''); }).join('')}
+          ${cat.items.map((i) => { const n = { 'm:log': mcache?.pending, mymeet: !canMeet() && meetPending, meet1: canMeet() && meetPending, notice: noticeUnread, log: taskMine }[i[0]]; return (n ? btn(i).replace('</button>', ` <span class="badgeN">${n}</span></button>`) : btn(i)) + (cat.key === 'work' && i[0] === 'org' ? '<hr class="sideSep">' : ''); }).join('')}
           ${cat.key === 'manual' ? manualSide(key) : ''}
         </div>
         <div class="sideBottom">
@@ -460,6 +460,7 @@ function renderHome() {
 // 홈 '오늘' — 쉬는 사람 · 내 연차 · 공지 · 처리할 일. 1분 안에 다시 오면 저장해 둔 값을 써요 (읽기 줄이기)
 let hcache = null;
 async function loadToday() {
+  refreshMeetBadge().catch(() => {});
   if (hcache && hcache.uid === me.uid && Date.now() - hcache.at < 60000) return hcache;
   // 오늘이 휴진(일요일·공휴일)이면 다음 진료일 기준으로 보여 줘요
   const d = new Date(); const isOff = (x) => x.getDay() === 0 || HOLIDAYS[ymd(x)];
@@ -1921,9 +1922,21 @@ function mountTrendBoard(root, kpiItems) {
 // ---------- 면담 신청·날짜 조율 ----------
 // meetReqs/{id}: {uid, name, from:'admin'|'staff', topic, options:['YYYY-MM-DDTHH:MM'], turn:'admin'|'staff'(답할 차례), status:'조율 중'|'확정'|'취소'|'완료', chosen, msgs:[{by, text, at}]}
 let meetPending = 0;
+// 면담 답이 필요한 건수를 몇 분마다 다시 세서 위쪽 '인사·급여' 탭에 숫자로 보여요 (내용은 안 보이고, 열 때는 PIN)
+function paintMeetBadge() {
+  const b = document.querySelector('nav.cats button[data-cat="hr"]'); if (!b) return;
+  let x = b.querySelector('.catB');
+  if (!meetPending) { x?.remove(); return; }
+  if (!x) { x = document.createElement('span'); x.className = 'badgeN catB'; x.title = '면담 답이 필요해요'; b.appendChild(x); }
+  x.textContent = meetPending;
+}
+async function refreshMeetBadge() { if (!me || isCommon()) return; await countMeetPending(); paintMeetBadge(); }
+setInterval(() => { if (document.visibilityState === 'visible') refreshMeetBadge().catch(() => {}); }, 3 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshMeetBadge().catch(() => {}); });
 async function countMeetPending() {
   try {
-    if (canMeet()) meetPending = (await getDocs(query(collection(db, 'meetReqs'), where('turn', '==', 'admin')))).docs.filter((d) => d.data().status === '조율 중').length;
+    // 관리자·총괄실장: 받는 사람이 없거나(예전 신청) 나에게 온·내가 보낸 신청만 — 팀장·다른 사람에게 간 신청은 그 사람이 답해요
+    if (canMeet()) meetPending = (await getDocs(query(collection(db, 'meetReqs'), where('turn', '==', 'admin')))).docs.filter((d) => d.data().status === '조율 중' && (!d.data().toName || d.data().toName === me.name)).length;
     else {
       meetPending = (await getDocs(query(collection(db, 'meetReqs'), where('uid', '==', me.uid)))).docs.filter((d) => d.data().status === '조율 중' && d.data().turn === 'staff').length;
       meetPending += (await getDocs(query(collection(db, 'meetReqs'), where('toName', '==', me.name || '')))).docs.filter((d) => d.data().status === '조율 중' && d.data().turn === 'admin').length;

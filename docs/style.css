@@ -1143,3 +1143,4 @@ main { position: relative; }
 .schedLog .slog { border-top: 1px solid #eee; padding: .45rem 0; font-size: .85rem; }
 .schedLog .slogH { margin-bottom: .2rem; }
 .schedLog .slogC { display: flex; flex-wrap: wrap; gap: .2rem .9rem; color: #444; }
+nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; vertical-align: top; }
