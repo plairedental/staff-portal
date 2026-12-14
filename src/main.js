@@ -2701,21 +2701,22 @@ async function dashData(month) {
   const totalAdj = clinicTeams.reduce((s, t) => s + adjSum(t), 0);
   const totalOver = total - totalAdj - target;
   // 팀 안 분배: 근무 반영 월급여 비율 × (팀장 가중치) · 1인 상한(월급의 %) · 병원 전체 목표 미달이면 진료팀 지급 없음(설정)
-  const mode = inc?.mode || 'mock', lw = num(inc?.leaderWeight) || 1.3, cap = num(inc?.capPct);
-  const gated = (inc ? inc.gateTotal !== false : true) && totalOver < 0;
-  // 진료팀 몫 = 팀 몫(팀 초과 매출 × 팀 비율) + 공동 몫(진료팀 전체 초과 매출 × 나머지, 팀 목표 비중대로)
-  const ts = (inc?.teamShare ?? 70) / 100, rate0 = num(inc?.clinicRate);
+  const mode = inc?.mode || 'mock', lw = num(inc?.leaderWeight) || 1.5, cap = num(inc?.capPct);
+  const gated = false;   // 병원 전체 미달 차단 대신 '부족분은 함께' 규칙을 써요
+  // 팀 상여금 = (그 팀 초과 매출 − 다른 팀 부족분 합) × 진료팀 비율. 팀 안에서는 근무 비율대로 나누고 팀장은 가중치만큼 더
+  const ts = 1, rate0 = num(inc?.clinicRate);
   const tInfo = clinicTeams.map((t) => { const tg = target * (tWeights[t] || 0), rev = teamRev(t), a = adjSum(t); return { t, tg, rev, a, over: rev - a - tg }; });
-  const clinicOver = tInfo.reduce((s, x) => s + x.over, 0), tgSum = tInfo.reduce((s, x) => s + x.tg, 0);
-  const poolAmt = gated ? 0 : Math.max(0, clinicOver) * rate0 / 100 * (1 - ts);
+  const shortAll = tInfo.reduce((s, x) => s + Math.min(0, x.over), 0);
+  const poolAmt = 0;
   const teamCards = clinicTeams.map((t, i) => {
     const { tg, rev, a, over } = tInfo[i];
-    const rate = rate0, own = gated ? 0 : Math.max(0, over) * rate / 100 * ts, pool = tgSum ? poolAmt * tg / tgSum : 0, raw = own + pool;
+    const others = shortAll - Math.min(0, over), base = over > 0 ? Math.max(0, over + others) : 0;
+    const raw = base * rate0 / 100, own = raw, pool = 0;
     const mem = staff.filter((p) => teamOf(p) === t).sort((x, z) => (x.role === 'leader' ? -1 : 0) - (z.role === 'leader' ? -1 : 0));
-    const wOf = (p) => effPay(p.uid) * (p.role === 'leader' ? lw : 1); const wsum = mem.reduce((s, p) => s + wOf(p), 0);
+    const wOf = (p) => num(workPct[p.uid] ?? 100) / 100 * (p.role === 'leader' ? lw : 1); const wsum = mem.reduce((s, p) => s + wOf(p), 0);
     const people = mem.map((p) => { const share = wsum ? raw * wOf(p) / wsum : 0, lim = cap ? monthly(p.uid) * cap / 100 : Infinity;
       return { name: p.name, leader: p.role === 'leader', amt: Math.round(Math.min(share, lim)), capped: share > lim }; });
-    return { t, i, tg, rev, a, over, raw, own, pool, amt: people.reduce((s, x) => s + x.amt, 0), people };
+    return { t, i, tg, rev, a, over, others, base, raw, own, pool, amt: people.reduce((s, x) => s + x.amt, 0), people };
   });
   // 무수가 진료 건수: 팀별 합계, 그리고 차트번호 규칙(홀수·짝수 담당 팀)으로 본 '다른 팀 환자' 건수
   const zeroBy = {}; days.forEach((x) => Object.entries(x.dw?.zeroBy || {}).forEach(([n, z]) => { const o = zeroBy[n] ||= { o: 0, e: 0 }; o.o += num(z.o); o.e += num(z.e); }));
@@ -2860,7 +2861,7 @@ async function renderDash() {
     <h3 class="dashH">인센티브</h3>
     <div class="dashGrid">
       ${teamCards.map((c) => `<div class="card dCard"><h4><span class="tnum">${c.i + 1}</span>${esc(c.t)}</h4>
-        <dl><dt>합계</dt><dd class="accent">${W(c.amt)}</dd>${c.pool !== undefined ? `<dt class="muted sm">팀 몫 ${Math.round(D.ts * 100)}% · 공동 몫 ${100 - Math.round(D.ts * 100)}%</dt><dd class="muted sm">${W(c.own)} + ${W(c.pool)}</dd>` : ''}${(c.people || []).map((x) => `<dt>${esc(x.name)}${x.leader ? ` <small class="muted">팀장 ×${D.lw}</small>` : ''}${x.capped ? ' <small class="warnTxt">상한</small>' : ''}</dt><dd>${W(x.amt)}</dd>`).join('') || '<dt class="muted">팀원 없음</dt><dd></dd>'}</dl></div>`).join('')}
+        <dl><dt>합계</dt><dd class="accent">${W(c.amt)}</dd>${c.base !== undefined ? `<dt class="muted sm">계산 기준 = 초과 ${W(Math.max(0, c.over))}${c.others ? ` − 다른 팀 부족 ${W(-c.others)}` : ''}</dt><dd class="muted sm">${W(c.base)}</dd>` : ''}${(c.people || []).map((x) => `<dt>${esc(x.name)}${x.leader ? ` <small class="muted">팀장 ×${D.lw}</small>` : ''}${x.capped ? ' <small class="warnTxt">상한</small>' : ''}</dt><dd>${W(x.amt)}</dd>`).join('') || '<dt class="muted">팀원 없음</dt><dd></dd>'}</dl></div>`).join('')}
       ${docRes.length ? `<div class="card dCard"><h4>👨‍⚕️ 원장</h4><dl>${docRes.map((r) => `<dt>${esc(r.p.name)} <small class="muted">목표 ${W(r.tg)} · 매출 ${W(r.rev)}</small></dt><dd class="accent">${W(r.amt)}</dd>`).join('')}</dl></div>` : ''}
       <div class="card dCard"><h4>🪥 구강용품 (마진의 ${goodsRate}%)</h4><dl>${Object.entries(goodsBy).map(([k, v]) => `<dt>${esc(k)} <small class="muted">${v.n}개 · 마진 ${W(v.mg)}</small></dt><dd class="accent">${W(Math.max(0, v.mg) * goodsRate / 100)}</dd>`).join('') || '<dt class="muted">이 달 판매가 없어요</dt><dd></dd>'}</dl></div>
       <div class="card dCard"><h4>🏆 비진료부</h4><dl>${unitRes.map((u) => `<dt>${esc(u.name)} (${u.rate}%)</dt><dd>${W(u.amt)}</dd>`).join('') || '<dt class="muted">비율이 정해진 항목이 없어요</dt><dd></dd>'}</dl></div>
@@ -2910,7 +2911,7 @@ async function renderDash() {
   });
   document.getElementById('lockM')?.addEventListener('click', async () => {
     if (!confirm(`${y}년 ${m}월을 마감할까요?\n지금 숫자(목표·매출·인센티브)가 고정되고, 이 달 덴트웹 자료는 다시 올릴 수 없어요.\n(필요하면 마감 풀기로 되돌릴 수 있어요)`)) return;
-    const snap = JSON.parse(JSON.stringify({ target, total, totalAdj, totalOver, gated: D.gated, teamCards: teamCards.map(({ t, i, tg, rev, a, over, raw, own, pool, amt, people }) => ({ t, i, tg, rev, a, over, raw, own, pool, amt, people })), unitRes, goodsBy, goodsTotal, incTotal, unassigned: D.unassigned, unassignedPts: D.unassignedPts, unassignedDays: D.unassignedDays }));
+    const snap = JSON.parse(JSON.stringify({ target, total, totalAdj, totalOver, gated: D.gated, teamCards: teamCards.map(({ t, i, tg, rev, a, over, others, base, raw, own, pool, amt, people }) => ({ t, i, tg, rev, a, over, others, base, raw, own, pool, amt, people })), unitRes, goodsBy, goodsTotal, incTotal, unassigned: D.unassigned, unassignedPts: D.unassignedPts, unassignedDays: D.unassignedDays }));
     await setDoc(doc(db, 'incentive', month), { lock: { at: today(), by: me.name, snap } }, { merge: true });
     toast('마감했어요'); go('dash', { month });
   });
@@ -3067,7 +3068,7 @@ const laborOf = (base, sup) => base ? base + Math.round(base / 12) + (sup ? sup.
 // incentive/{YYYY-MM}: { ratio, clinicTeams:[팀], clinicRate, leaderMax, units:[{name, rate}], doctorRates:{uid:%} }
 const INC_UNITS = ['경영실장', '총괄실장', '진료지원팀', '고객지원팀'];
 // mode: 'mock'(모의 운영, 지급 안 함) / 'live' · leaderWeight: 팀장 가중치 · gateTotal: 병원 전체 목표 달성 시에만 진료팀 지급 · capPct: 1인 상한(월급의 %, 0=없음) · workPct: 이 달 근무 비율
-const INC_DEFAULT = { ratio: 20, clinicRate: 15, clinicTeams: null, units: null, doctorRates: {}, goodsRate: 0, mode: 'mock', leaderWeight: 1.3, gateTotal: true, capPct: 0, workPct: {}, teamShare: 70, parity: {}, splitBy: 'pay', teamDoctor: {}, teamPct: {} };
+const INC_DEFAULT = { ratio: 20, clinicRate: 15, clinicTeams: null, units: null, doctorRates: {}, goodsRate: 0, mode: 'mock', leaderWeight: 1.5, gateTotal: false, capPct: 0, workPct: {}, teamShare: 70, parity: {}, splitBy: 'pay', teamDoctor: {}, teamPct: {} };
 async function renderIncentive() {
   const now = new Date();
   const month = sub?.month || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
@@ -3157,13 +3158,11 @@ async function renderIncentive() {
       <h3>③ 인센티브 비율</h3>
       <div class="rateList" id="clinicRate">
         ${rateRow('__clinic', '진료팀', st.clinicRate, 50, `각 진료팀 <b>초과 매출</b>의 <b class="rv" data-k="__clinic">${st.clinicRate}</b>%를 그 팀 인센티브로`, '', 'main')}
-        <div class="rateRow main"><b>└ 팀 몫 / 공동 몫</b><input type="range" id="tshare" min="0" max="100" step="10" value="${st.teamShare ?? 70}"><span class="nb"><b id="tshareV">${st.teamShare ?? 70} : ${100 - (st.teamShare ?? 70)}</b></span>
-          <span class="muted sm">진료팀 인센티브 중 <b>팀 몫</b>은 그 팀 초과 매출로, <b>공동 몫</b>은 진료팀 전체 초과 매출로 계산해 팀 목표 비중대로 나눠요</span><span></span></div>
-        <div class="rateRow main"><b>└ 팀장 가중치</b><input type="range" id="lw" min="1" max="2" step="0.1" value="${st.leaderWeight}"><span class="nb"><b id="lwV">×${st.leaderWeight}</b></span>
-          <span class="muted sm">팀 인센티브를 <b>월급여 비율</b>대로 나누고, 팀장은 이만큼 더 쳐줘요 (재량 없이 공식으로)</span><span></span></div>
+        <p class="muted sm">한 팀이 목표에 못 미치면, 그 부족분만큼 다른 팀 초과 매출에서 빼고 계산해요 (부족분은 함께).</p>
+        <div class="rateRow main"><b>└ 팀장 가중치</b><input type="range" id="lw" min="1" max="3" step="0.1" value="${st.leaderWeight}"><span class="nb"><b id="lwV">×${st.leaderWeight}</b></span>
+          <span class="muted sm">팀 인센티브를 팀원 수(이 달 근무 비율 반영)대로 나누고, 팀장은 이만큼 더 받아요</span><span></span></div>
         <div class="rateRow main"><b>└ 1인 상한</b><input type="range" id="cap" min="0" max="100" step="5" value="${st.capPct}"><span class="nb"><b id="capV">${st.capPct ? '월급의 ' + st.capPct + '%' : '없음'}</b></span>
           <span class="muted sm">한 사람이 받는 인센티브가 월급의 이 비율을 넘지 않게 해요 (0 = 상한 없음)</span><span></span></div>
-        <label class="chk sm"><input type="checkbox" id="gate" ${st.gateTotal ? 'checked' : ''}> 병원 전체가 목표 매출을 넘은 달에만 진료팀 인센티브를 줘요</label>
         ${st.clinicTeams.length >= 2 ? `<div class="row sm parityRow"><b>환자 담당 팀 (차트번호 끝자리)</b> 홀수 → <select id="parO">${st.clinicTeams.map((t) => `<option ${(st.parity?.odd || st.clinicTeams[0]) === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
           짝수 → <select id="parE">${st.clinicTeams.map((t) => `<option ${(st.parity?.even || st.clinicTeams[1]) === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
           <span class="muted">무수가 진료 지원 건수에서 '다른 팀 환자'를 가릴 때 써요</span></div>` : ''}
@@ -3232,8 +3231,6 @@ async function renderIncentive() {
   rn.onchange = () => { st.ratio = Math.min(80, Math.max(1, Number(rn.value) || 20)); rr.value = st.ratio; rn.value = st.ratio; draw(); };
   document.getElementById('lw').oninput = (e) => { st.leaderWeight = Number(e.target.value); document.getElementById('lwV').textContent = '×' + st.leaderWeight; };
   document.getElementById('cap').oninput = (e) => { st.capPct = Number(e.target.value); document.getElementById('capV').textContent = st.capPct ? '월급의 ' + st.capPct + '%' : '없음'; };
-  document.getElementById('gate').onchange = (e) => { st.gateTotal = e.target.checked; };
-  document.getElementById('tshare').oninput = (e) => { st.teamShare = Number(e.target.value); document.getElementById('tshareV').textContent = `${st.teamShare} : ${100 - st.teamShare}`; };
   document.getElementById('parO')?.addEventListener('change', (e) => { st.parity = { ...(st.parity || {}), odd: e.target.value }; });
   document.getElementById('parE')?.addEventListener('change', (e) => { st.parity = { ...(st.parity || {}), even: e.target.value }; });
   $app.querySelectorAll('[data-wp]').forEach((c) => c.onchange = () => { const v = Math.max(0, Math.min(100, Number(c.value) || 0)); if (v === 100) delete st.workPct[c.dataset.wp]; else st.workPct[c.dataset.wp] = v; go('incentive', { month, draft: JSON.parse(JSON.stringify(st)) }); });
