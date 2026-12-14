@@ -5342,12 +5342,18 @@ const PAY_ALL = ['기본급', '연장수당', '상여', '여름휴가비', '교�
 const PAY_ITEMS = ['기본급', '연장수당', '상여', '교통비지원', '초과근무수당', '식대', '미사용연차수당'];
 const hiddenPay = (r) => PAY_ALL.filter((k) => !PAY_ITEMS.includes(k)).reduce((s, k) => s + num(r.pay?.[k]), 0);
 // 회사 부담 4대보험: 직원 공제액을 바탕으로 계산 (2026년 기준)
-// 국민연금·건강보험·장기요양 = 직원과 같은 금액, 고용보험 = 직원분 × 1.15/0.9 (실업급여 0.9% + 고용안정·직업능력개발 0.25%, 150인 미만),
-// 산재보험 = (지급액 − 식대) × 산재 요율(관리자가 입력)
-function employerOf(r, accRate = 0) {
-  const d = r.ded || {}, r10 = (x) => Math.round(x / 10) * 10;
+// 국민연금·건강보험·장기요양 = 직원과 같은 금액
+// 고용보험 = 직원 실업급여분과 같은 금액 + 고용안정·직업능력개발 0.25%(150인 미만) × 과세 급여 (고용보험 공제가 없는 직원은 0)
+// 산재보험 = 과세 급여 × 산재 요율 (기본 0.66% = 보건업 0.6% + 출퇴근재해 0.06%, 관리자가 바꿀 수 있음)
+// 과세 급여 = 지급 합계 − 비과세(식대·자가운전보조금 각 월 20만 원까지)
+const ACC_DEFAULT = 0.66;
+const EMP_STABLE = 0.25;
+const taxablePay = (r) => payOf(r) - Math.min(num(r.pay?.['식대']), 200000) - Math.min(num(r.pay?.['자가운전보조금']), 200000);
+function employerOf(r, accRate = ACC_DEFAULT) {
+  const d = r.ded || {}, r10 = (x) => Math.round(x / 10) * 10, base = Math.max(0, taxablePay(r));
+  const empEe = num(d['고용보험']);
   const x = { '국민연금': num(d['국민연금']), '건강보험': num(d['건강보험']), '장기요양보험': num(d['장기요양보험']),
-    '고용보험': r10(num(d['고용보험']) * 1.15 / 0.9), '산재보험': r10((payOf(r) - num(r.pay?.['식대'])) * accRate / 100) };
+    '고용보험': empEe ? r10(empEe + base * EMP_STABLE / 100) : 0, '산재보험': r10(base * accRate / 100) };
   return { ...x, total: Object.values(x).reduce((a, b) => a + b, 0) };
 }
 const DED_ITEMS = ['국민연금', '건강보험', '장기요양보험', '고용보험', '소득세', '지방소득세', '농특세', '중도정산소득세', '중도정산지방소득세'];
@@ -5499,7 +5505,7 @@ async function renderPayroll() {
   const sal = {};
   (await getDocs(collection(db, 'salaries'))).docs.forEach((d) => { sal[d.id] = d.data(); });
   const conf = (await getDoc(doc(db, 'settings', 'payrollConf'))).data() || {};
-  let accRate = Number(conf.accRate || 0);
+  let accRate = conf.accRate === undefined || conf.accRate === null || conf.accRate === '' ? ACC_DEFAULT : Number(conf.accRate);
   const monthlyOf = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
   const retireOf = (uid) => { const m = monthlyOf(uid); return m ? Math.round(m / 12) : 0; };   // 퇴직연금: 세전 월급여의 1/12
   const orgData = await loadOrg();
@@ -5537,7 +5543,7 @@ async function renderPayroll() {
         ${snap.exists() ? '<button id="delMonth" class="ghost sm danger">🗑️ 이 달 전체 삭제</button>' : ''}
         <button id="detail" class="ghost sm">${detail ? '🙈 항목 간단히' : '👁 항목 자세히 보기'}</button>
       </div>
-      <label class="sm row">산재 요율 <input id="accRate" type="number" step="0.01" min="0" value="${accRate || ''}" placeholder="예: 0.7" style="width:5rem;flex:none">%</label>
+      <label class="sm row">산재 요율 <input id="accRate" type="number" step="0.01" min="0" value="${accRate}" placeholder="0.66" title="치과(보건업) 0.6% + 출퇴근재해 0.06% = 0.66%. 근로복지공단 고지서 요율이 다르면 바꿔 주세요" style="width:5rem;flex:none">%</label>
       <label class="sm row">전체 상태 <select id="allStatus" style="width:auto;flex:none"><option value="">선택</option><option>작성중</option><option>확정</option><option>지급완료</option></select></label>
     </div>
     <div class="pay"><table>
@@ -5575,7 +5581,7 @@ async function renderPayroll() {
     <div class="row"><button id="savePay" class="primary">저장</button><span class="muted sm" id="dirty">${dirty ? '엑셀 내용을 불러왔어요. 확인 후 저장을 눌러 주세요.' : ''}</span></div>
     <p class="muted sm">· 상태가 <b>확정</b> 또는 <b>지급완료</b>인 직원은 저장하면 본인 계정의 <b>급여명세서</b>에 바로 보여요.<br>
       · 총 인건비 = 지급 계 + <b>퇴직연금(세전 월급여÷12, 자동 — 칸에 직접 숫자를 넣으면 그 달만 바뀌고, 비우면 다시 자동)</b> + <b>4대보험 회사 부담분(자동)</b>. 퇴직연금은 직원 명부에 연봉(세전 월급여)이 있어야 계산돼요.<br>
-      · 4대보험 회사분 = 국민연금·건강보험·장기요양은 직원 공제액과 같은 금액, 고용보험은 직원분×1.15/0.9, 산재보험은 (지급액−식대)×산재 요율. 숫자에 마우스를 올리면 항목별 금액이 보여요.<br>
+      · 4대보험 회사분 = 국민연금·건강보험·장기요양은 직원 공제액과 같은 금액, 고용보험은 직원분 + 과세 급여×0.25%, 산재보험은 과세 급여×산재 요율(과세 급여 = 지급 계 − 식대·자가운전보조금 비과세분). 숫자에 마우스를 올리면 항목별 금액이 보여요.<br>
       · 직원 이름을 누르면 명세서를 미리 볼 수 있어요.</p>`);
 
   const recalc = () => {
@@ -5597,13 +5603,17 @@ async function renderPayroll() {
       dedCols.forEach((k) => t['d_' + k] = (t['d_' + k] || 0) + num(r.ded[k]));
     });
     Object.entries(t).forEach(([k, v]) => { const el = $app.querySelector(`[data-f="${k}"]`); if (el) el.textContent = comma(v); });
-    const ins = { hl: 0, pen: 0, emp: 0, acc: 0 };
+    const ins = { hl: 0, pen: 0, emp: 0, acc: 0 }, co = { hl: 0, pen: 0, emp: 0, acc: 0 };
     people.forEach((p) => { const r = rows[p.uid], d = r.ded || {}, er = employerOf(r, accRate);
+      co.hl += er['건강보험'] + er['장기요양보험']; co.pen += er['국민연금']; co.emp += er['고용보험']; co.acc += er['산재보험'];
       ins.hl += num(d['건강보험']) + num(d['장기요양보험']) + er['건강보험'] + er['장기요양보험'];
       ins.pen += num(d['국민연금']) + er['국민연금']; ins.emp += num(d['고용보험']) + er['고용보험']; ins.acc += er['산재보험']; });
-    document.getElementById('insSum').innerHTML = `<b>이번 달 4대보험 예상 납부액 (직원분 + 회사분, 직원 급여 기준)</b><br>
-      건강보험+장기요양 <b>${comma(ins.hl)}원</b> · 국민연금 <b>${comma(ins.pen)}원</b> · 고용보험 <b>${comma(ins.emp)}원</b>${accRate ? ` · 산재보험 <b>${comma(ins.acc)}원</b>` : ' · 산재보험은 요율을 넣으면 계산돼요'}
-      <br><span class="muted">대표원장님 본인 보험료(전액 본인 부담)는 직원 급여대장에 없어서 여기에는 빠져 있어요. 실제 고지서 금액과 비교할 때 참고해 주세요.</span>`;
+    const coSum = co.hl + co.pen + co.emp + co.acc, insSum = ins.hl + ins.pen + ins.emp + ins.acc;
+    document.getElementById('insSum').innerHTML = `<b>회사가 추가로 내는 4대보험 (회사분) ${comma(coSum)}원</b><br>
+      건강보험+장기요양 ${comma(co.hl)}원 · 국민연금 ${comma(co.pen)}원 · 고용보험 ${comma(co.emp)}원 · 산재보험 ${comma(co.acc)}원
+      <br><br><b>고지서와 비교할 금액 (직원분 + 회사분) ${comma(insSum)}원</b><br>
+      건강보험+장기요양 ${comma(ins.hl)}원 · 국민연금 ${comma(ins.pen)}원 · 고용보험 ${comma(ins.emp)}원 · 산재보험 ${comma(ins.acc)}원
+      <br><span class="muted">직원분은 월급에서 이미 공제된 돈이라 회사 비용이 아니에요. 고지서에는 대표원장님 본인 보험료(전액 본인 부담)도 들어 있으니 그 금액을 빼고 비교해 주세요. 고용·산재는 신고된 월평균 보수로 고지돼서 매달 조금씩 다를 수 있어요.</span>`;
     document.getElementById('fCost').textContent = comma(t.cost) + '원';
     document.getElementById('fPay').textContent = comma(t.pay) + '원';
     document.getElementById('fNet').textContent = comma(t.net) + '원';
@@ -5625,7 +5635,7 @@ async function renderPayroll() {
   recalc();
   document.getElementById('payDate').oninput = (e) => { payDate = e.target.value; mark(); };
   document.getElementById('accRate').onchange = async (e) => {
-    accRate = Number(e.target.value) || 0; recalc();
+    accRate = e.target.value === '' ? ACC_DEFAULT : Number(e.target.value) || 0; e.target.value = accRate; recalc();
     await setDoc(doc(db, 'settings', 'payrollConf'), { accRate, updatedAt: serverTimestamp() }); toast('산재 요율을 저장했어요');
   };
   const leave = (fn) => () => { if (dirty && !confirm('저장하지 않은 변경이 있어요. 이동할까요?')) return; fn(); };
