@@ -2660,6 +2660,7 @@ async function dashData(month) {
   const isA = me.role === 'admin', none = { exists: () => false, data: () => null, docs: [] };
   const [ds, incDoc, incAll, people, salSnap, org, products] = await Promise.all([getDocs(query(collection(db, 'daily'), where('month', '==', month))), isA ? getDoc(doc(db, 'incentive', month)) : none,
     isA ? getDocs(collection(db, 'incentive')) : none, loadPeople(), isA ? getDocs(collection(db, 'salaries')) : none, loadOrg(), loadProducts(true)]);
+  const schDoc = isA ? await getDoc(doc(db, 'schedules', month)).catch(() => null) : null;
   let inc = incDoc.exists() ? incDoc.data() : null;
   if (!inc) { const prev = incAll.docs.map((x) => x.id).filter((k) => k < month).sort().pop(); if (prev) inc = incAll.docs.find((x) => x.id === prev).data(); }
   const sal = {}; salSnap.docs.forEach((x) => { sal[x.id] = x.data(); });
@@ -2695,7 +2696,9 @@ async function dashData(month) {
   const adj = JSON.parse(JSON.stringify(inc?.adjust || {}));
   const ADJ = [['ins', '보험 조정'], ['prev', '전월 미달성']];   // 타팀 지원은 '실제 진료한 사람' 기준이라 차감하지 않아요
   const adjSum = (t) => ADJ.reduce((s, [k]) => s + num(adj[t]?.[k]), 0);
-  const teamRev = (t) => staff.filter((p) => teamOf(p) === t).reduce((s, p) => s + (byStaff[p.name] || 0), 0);
+  const byDocMode = inc?.splitBy === 'doctor';
+  // 원장별 팀이면 팀 매출 = 연결한 원장의 진료비, 아니면 담당직원 기준 팀원 매출 합
+  const teamRev = (t) => byDocMode && inc?.teamDoctor?.[t] ? num(byDoctor[inc.teamDoctor[t]]) : staff.filter((p) => teamOf(p) === t).reduce((s, p) => s + (byStaff[p.name] || 0), 0);
   const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
   const ring = (p) => `<div class="ring" style="--p:${Math.min(100, p)}"><span>${p}%</span></div>`;
   const totalAdj = clinicTeams.reduce((s, t) => s + adjSum(t), 0);
@@ -2708,14 +2711,18 @@ async function dashData(month) {
   const tInfo = clinicTeams.map((t) => { const tg = target * (tWeights[t] || 0), rev = teamRev(t), a = adjSum(t); return { t, tg, rev, a, over: rev - a - tg }; });
   const shortAll = tInfo.reduce((s, x) => s + Math.min(0, x.over), 0);
   const poolAmt = 0;
+  const wdays = byDocMode ? teamWorkDays(month, schDoc?.exists?.() ? schDoc.data() : null, staff, teamOf, clinicTeams, inc) : {};
   const teamCards = clinicTeams.map((t, i) => {
     const { tg, rev, a, over } = tInfo[i];
     const others = shortAll - Math.min(0, over), base = over > 0 ? Math.max(0, over + others) : 0;
     const raw = base * rate0 / 100, own = raw, pool = 0;
-    const mem = staff.filter((p) => teamOf(p) === t).sort((x, z) => (x.role === 'leader' ? -1 : 0) - (z.role === 'leader' ? -1 : 0));
-    const wOf = (p) => num(workPct[p.uid] ?? 100) / 100 * (p.role === 'leader' ? lw : 1); const wsum = mem.reduce((s, p) => s + wOf(p), 0);
+    // 원장별 팀: 이 팀 원장과 일한 날수 비율로 (팀장은 자기 팀에서만 가중치) · 그 밖: 팀원 근무 비율대로
+    const mem = (byDocMode ? staff.filter((p) => num(wdays[p.uid]?.[t]) > 0) : staff.filter((p) => teamOf(p) === t))
+      .sort((x, z) => (teamOf(x) === t && x.role === 'leader' ? -1 : 0) - (teamOf(z) === t && z.role === 'leader' ? -1 : 0));
+    const lead = (p) => p.role === 'leader' && teamOf(p) === t;
+    const wOf = (p) => (byDocMode ? num(wdays[p.uid]?.[t]) : num(workPct[p.uid] ?? 100) / 100) * (lead(p) ? lw : 1); const wsum = mem.reduce((s, p) => s + wOf(p), 0);
     const people = mem.map((p) => { const share = wsum ? raw * wOf(p) / wsum : 0, lim = cap ? monthly(p.uid) * cap / 100 : Infinity;
-      return { name: p.name, leader: p.role === 'leader', amt: Math.round(Math.min(share, lim)), capped: share > lim }; });
+      return { name: p.name, leader: lead(p), days: byDocMode ? Math.round(num(wdays[p.uid]?.[t]) * 10) / 10 : null, amt: Math.round(Math.min(share, lim)), capped: share > lim }; });
     return { t, i, tg, rev, a, over, others, base, raw, own, pool, amt: people.reduce((s, x) => s + x.amt, 0), people };
   });
   // 무수가 진료 건수: 팀별 합계, 그리고 차트번호 규칙(홀수·짝수 담당 팀)으로 본 '다른 팀 환자' 건수
@@ -2861,7 +2868,7 @@ async function renderDash() {
     <h3 class="dashH">인센티브</h3>
     <div class="dashGrid">
       ${teamCards.map((c) => `<div class="card dCard"><h4><span class="tnum">${c.i + 1}</span>${esc(c.t)}</h4>
-        <dl><dt>합계</dt><dd class="accent">${W(c.amt)}</dd>${c.base !== undefined ? `<dt class="muted sm">계산 기준 = 초과 ${W(Math.max(0, c.over))}${c.others ? ` − 다른 팀 부족 ${W(-c.others)}` : ''}</dt><dd class="muted sm">${W(c.base)}</dd>` : ''}${(c.people || []).map((x) => `<dt>${esc(x.name)}${x.leader ? ` <small class="muted">팀장 ×${D.lw}</small>` : ''}${x.capped ? ' <small class="warnTxt">상한</small>' : ''}</dt><dd>${W(x.amt)}</dd>`).join('') || '<dt class="muted">팀원 없음</dt><dd></dd>'}</dl></div>`).join('')}
+        <dl><dt>합계</dt><dd class="accent">${W(c.amt)}</dd>${c.base !== undefined ? `<dt class="muted sm">계산 기준 = 초과 ${W(Math.max(0, c.over))}${c.others ? ` − 다른 팀 부족 ${W(-c.others)}` : ''}</dt><dd class="muted sm">${W(c.base)}</dd>` : ''}${(c.people || []).map((x) => `<dt>${esc(x.name)}${x.leader ? ` <small class="muted">팀장 ×${D.lw}</small>` : ''}${x.days !== null && x.days !== undefined ? ` <small class="muted">${x.days}일</small>` : ''}${x.capped ? ' <small class="warnTxt">상한</small>' : ''}</dt><dd>${W(x.amt)}</dd>`).join('') || '<dt class="muted">팀원 없음</dt><dd></dd>'}</dl></div>`).join('')}
       ${docRes.length ? `<div class="card dCard"><h4>👨‍⚕️ 원장</h4><dl>${docRes.map((r) => `<dt>${esc(r.p.name)} <small class="muted">목표 ${W(r.tg)} · 매출 ${W(r.rev)}</small></dt><dd class="accent">${W(r.amt)}</dd>`).join('')}</dl></div>` : ''}
       <div class="card dCard"><h4>🪥 구강용품 (마진의 ${goodsRate}%)</h4><dl>${Object.entries(goodsBy).map(([k, v]) => `<dt>${esc(k)} <small class="muted">${v.n}개 · 마진 ${W(v.mg)}</small></dt><dd class="accent">${W(Math.max(0, v.mg) * goodsRate / 100)}</dd>`).join('') || '<dt class="muted">이 달 판매가 없어요</dt><dd></dd>'}</dl></div>
       <div class="card dCard"><h4>🏆 비진료부</h4><dl>${unitRes.map((u) => `<dt>${esc(u.name)} (${u.rate}%)</dt><dd>${W(u.amt)}</dd>`).join('') || '<dt class="muted">비율이 정해진 항목이 없어요</dt><dd></dd>'}</dl></div>
@@ -3062,13 +3069,36 @@ function teamWeights(teams, payOfTeam, inc, ds) {
   const tot = teams.reduce((a, t) => a + payOfTeam(t), 0);
   return { w: Object.fromEntries(teams.map((t) => [t, tot ? payOfTeam(t) / tot : 0])), by: 'pay' };
 }
+// 원장별 팀: 근무표로 '어느 원장 팀에서 일한 날'을 셈 (일요일·공휴일 제외, 반차·반비번은 반나절만)
+// 자기 팀 원장이 쉬는 요일·휴진일에 출근하면 다른 팀 근무일로, crossDays(조커 등)는 그만큼 다른 팀으로 옮겨요
+const WORK_FRAC = { '': 1, '야간빠짐': 1, '오전반차': 0.6, '오후반차': 0.4, '반차': 0.5, '오전비번': 0.5, '오후비번': 0.5 };
+function teamWorkDays(month, sch, members, teamOf, teams, inc) {
+  const [y, m] = month.split('-').map(Number), last = new Date(y, m, 0).getDate(), out = {};
+  const closed = (t) => new Set(String(inc?.closedDays?.[t] || '').split(/[^\d]+/).filter(Boolean).map(Number));
+  members.forEach((p) => {
+    const own = teamOf(p), other = teams.find((t) => t !== own), r = out[p.uid] = {};
+    if (!teams.includes(own)) return;
+    const offDow = inc?.teamOffDow?.[own], cl = closed(own);
+    for (let d = 1; d <= last; d++) {
+      const dt = new Date(y, m - 1, d);
+      if (dt.getDay() === 0 || HOLIDAYS[`${month}-${pad(d)}`]) continue;
+      const c = codeOf(sch?.cells?.[p.uid]?.[d]), f = c in WORK_FRAC ? WORK_FRAC[c] : 0;
+      if (!f) continue;
+      const t = other && ((offDow !== undefined && offDow !== '' && dt.getDay() === Number(offDow)) || cl.has(d)) ? other : own;
+      r[t] = (r[t] || 0) + f;
+    }
+    const mv = Math.min(num(inc?.crossDays?.[p.uid]), r[own] || 0);
+    if (mv && other) { r[own] -= mv; r[other] = (r[other] || 0) + mv; }
+  });
+  return out;
+}
 const laborOf = (base, sup) => base ? base + Math.round(base / 12) + (sup ? sup.v : Math.round(base * INS_EST)) : 0;
 
 // ---------- 목표매출·인센티브 (관리자) ----------
 // incentive/{YYYY-MM}: { ratio, clinicTeams:[팀], clinicRate, leaderMax, units:[{name, rate}], doctorRates:{uid:%} }
 const INC_UNITS = ['경영실장', '총괄실장', '진료지원팀', '고객지원팀'];
 // mode: 'mock'(모의 운영, 지급 안 함) / 'live' · leaderWeight: 팀장 가중치 · gateTotal: 병원 전체 목표 달성 시에만 진료팀 지급 · capPct: 1인 상한(월급의 %, 0=없음) · workPct: 이 달 근무 비율
-const INC_DEFAULT = { ratio: 20, clinicRate: 15, clinicTeams: null, units: null, doctorRates: {}, goodsRate: 0, mode: 'mock', leaderWeight: 1.5, gateTotal: false, capPct: 0, workPct: {}, teamShare: 70, parity: {}, splitBy: 'pay', teamDoctor: {}, teamPct: {} };
+const INC_DEFAULT = { ratio: 20, clinicRate: 15, clinicTeams: null, units: null, doctorRates: {}, goodsRate: 0, mode: 'mock', leaderWeight: 1.5, gateTotal: false, capPct: 0, workPct: {}, teamShare: 70, parity: {}, splitBy: 'pay', teamDoctor: {}, teamPct: {}, teamOffDow: {}, closedDays: {}, crossDays: {} };
 async function renderIncentive() {
   const now = new Date();
   const month = sub?.month || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
@@ -3089,7 +3119,7 @@ async function renderIncentive() {
   const monthly0 = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
   const monthly = (uid) => monthly0(uid) * num(st.workPct[uid] ?? 100) / 100;   // 근무 비율(장기 휴가 등) 반영
   const [supMap, dShare] = await Promise.all([loadSupportMap(month), doctorRevShare(month)]);
-  st.teamDoctor ||= {}; st.teamPct ||= {};
+  st.teamDoctor ||= {}; st.teamPct ||= {}; st.teamOffDow ||= {}; st.closedDays ||= {}; if (fromPrev) st.crossDays = {}; st.crossDays ||= {};
   const cost0 = (uid) => laborOf(monthly0(uid), supMap[uid]);
   const cost = (uid) => cost0(uid) * num(st.workPct[uid] ?? 100) / 100;   // 목표용 인건비 (퇴직금·4대보험 회사분 포함)
   const cands = payCandidates(people);
@@ -3146,6 +3176,7 @@ async function renderIncentive() {
       ${ctChanged ? `<p class="reqNow">조직도가 바뀌어서 진료팀을 <b>${st.clinicTeams.map(esc).join(', ') || '없음'}</b>(으)로 다시 잡았어요. 확인 후 <b>저장</b>해 주세요.</p>` : ''}
       <div class="chips" id="ctChips">${teams.map((t) => `<button data-ct="${esc(t)}" class="${st.clinicTeams.includes(t) ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>
       <div class="tbl"><table class="mt incT" id="clinicT"></table></div>
+      <div id="wdBox"></div>
     </section>
 
     <section class="card" ${st.useDoctors ? '' : 'hidden'}>
@@ -3209,6 +3240,18 @@ async function renderIncentive() {
     document.getElementById('clinicT').innerHTML = `<tr><th>팀</th>${byDoc ? '<th>원장</th><th class="r">최근 6개월 진료비</th><th class="r">직접 입력</th>' : ''}<th class="r">인건비 합</th><th class="r">비중</th><th class="r">목표 매출</th></tr>
       ${rows.map((r) => `<tr><td><b>${esc(r.t)}</b></td>${byDoc ? `<td><select data-tdoc="${esc(r.t)}"><option value="">선택</option>${docNames.map((n) => `<option ${st.teamDoctor[r.t] === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td><td class="r">${r.rev ? comma(r.rev) : '-'}</td><td class="r"><input class="numBox" data-tpct="${esc(r.t)}" value="${st.teamPct[r.t] || ''}" placeholder="자동" inputmode="decimal" style="width:4.5em">%</td>` : ''}<td class="r">${comma(r.pay)}</td><td class="r">${(r.share * 100).toFixed(1)}%</td><td class="r accent"><b>${comma(target() * r.share)}</b></td></tr>`).join('') || `<tr><td colspan="${byDoc ? 7 : 4}" class="muted">위에서 진료팀을 골라 주세요.</td></tr>`}
       ${rows.length ? `<tr class="sum"><th>합계</th>${byDoc ? '<th></th><th></th><th></th>' : ''}<th class="r">${comma(clinicPay())}</th><th class="r">100%</th><th class="r">${comma(target())}</th></tr>` : ''}`;
+    const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+    const cm = staff.filter((p) => st.clinicTeams.includes(teamOf(p)));
+    document.getElementById('wdBox').innerHTML = !byDoc ? '' : `<details class="payPick" open><summary class="sm"><b>근무일 기준 배분</b> · 팀 상여금은 그 달 그 원장과 일한 날수 비율로 나눠요 (근무표 자동 계산)</summary>
+      <table class="mt"><tr><th>팀</th><th>원장 쉬는 요일</th><th>이 달 원장 휴진일</th></tr>
+      ${st.clinicTeams.map((t) => `<tr><td><b>${esc(t)}</b></td><td><select data-tdow="${esc(t)}"><option value="">없음</option>${DOW.map((l, i) => i ? `<option value="${i}" ${String(st.teamOffDow[t] ?? '') === String(i) ? 'selected' : ''}>${l}요일</option>` : '').join('')}</select></td>
+        <td><input data-tcl="${esc(t)}" value="${esc(st.closedDays[t] || '')}" placeholder="예: 3, 17" style="width:8em"> 일</td></tr>`).join('')}</table>
+      <p class="muted sm">원장이 쉬는 날 그 팀 사람이 출근하면 다른 원장 팀 근무일로 세요.</p>
+      <table class="mt"><tr><th>이름</th><th>팀</th><th class="r">다른 원장 팀 지원 날수 (조커 등)</th></tr>
+      ${cm.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(teamOf(p))}</td><td class="r"><input class="numBox" data-xd="${p.uid}" value="${st.crossDays[p.uid] || ''}" placeholder="0" inputmode="decimal" style="width:4.5em">일</td></tr>`).join('')}</table></details>`;
+    document.querySelectorAll('[data-tdow]').forEach((e) => e.onchange = () => { if (e.value === '') delete st.teamOffDow[e.dataset.tdow]; else st.teamOffDow[e.dataset.tdow] = Number(e.value); });
+    document.querySelectorAll('[data-tcl]').forEach((e) => e.onchange = () => { st.closedDays[e.dataset.tcl] = e.value.trim(); });
+    document.querySelectorAll('[data-xd]').forEach((e) => e.onchange = () => { const v = num(e.value); if (v > 0) st.crossDays[e.dataset.xd] = v; else delete st.crossDays[e.dataset.xd]; });
     document.querySelectorAll('[data-tdoc]').forEach((e) => e.onchange = () => { st.teamDoctor[e.dataset.tdoc] = e.value; draw(); });
     document.querySelectorAll('[data-tpct]').forEach((e) => e.onchange = () => { const v = num(e.value); if (v > 0) st.teamPct[e.dataset.tpct] = v; else delete st.teamPct[e.dataset.tpct]; draw(); });
     const dt = document.getElementById('docT');
