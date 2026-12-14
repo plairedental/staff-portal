@@ -6892,7 +6892,8 @@ async function renderMeal() {
   const holi = (ds) => HOLIDAYS[ds] || '';
   const eff = (uid, ds) => holi(ds) ? '' : offOf(uid, ds) || cur.picks[uid]?.[ds] || prevPick(uid, ds);
   const late = new Date() > deadline, locked = !!cur.ordered;
-  const canEdit = (uid) => canMealAll() || (!locked && !late && uid === me.uid) || (!locked && !late && !isCommon());
+  // 업체에 주문 완료를 누르면 누구도 못 바꿔요. 바꾸려면 '주문 완료 취소'(관리자·총괄실장·데스크·공용 PC)를 먼저 눌러요
+  const canEdit = () => !locked && (canMealAll() || (!late && !isCommon()));
   const cnt = (ds) => { const c = { 밥: 0, 샐러드: 0, 샌드위치: 0, '안 먹음': 0, 비번: 0, 연차: 0, 반차: 0, 미정: 0 }; list.forEach((p) => { const v = eff(p.uid, ds); c[v || '미정'] = (c[v || '미정'] || 0) + 1; }); return c; };
   const dl = (ds) => { const d = new Date(ds + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`; };
   const cls = { 밥: 'm-rice', 샐러드: 'm-salad', 샌드위치: 'm-sand', '안 먹음': 'm-no', 비번: 'm-off', 연차: 'm-off', 반차: 'm-off' };
@@ -6901,7 +6902,7 @@ async function renderMeal() {
     <div class="row between"><div><p class="eyebrow">LUNCH</p><h1>🍱 식사 주문</h1></div>
       <div class="row"><button class="ghost" id="mlCopy">📋 주문 내용 복사</button>${canApprove() ? '<button class="ghost" id="mlCfg">👥 명단</button>' : ''}</div></div>
     <div class="row between month"><button id="mlPrev" class="ghost">◀</button><b>${dl(dates[0])} ~ ${dl(dates[3])} ${wk === mealOrderWeek() ? '<span class="tag">주문할 주</span>' : wk === thisWk ? '<span class="tag gray">이번 주</span>' : ''}</b><button id="mlNext" class="ghost">▶</button></div>
-    <p class="${late && !locked ? 'msg' : 'muted sm'}">${locked ? `✅ ${esc(cur.orderedBy || '')}님이 업체에 주문을 넣었어요. 바꿔야 하면 데스크에 말해 주세요.` : late ? `⏰ 주문 마감(${dl(ymd(deadline))} 오후 2시)이 지났어요. 바꿔야 하면 데스크에 말해 주세요.` : `주문 마감: <b>${dl(ymd(deadline))} 오후 2시</b> · 지난주 주문이 기본으로 들어가 있어요. 바꿀 것만 고르고 '확인'을 눌러 주세요.`}</p>
+    <p class="${late && !locked ? 'msg' : 'muted sm'}">${locked ? `✅ ${esc(cur.orderedBy || '')}님이 업체에 주문을 넣어서 잠겼어요. 바꿔야 하면 데스크에 말해 주세요.${canMealAll() ? ' (아래 \'주문 완료 취소\'를 누르면 다시 고칠 수 있어요)' : ''}` : late ? `⏰ 주문 마감(${dl(ymd(deadline))} 오후 2시)이 지났어요. 바꿔야 하면 데스크에 말해 주세요.` : `주문 마감: <b>${dl(ymd(deadline))} 오후 2시</b> · 지난주 주문이 기본으로 들어가 있어요. 바꿀 것만 고르고 '확인'을 눌러 주세요.`}</p>
     <section class="card"><div class="tbl"><table class="mealT">
       <tr><th>이름</th>${dates.map((ds) => `<th>${dl(ds)}${holi(ds) ? `<br><small class="neg">${esc(holi(ds))}</small>` : ''}</th>`).join('')}<th>확인</th></tr>
       ${list.map((p) => `<tr${p.uid === me.uid ? ' class="meRow"' : ''}><td><b>${esc(p.name)}</b></td>${dates.map((ds) => { const off = offOf(p.uid, ds), v = eff(p.uid, ds);
@@ -6916,7 +6917,7 @@ async function renderMeal() {
       ${['밥', '샐러드', '샌드위치', '안 먹음', '비번', '연차', '반차', '미정'].map((k) => `<tr><td><span class="mchip ${cls[k] || 'm-none'}">${k}</span></td>${dates.map((ds) => { const n = holi(ds) ? '' : cnt(ds)[k]; return `<td class="r ${k === '미정' && n ? 'neg' : ''}">${n === '' ? '-' : n}</td>`; }).join('')}</tr>`).join('')}
       <tr class="strong"><td>명단 ${list.length}명 맞는지</td>${dates.map((ds) => { if (holi(ds)) return '<td class="r">-</td>'; const c = cnt(ds); const s2 = Object.values(c).reduce((a, b) => a + b, 0); return `<td class="r">${s2 === list.length ? '✅' : '⚠️'} ${s2}</td>`; }).join('')}</tr>
     </table></div>
-    ${canMealAll() ? `<div class="row">${locked ? `<button class="ghost" id="mlUnlock">주문 완료 취소</button>` : `<button class="primary" id="mlOrder">✅ 업체에 주문 완료</button>`}<span class="muted sm">주문 완료를 누르면 지금 내용이 그대로 저장되고 직원들은 더 바꿀 수 없어요.</span></div>` : ''}</section>
+    ${canMealAll() ? `<div class="row">${locked ? `<button class="ghost" id="mlUnlock">주문 완료 취소</button>` : `<button class="primary" id="mlOrder">✅ 업체에 주문 완료</button>`}<span class="muted sm">주문 완료를 누르면 지금 내용이 그대로 저장되고 모두 잠겨요. 고치려면 '주문 완료 취소'를 먼저 눌러요.</span></div>` : ''}</section>
     <div id="mlCfgBox"></div>`);
   const ref = doc(db, 'meals', wk);
   document.getElementById('mlPrev').onclick = () => go('meal', { wk: wkOf(1) });
