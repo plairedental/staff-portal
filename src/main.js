@@ -2681,6 +2681,7 @@ async function dashData(month) {
   const clinicTeams = inc ? clinicTeamsNow(inc.clinicTeams, [...new Set(staff.map(teamOf))]) : [];
   const payOfTeam = (t) => staff.filter((p) => teamOf(p) === t).reduce((s, p) => s + costPay(p.uid), 0);
   const clinicPay = clinicTeams.reduce((s, t) => s + payOfTeam(t), 0);
+  const tWeights = teamWeights(clinicTeams, payOfTeam, inc, inc?.splitBy === 'doctor' && isA ? await doctorRevShare(month) : null).w;
   // 매출 합계
   const days = ds.docs.map((x) => ({ id: x.id, ...x.data() })).sort((a, b) => a.id.localeCompare(b.id));
   // 매출(성과) = 덴트웹 진료일 기준 총진료비
@@ -2704,7 +2705,7 @@ async function dashData(month) {
   const gated = (inc ? inc.gateTotal !== false : true) && totalOver < 0;
   // 진료팀 몫 = 팀 몫(팀 초과 매출 × 팀 비율) + 공동 몫(진료팀 전체 초과 매출 × 나머지, 팀 목표 비중대로)
   const ts = (inc?.teamShare ?? 70) / 100, rate0 = num(inc?.clinicRate);
-  const tInfo = clinicTeams.map((t) => { const tg = clinicPay ? target * payOfTeam(t) / clinicPay : 0, rev = teamRev(t), a = adjSum(t); return { t, tg, rev, a, over: rev - a - tg }; });
+  const tInfo = clinicTeams.map((t) => { const tg = target * (tWeights[t] || 0), rev = teamRev(t), a = adjSum(t); return { t, tg, rev, a, over: rev - a - tg }; });
   const clinicOver = tInfo.reduce((s, x) => s + x.over, 0), tgSum = tInfo.reduce((s, x) => s + x.tg, 0);
   const poolAmt = gated ? 0 : Math.max(0, clinicOver) * rate0 / 100 * (1 - ts);
   const teamCards = clinicTeams.map((t, i) => {
@@ -3040,13 +3041,33 @@ async function loadSupportMap(month) {
   });
   return map;
 }
+// 원장별 매출 비중: 이 달 전 6개월의 일계표(daily) 원장별 진료비 합
+async function doctorRevShare(month, n = 6) {
+  const [y, m] = month.split('-').map(Number);
+  const months = Array.from({ length: n }, (_, i) => { const d = new Date(y, m - 2 - i, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; });
+  const snap = await getDocs(query(collection(db, 'daily'), where('month', 'in', months))).catch(() => ({ docs: [] }));
+  const by = {}, seen = new Set();
+  snap.docs.forEach((d) => { const x = d.data(); Object.entries(x.dw?.byDoctor || {}).forEach(([k, v]) => { if (k === '(미입력)' || !num(v)) return; by[k] = (by[k] || 0) + num(v); seen.add(x.month); }); });
+  return { by, months: [...seen].sort() };
+}
+// 진료팀 목표 비중: splitBy가 'doctor'면 팀에 연결한 원장의 최근 매출 비중(직접 입력한 %가 있으면 그것), 아니면 인건비 비중
+function teamWeights(teams, payOfTeam, inc, ds) {
+  if (inc?.splitBy === 'doctor') {
+    const man = inc.teamPct || {}, useMan = teams.some((t) => num(man[t]) > 0);
+    const raw = teams.map((t) => useMan ? num(man[t]) : num(ds?.by?.[inc.teamDoctor?.[t]]));
+    const sum = raw.reduce((a, b) => a + b, 0);
+    if (sum > 0) return { w: Object.fromEntries(teams.map((t, i) => [t, raw[i] / sum])), by: useMan ? 'manual' : 'doctor' };
+  }
+  const tot = teams.reduce((a, t) => a + payOfTeam(t), 0);
+  return { w: Object.fromEntries(teams.map((t) => [t, tot ? payOfTeam(t) / tot : 0])), by: 'pay' };
+}
 const laborOf = (base, sup) => base ? base + Math.round(base / 12) + (sup ? sup.v : Math.round(base * INS_EST)) : 0;
 
 // ---------- 목표매출·인센티브 (관리자) ----------
 // incentive/{YYYY-MM}: { ratio, clinicTeams:[팀], clinicRate, leaderMax, units:[{name, rate}], doctorRates:{uid:%} }
 const INC_UNITS = ['경영실장', '총괄실장', '진료지원팀', '고객지원팀'];
 // mode: 'mock'(모의 운영, 지급 안 함) / 'live' · leaderWeight: 팀장 가중치 · gateTotal: 병원 전체 목표 달성 시에만 진료팀 지급 · capPct: 1인 상한(월급의 %, 0=없음) · workPct: 이 달 근무 비율
-const INC_DEFAULT = { ratio: 20, clinicRate: 15, clinicTeams: null, units: null, doctorRates: {}, goodsRate: 0, mode: 'mock', leaderWeight: 1.3, gateTotal: true, capPct: 0, workPct: {}, teamShare: 70, parity: {} };
+const INC_DEFAULT = { ratio: 20, clinicRate: 15, clinicTeams: null, units: null, doctorRates: {}, goodsRate: 0, mode: 'mock', leaderWeight: 1.3, gateTotal: true, capPct: 0, workPct: {}, teamShare: 70, parity: {}, splitBy: 'pay', teamDoctor: {}, teamPct: {} };
 async function renderIncentive() {
   const now = new Date();
   const month = sub?.month || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
@@ -3066,7 +3087,8 @@ async function renderIncentive() {
   const tmap = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { tmap[mm.name] = mm.title || ''; }));
   const monthly0 = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
   const monthly = (uid) => monthly0(uid) * num(st.workPct[uid] ?? 100) / 100;   // 근무 비율(장기 휴가 등) 반영
-  const supMap = await loadSupportMap(month);
+  const [supMap, dShare] = await Promise.all([loadSupportMap(month), doctorRevShare(month)]);
+  st.teamDoctor ||= {}; st.teamPct ||= {};
   const cost0 = (uid) => laborOf(monthly0(uid), supMap[uid]);
   const cost = (uid) => cost0(uid) * num(st.workPct[uid] ?? 100) / 100;   // 목표용 인건비 (퇴직금·4대보험 회사분 포함)
   const cands = payCandidates(people);
@@ -3117,7 +3139,9 @@ async function renderIncentive() {
 
     <section class="card">
       <h3>② 진료팀 목표 매출</h3>
-      <p class="muted sm">팀은 <b>조직도</b> 기준이에요. 조직도에서 사람을 옮기거나 진료팀을 나누면 여기도 같이 바뀌어요. 각 진료팀 목표 = 총 목표 매출 × (그 팀 인건비 ÷ 진료팀 전체 인건비)</p>
+      <p class="muted sm">팀은 <b>조직도</b> 기준이에요. 조직도에서 사람을 옮기거나 진료팀을 나누면 여기도 같이 바뀌어요. 팀별 목표는 아래 기준 비중대로 총 목표 매출을 나눠요.</p>
+      <div class="row wrap sm"><b>팀 목표 나누는 기준</b> <span class="chips">${[['pay', '팀 인건비 비중'], ['doctor', '원장별 매출 비중 (최근 6개월)']].map(([k, l]) => `<button data-split="${k}" class="${(st.splitBy || 'pay') === k ? 'on' : ''}">${l}</button>`).join('')}</span></div>
+      <p class="muted sm" id="splitNote"></p>
       ${ctChanged ? `<p class="reqNow">조직도가 바뀌어서 진료팀을 <b>${st.clinicTeams.map(esc).join(', ') || '없음'}</b>(으)로 다시 잡았어요. 확인 후 <b>저장</b>해 주세요.</p>` : ''}
       <div class="chips" id="ctChips">${teams.map((t) => `<button data-ct="${esc(t)}" class="${st.clinicTeams.includes(t) ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>
       <div class="tbl"><table class="mt incT" id="clinicT"></table></div>
@@ -3174,10 +3198,20 @@ async function renderIncentive() {
   const draw = () => {
     document.getElementById('rView').textContent = st.ratio + '%';
     document.getElementById('tView').textContent = fmtW(target());
-    const rows = st.clinicTeams.map((t) => ({ t, pay: payByTeam[t] || 0, share: clinicPay() ? (payByTeam[t] || 0) / clinicPay() : 0 }));
-    document.getElementById('clinicT').innerHTML = `<tr><th>팀</th><th class="r">인건비 합</th><th class="r">비중</th><th class="r">목표 매출</th></tr>
-      ${rows.map((r) => `<tr><td><b>${esc(r.t)}</b></td><td class="r">${comma(r.pay)}</td><td class="r">${(r.share * 100).toFixed(1)}%</td><td class="r accent"><b>${comma(target() * r.share)}</b></td></tr>`).join('') || '<tr><td colspan="4" class="muted">위에서 진료팀을 골라 주세요.</td></tr>'}
-      ${rows.length ? `<tr class="sum"><th>합계</th><th class="r">${comma(clinicPay())}</th><th class="r">100%</th><th class="r">${comma(target())}</th></tr>` : ''}`;
+    const tw = teamWeights(st.clinicTeams, (t) => payByTeam[t] || 0, st, dShare);
+    const docNames = [...new Set([...doctors.map((p) => p.name), ...Object.keys(dShare.by)])];
+    const byDoc = st.splitBy === 'doctor';
+    const rows = st.clinicTeams.map((t) => ({ t, pay: payByTeam[t] || 0, share: tw.w[t] || 0, rev: num(dShare.by[st.teamDoctor[t]]) }));
+    document.getElementById('splitNote').innerHTML = byDoc
+      ? (dShare.months.length ? `일계표 원장별 진료비 ${dShare.months.map((k) => k.replace('-', '년 ') + '월').join('·')} 기준이에요. 팀마다 원장을 골라 주세요. 비중을 직접 정하려면 '직접 입력' 칸에 %를 넣으세요(넣으면 그 값이 우선).`
+        : '<span class="warnTxt">최근 6개월 일계표에 원장별 진료비가 없어요. \'직접 입력\' 칸에 비중(%)을 넣어 주세요.</span>')
+      + (tw.by === 'pay' ? ' <span class="warnTxt">원장 매출 비중을 계산할 수 없어 지금은 인건비 비중으로 나눴어요.</span>' : '')
+      : '각 진료팀 목표 = 총 목표 매출 × (그 팀 인건비 ÷ 진료팀 전체 인건비)';
+    document.getElementById('clinicT').innerHTML = `<tr><th>팀</th>${byDoc ? '<th>원장</th><th class="r">최근 6개월 진료비</th><th class="r">직접 입력</th>' : ''}<th class="r">인건비 합</th><th class="r">비중</th><th class="r">목표 매출</th></tr>
+      ${rows.map((r) => `<tr><td><b>${esc(r.t)}</b></td>${byDoc ? `<td><select data-tdoc="${esc(r.t)}"><option value="">선택</option>${docNames.map((n) => `<option ${st.teamDoctor[r.t] === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td><td class="r">${r.rev ? comma(r.rev) : '-'}</td><td class="r"><input class="numBox" data-tpct="${esc(r.t)}" value="${st.teamPct[r.t] || ''}" placeholder="자동" inputmode="decimal" style="width:4.5em">%</td>` : ''}<td class="r">${comma(r.pay)}</td><td class="r">${(r.share * 100).toFixed(1)}%</td><td class="r accent"><b>${comma(target() * r.share)}</b></td></tr>`).join('') || `<tr><td colspan="${byDoc ? 7 : 4}" class="muted">위에서 진료팀을 골라 주세요.</td></tr>`}
+      ${rows.length ? `<tr class="sum"><th>합계</th>${byDoc ? '<th></th><th></th><th></th>' : ''}<th class="r">${comma(clinicPay())}</th><th class="r">100%</th><th class="r">${comma(target())}</th></tr>` : ''}`;
+    document.querySelectorAll('[data-tdoc]').forEach((e) => e.onchange = () => { st.teamDoctor[e.dataset.tdoc] = e.value; draw(); });
+    document.querySelectorAll('[data-tpct]').forEach((e) => e.onchange = () => { const v = num(e.value); if (v > 0) st.teamPct[e.dataset.tpct] = v; else delete st.teamPct[e.dataset.tpct]; draw(); });
     const dt = document.getElementById('docT');
     if (st.useDoctors && !dt.dataset.built) {
       dt.innerHTML = `<tr><th>원장</th><th class="r">세전 월급여</th><th style="width:26%">인건비 비율</th><th class="r">목표 매출</th><th style="width:26%">초과 매출 인센티브 비율</th></tr>
@@ -3203,6 +3237,7 @@ async function renderIncentive() {
   document.getElementById('parO')?.addEventListener('change', (e) => { st.parity = { ...(st.parity || {}), odd: e.target.value }; });
   document.getElementById('parE')?.addEventListener('change', (e) => { st.parity = { ...(st.parity || {}), even: e.target.value }; });
   $app.querySelectorAll('[data-wp]').forEach((c) => c.onchange = () => { const v = Math.max(0, Math.min(100, Number(c.value) || 0)); if (v === 100) delete st.workPct[c.dataset.wp]; else st.workPct[c.dataset.wp] = v; go('incentive', { month, draft: JSON.parse(JSON.stringify(st)) }); });
+  $app.querySelectorAll('[data-split]').forEach((b) => b.onclick = () => { st.splitBy = b.dataset.split; $app.querySelectorAll('[data-split]').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { st.mode = b.dataset.mode; $app.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b)); });
   $app.querySelectorAll('[data-ct]').forEach((b) => b.onclick = () => {
     const t = b.dataset.ct; st.clinicTeams = st.clinicTeams.includes(t) ? st.clinicTeams.filter((x) => x !== t) : [...st.clinicTeams, t];
