@@ -425,7 +425,29 @@ function shell(content) {
 // 앱 안 이동을 브라우저 기록에 남겨서, 휴대폰·브라우저 '뒤로가기'로 이전 화면에 돌아가게 함
 let navDepth = 0;
 const navState = (v, s) => { try { return { v, s: JSON.parse(JSON.stringify(s ?? null)) }; } catch { return { v, s: null }; } };
+// 저장 안 한 편집이 있으면 다른 화면으로 가기 전에 물어봐요 (매뉴얼 편집 등). { dirty: () => bool, save: async () => bool }
+let leaveGuard = null;
+window.addEventListener('beforeunload', (e) => { if (leaveGuard?.dirty()) { e.preventDefault(); e.returnValue = ''; } });
+function askLeave(onPick) {
+  const w = document.createElement('div'); w.className = 'modal';
+  w.innerHTML = `<div class="card modalBox" style="max-width:420px"><h3>💾 저장하지 않은 내용이 있어요</h3>
+    <p>지금까지 고친 내용을 저장할까요?</p>
+    <div class="row"><button class="primary" data-lv="save">저장하고 이동</button><button class="ghost" data-lv="drop">저장 안 하고 이동</button><button class="ghost" data-lv="stay">계속 편집</button></div></div>`;
+  document.body.appendChild(w);
+  w.querySelectorAll('[data-lv]').forEach((b) => b.onclick = () => { w.remove(); onPick(b.dataset.lv); });
+}
 function go(v, s = null, fromPop = false) {
+  if (leaveGuard?.dirty()) {
+    const g = leaveGuard, here = history.state;
+    if (fromPop && here?.v !== view) history.pushState(navState(view, sub), '');   // 뒤로 가기로 왔으면 주소를 지금 화면으로 되돌려 놓아요
+    askLeave(async (pick) => {
+      if (pick === 'stay') return;
+      if (pick === 'save' && !(await g.save())) return;
+      leaveGuard = null; go(v, s);
+    });
+    return;
+  }
+  leaveGuard = null;
   const st = navState(v, s);
   if (!fromPop) {
     const cur = history.state;
@@ -3997,9 +4019,14 @@ async function renderManualEdit(id) {
     if (!confirm(`"${p.title}" 페이지를 삭제할까요? 되돌릴 수 없어요.`)) return;
     await deleteDoc(doc(db, 'manuals', id));
     await addMLog({ pageId: id, title: p.title, summary: '페이지 삭제' });
-    toast('삭제했어요'); await manualLocal(id, null); go('manual');
+    toast('삭제했어요'); await manualLocal(id, null); leaveGuard = null; go('manual');
   });
-  document.getElementById('save').onclick = async () => {
+  // 고친 게 있으면 다른 화면으로 갈 때 저장할지 물어봐요
+  let mDirty = false;
+  $app.querySelector('main')?.addEventListener('input', () => { mDirty = true; });
+  $app.querySelector('main')?.addEventListener('change', () => { mDirty = true; });
+  leaveGuard = { dirty: () => mDirty, save: () => doSave(false) };
+  const doSave = async (thenGo = true) => {
     const btn = document.getElementById('save'); btn.disabled = true;
     try {
       const body = bodyForSave(ed);
@@ -4017,10 +4044,12 @@ async function renderManualEdit(id) {
       if (isNew) pid = (await addDoc(collection(db, 'manuals'), data)).id;
       else await setDoc(doc(db, 'manuals', id), data, { merge: true });
       await addMLog({ pageId: pid, title, summary: val('msum') || (isNew ? '새 페이지 추가' : '내용 수정'), basis: val('mbasis') });
-      toast('저장했어요'); await manualLocal(pid, data);
-      go('manual', pid === '_home' ? null : pid === '_check' ? { tab: 'check' } : { id: pid });
-    } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); btn.disabled = false; }
+      toast('저장했어요'); await manualLocal(pid, data); mDirty = false;
+      if (thenGo) go('manual', pid === '_home' ? null : pid === '_check' ? { tab: 'check' } : { id: pid });
+      return true;
+    } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); btn.disabled = false; return false; }
   };
+  document.getElementById('save').onclick = () => doSave(true);
 }
 
 // ---------- 업데이트 기록 ----------
