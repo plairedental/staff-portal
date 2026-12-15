@@ -2725,7 +2725,7 @@ async function dashData(month) {
       return { name: p.name, leader: lead(p), days: byDocMode ? Math.round(num(wdays[p.uid]?.[t]) * 10) / 10 : null, amt: Math.round(Math.min(share, lim)), capped: share > lim }; });
     return { t, i, tg, rev, a, over, others, base, raw, own, pool, amt: people.reduce((s, x) => s + x.amt, 0), people };
   });
-  // 무수가 진료 건수: 팀별 합계, 그리고 차트번호 규칙(홀수·짝수 담당 팀)으로 본 '다른 팀 환자' 건수
+  // 무수가 진료 건수: 팀별 합계 (담당직원의 팀 기준, 참고용)
   const zeroBy = {}; days.forEach((x) => Object.entries(x.dw?.zeroBy || {}).forEach(([n, z]) => { const o = zeroBy[n] ||= { o: 0, e: 0 }; o.o += num(z.o); o.e += num(z.e); }));
   const parity = { odd: inc?.parity?.odd || clinicTeams[0] || '', even: inc?.parity?.even || clinicTeams[1] || clinicTeams[0] || '' };
   const zeroTeams = clinicTeams.map((t) => { let tot = 0, other = 0;
@@ -2875,8 +2875,8 @@ async function renderDash() {
     </div>
 
     ${teamCards.length ? `<h3 class="dashH">🩺 무수가 진료 지원 <small class="muted">진료비 0원 진료(세팅·실밥 제거·조정 등) 건수</small></h3>
-    ${D.zeroHas ? `<div class="dashGrid">${(D.zeroTeams || []).map((z) => `<div class="card dCard"><h4>${esc(z.t)}</h4><dl><dt>무수가 진료</dt><dd>${z.tot}건</dd><dt>그중 다른 팀 환자</dt><dd class="accent">${z.other}건</dd></dl></div>`).join('')}</div>
-      <p class="muted sm">'다른 팀 환자'는 차트번호 끝자리 규칙(홀수 → ${esc(D.parity.odd)}, 짝수 → ${esc(D.parity.even)})으로 판단해요. 규칙은 목표매출·인센티브에서 바꿀 수 있어요.</p>`
+    ${D.zeroHas ? `<div class="dashGrid">${(D.zeroTeams || []).map((z) => `<div class="card dCard"><h4>${esc(z.t)}</h4><dl><dt>무수가 진료</dt><dd class="accent">${z.tot}건</dd></dl></div>`).join('')}</div>
+      <p class="muted sm">담당직원이 속한 팀으로 세요. 매출에는 안 잡히는 수고를 보여 주는 참고 숫자이고, 인센티브 금액에는 들어가지 않아요.</p>`
       : '<p class="muted sm">이 기능을 추가하기 전에 올린 자료라 아직 숫자가 없어요. 이 달 덴트웹 진료일 기준 파일을 한 번 다시 올리면 나와요.</p>'}` : ''}
     <h3 class="dashH">차감매출 <small class="muted">팀별로 입력하면 저장돼요</small></h3>
     <div class="dashGrid">
@@ -3194,9 +3194,7 @@ async function renderIncentive() {
           <span class="muted sm">팀 인센티브를 팀원 수(이 달 근무 비율 반영)대로 나누고, 팀장은 이만큼 더 받아요</span><span></span></div>
         <div class="rateRow main"><b>└ 1인 상한</b><input type="range" id="cap" min="0" max="100" step="5" value="${st.capPct}"><span class="nb"><b id="capV">${st.capPct ? '월급의 ' + st.capPct + '%' : '없음'}</b></span>
           <span class="muted sm">한 사람이 받는 인센티브가 월급의 이 비율을 넘지 않게 해요 (0 = 상한 없음)</span><span></span></div>
-        ${st.clinicTeams.length >= 2 ? `<div class="row sm parityRow"><b>환자 담당 팀 (차트번호 끝자리)</b> 홀수 → <select id="parO">${st.clinicTeams.map((t) => `<option ${(st.parity?.odd || st.clinicTeams[0]) === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
-          짝수 → <select id="parE">${st.clinicTeams.map((t) => `<option ${(st.parity?.even || st.clinicTeams[1]) === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
-          <span class="muted">무수가 진료 지원 건수에서 '다른 팀 환자'를 가릴 때 써요</span></div>` : ''}
+        
       </div>
       <h4 class="subH">구강용품 판매</h4>
       <div class="rateList" id="goodsRate">${rateRow('__goods', '구강용품', st.goodsRate, 100, `판매 마진(판매가 − 구매가)의 <b class="rv" data-k="__goods">${st.goodsRate}</b>%를 판매한 어시스트에게`)}</div>
@@ -3274,8 +3272,6 @@ async function renderIncentive() {
   rn.onchange = () => { st.ratio = Math.min(80, Math.max(1, Number(rn.value) || 20)); rr.value = st.ratio; rn.value = st.ratio; draw(); };
   document.getElementById('lw').oninput = (e) => { st.leaderWeight = Number(e.target.value); document.getElementById('lwV').textContent = '×' + st.leaderWeight; };
   document.getElementById('cap').oninput = (e) => { st.capPct = Number(e.target.value); document.getElementById('capV').textContent = st.capPct ? '월급의 ' + st.capPct + '%' : '없음'; };
-  document.getElementById('parO')?.addEventListener('change', (e) => { st.parity = { ...(st.parity || {}), odd: e.target.value }; });
-  document.getElementById('parE')?.addEventListener('change', (e) => { st.parity = { ...(st.parity || {}), even: e.target.value }; });
   $app.querySelectorAll('[data-wp]').forEach((c) => c.onchange = () => { const v = Math.max(0, Math.min(100, Number(c.value) || 0)); if (v === 100) delete st.workPct[c.dataset.wp]; else st.workPct[c.dataset.wp] = v; go('incentive', { month, draft: JSON.parse(JSON.stringify(st)) }); });
   $app.querySelectorAll('[data-split]').forEach((b) => b.onclick = () => { st.splitBy = b.dataset.split; $app.querySelectorAll('[data-split]').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { st.mode = b.dataset.mode; $app.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b)); });
