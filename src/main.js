@@ -312,9 +312,11 @@ function categories() {
       ['work:otall', '오버타임 승인·현황', '⏱️', '초과근무를 승인하고 이번 달 직원별 누적 시간을 봐요.', canApprove],
       ['docs', '서류 발급', '🖨️', '근로계약서·재직증명서를 만들어 인쇄해요.', () => me.role === 'admin']
     ] },
-    { key: 'perf', label: '성과', icon: '🏅', show: () => isBiz() || isClinicStaff(), items: [   // 관리자·총괄실장 + 진료팀(자기 팀만)
+    { key: 'perf', label: '성과', icon: '🏅', show: () => !isCommon() && !isPart(me), items: [   // 역할마다 보이는 내용이 달라요 (관리자·총괄실장 전체, 진료팀 자기 팀, 지원팀 전체+내 몫, 원장 전체+원장별)
       ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.']
-    ], admin: [] },
+    ], admin: [
+      ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', () => me.role === 'admin']
+    ] },
     { key: 'hr', label: '인사·급여', icon: '👥', items: [
       ['slips', '내 급여명세서', '🧾', '매달 내 급여명세서를 확인하고 인쇄해요.'],
       ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.'],
@@ -342,9 +344,7 @@ function categories() {
       ['meet', '회의 자료', '🗓️', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isBiz],
       ['daily', '일계표', '🧮', '날짜별 수입·지출·구강용품 판매와 마감을 기록해요.', isBiz],
       ['goods', '구강용품', '🪥', '구강용품 품목·가격·재고·매입·판매를 관리해요.', isBiz]
-    ], admin: [
-      ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', () => me.role === 'admin']
-    ] }
+    ], admin: [] }
   ].filter((c) => !c.show || c.show())
    .map((c) => ({ ...c, items: f(c.items).filter((i) => (!isCommon() || !PERSONAL.includes(i[0])) && !(isPart(me) && PART_HIDE.includes(i[0]))), admin: f(c.admin) }))
    .filter((c) => c.items.length || c.admin.length);
@@ -656,7 +656,7 @@ async function render() {
     if (view === 'incentive' && me.role === 'admin') return await renderIncentive();
     if (view === 'dash' && isBiz()) return await renderDash();
     if (view === 'meet' && isBiz()) return await renderMeet();
-    if (view === 'perf' && (isBiz() || isClinicStaff())) return await renderPerfDash();
+    if (view === 'perf' && !isCommon() && !isPart(me)) return await renderPerfDash();
     if (view === 'edu') return await renderEdu();
     if (view === 'eduprog') return await renderEduProg();
     if (view === 'prac') return await renderPractice();
@@ -1091,7 +1091,8 @@ async function publishPerf(month, D) {
     daily: byDay.map((x) => ({ d: x.d, fee: x.v, claim: num(claimByDay[x.d]) })),
     doctors: Object.entries(byDoctor).filter(([n]) => n !== '(미입력)').map(([name, fee]) => ({ name, fee, pts: num(doctorPts[name]) })),
     clinicTeams, staffCount: clinicMembers.length, lastDay: days.filter((x) => num(x.dw?.fee)).map((x) => x.id).sort().pop() || '', feeAt: days.map((x) => x.dw?.feeAt || '').sort().pop() || '',
-    teams: teamCards.map((c) => ({ name: c.t, target: Math.round(c.tg), rev: c.rev })), updatedAt: serverTimestamp()
+    teams: teamCards.map((c) => ({ name: c.t, target: Math.round(c.tg), rev: c.rev })), mode: D.mode || 'mock',
+    zeroTeams: D.zeroHas ? (D.zeroTeams || []).map((z) => ({ t: z.t, tot: z.tot })) : [], updatedAt: serverTimestamp()
   });
   for (const c of teamCards) {
     const mem = staff.filter((p) => D.teamOf(p) === c.t).map((p) => ({ name: p.name, role: p.role, fee: num(byStaff[p.name]), claim: num(staffClaim[p.name]), pts: num(staffPts[p.name]) }));
@@ -1100,7 +1101,7 @@ async function publishPerf(month, D) {
     // perfTeam: 팀 요약(팀원 누구나) · perfLead: 팀원별 매출·인센티브(팀장) · perfMine: 내 매출·내 인센티브(본인)
     await setDoc(doc(db, 'perfTeam', `${month}__${c.t}`), {
       month, team: c.t, target: Math.round(c.tg), rev: c.rev, adj: adj[c.t] || {}, adjSum: c.a, over: Math.round(c.over), incentive: Math.round(c.amt),
-      rate: num(inc?.clinicRate), mode: D.mode, lw: D.lw, daily: dailyT, updatedAt: serverTimestamp()
+      rate: num(inc?.clinicRate), mode: D.mode, lw: D.lw, daily: dailyT, pts: Math.round(mem.reduce((a2, x) => a2 + x.pts, 0)), updatedAt: serverTimestamp()
     });
     await setDoc(doc(db, 'perfLead', `${month}__${c.t}`), { month, team: c.t, people: c.people || [], members: mem, updatedAt: serverTimestamp() });
   }
@@ -1109,6 +1110,11 @@ async function publishPerf(month, D) {
     staff.filter((p) => D.teamOf(p) === c.t).forEach((p) => { mine[p.uid] ||= { month, uid: p.uid, name: p.name, team: c.t, leader: p.role === 'leader', fee: num(byStaff[p.name]), claim: num(staffClaim[p.name]), pts: num(staffPts[p.name]), amt: 0 }; });
     (c.people || []).forEach((x) => { const sp = staff.find((p) => p.name === x.name); if (!sp) return; mine[sp.uid] ||= { month, uid: sp.uid, name: sp.name, team: D.teamOf(sp) || c.t, leader: sp.role === 'leader', fee: num(byStaff[sp.name]), claim: num(staffClaim[sp.name]), pts: num(staffPts[sp.name]), amt: 0 }; mine[sp.uid].amt += num(x.amt); });
   }
+  // 비진료부(고객지원팀·진료지원팀·실장 등): 사람별 몫은 본인에게, 전체 표는 관리자·총괄실장만 (perfLead의 '__units')
+  for (const u of (D.unitRes || [])) (u.people || []).forEach((x) => { const sp = staff.find((p) => p.uid === x.uid); if (!sp) return;
+    mine[sp.uid] ||= { month, uid: sp.uid, name: sp.name, team: D.teamOf(sp) || '', leader: false, fee: num(byStaff[sp.name]), claim: num(staffClaim[sp.name]), pts: num(staffPts[sp.name]), amt: 0 };
+    mine[sp.uid].amt += num(x.amt); mine[sp.uid].unit = u.name; });
+  await setDoc(doc(db, 'perfLead', `${month}__비진료부`), { month, team: '__units', units: (D.unitRes || []).map((u) => ({ name: u.name, rate: u.rate, amt: Math.round(u.amt), people: (u.people || []).map((x) => ({ name: x.name, amt: x.amt })) })), updatedAt: serverTimestamp() });
   for (const v of Object.values(mine)) await setDoc(doc(db, 'perfMine', `${month}__${v.uid}`), { ...v, amt: Math.round(v.amt), updatedAt: serverTimestamp() });
 }
 
@@ -1152,11 +1158,14 @@ async function renderPerfDash() {
   const isTeam = !full && P && (P.clinicTeams || []).includes(myTeam);
   let teams = [];
   const isLeader = me.role === 'leader';
-  let mineD = null;
+  let mineD = null, unitsAll = [];
   if (P && full) {
     const [tq, lq] = await Promise.all([getDocs(query(collection(db, 'perfTeam'), where('month', '==', month))), getDocs(query(collection(db, 'perfLead'), where('month', '==', month))).catch(() => ({ docs: [] }))]);
     const lead = Object.fromEntries(lq.docs.map((d) => [d.data().team, d.data()]));
+    unitsAll = lead.__units?.units || [];
     teams = tq.docs.map((d) => ({ ...d.data(), ...(lead[d.data().team] ? { people: lead[d.data().team].people, members: lead[d.data().team].members } : {}) }));
+  } else if (P && !isTeam) {
+    const mm = await getDoc(doc(db, 'perfMine', `${month}__${me.uid}`)).catch(() => null); mineD = mm?.exists() ? mm.data() : null;
   } else if (isTeam) {
     const [t, l, mm] = await Promise.all([getDoc(doc(db, 'perfTeam', `${month}__${myTeam}`)),
       isLeader ? getDoc(doc(db, 'perfLead', `${month}__${myTeam}`)).catch(() => null) : null,
@@ -1180,12 +1189,16 @@ async function renderPerfDash() {
         <div class="kpi"><span>내원 수 · 신환</span><b>${comma(P.patients)}명 · ${comma(P.newPts)}명</b></div>
         <div class="kpi"><span>환자 객단가</span><b>${P.patients ? W0(P.total / P.patients / 10000) + '만원' : '-'}</b></div>
         <div class="kpi"><span>1인당 매출 <small class="muted">(진료팀)</small></span><b>${P.staffCount ? W0(P.total / P.staffCount / 10000) + '만원' : '-'}</b></div></div>
+      ${P.mode !== 'live' ? '<p class="mockNow">🧪 <b>모의 운영 중</b> — 숫자만 계산해서 보여 주고, 실제로 지급하지 않아요.</p>' : ''}
+      ${me.role === 'admin' ? '<p class="muted sm">차감매출 입력·이 달 마감은 왼쪽 <b>목표매출·인센티브</b>에서 해요.</p>' : ''}
       <h3 class="dashH">목표 대비 성과</h3><div class="dashGrid">
         <div class="card dCard"><h4>📈 전체 성과</h4>${ringH(pctOf(tAll.rev - P.adjTotal, P.target))}${dlH([['목표매출', W0(P.target)], ['달성매출', W0(P.total), 'accent'], ['차감매출', W0(P.adjTotal)], ['초과매출', sign(P.over), overCls(P.over)]])}</div>
-        ${teams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${ringH(pctOf(t.rev - t.adjSum, t.target))}${dlH([['목표매출', W0(t.target)], ['달성매출', W0(t.rev), 'accent'], ['차감매출', W0(t.adjSum)], ['초과매출', sign(t.over), overCls(t.over)]])}</div>`).join('')}</div>
+        ${teams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${ringH(pctOf(t.rev - t.adjSum, t.target))}${dlH([['목표매출', W0(t.target)], ['달성매출', W0(t.rev), 'accent'], ['차감매출', W0(t.adjSum)], ['초과매출', sign(t.over), overCls(t.over)], ['진료 환자 수', comma(Math.round(num(t.pts) || (t.members || []).reduce((a2, x) => a2 + num(x.pts), 0))) + '명']])}</div>`).join('')}</div>
       <h3 class="dashH">인센티브</h3><div class="dashGrid">
         <div class="card dCard"><h4>🏆 진료팀 전체</h4>${dlH([['합계', W0(incAll), 'accent'], ...teams.map((t) => [esc(t.team), W0(t.incentive)])])}</div>
         ${teams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${dlH([['합계', W0(t.incentive), 'accent'], ...(t.people || []).map((x) => [esc(x.name) + (x.leader ? ' <small class="muted">팀장</small>' : ''), W0(x.amt)])])}</div>`).join('')}</div>
+      ${unitsAll.length ? `<div class="dashGrid">${unitsAll.map((u) => `<div class="card dCard"><h4>🏆 ${esc(u.name)} <small class="muted">전체 초과의 ${u.rate}%</small></h4>${dlH([['합계', W0(u.amt), 'accent'], ...(u.people || []).map((x) => [esc(x.name), W0(x.amt)])])}${(u.people || []).length ? '' : '<p class="muted sm">대상자가 없어요 — 항목 이름을 조직도 부서·직함과 맞춰 주세요.</p>'}</div>`).join('')}</div>` : ''}
+      ${(P.zeroTeams || []).length ? `<h3 class="dashH">🩺 무수가 진료 지원 <small class="muted">진료비 0원 진료(세팅·실밥 제거·조정 등) 건수</small></h3><div class="dashGrid">${P.zeroTeams.map((z) => `<div class="card dCard"><h4>${esc(z.t)}</h4>${dlH([['무수가 진료', z.tot + '건', 'accent']])}</div>`).join('')}</div>` : ''}
       <h3 class="dashH">보험청구</h3><div class="dashGrid">
         <div class="card dCard"><h4>🧾 전체</h4>${dlH([['합계', W0(P.claimTotal), 'accent'], ['팀장', W0(P.claimLeader)], ['팀원', W0(P.claimMember)]])}</div>
         ${teams.map((t, i) => { const sum = (t.members || []).reduce((s, p) => s + p.claim, 0); return `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${dlH([['합계', W0(sum)], ...(t.members || []).map((p) => [`${esc(p.name)} <small class="muted">(${p.role === 'leader' ? '팀장' : '팀원'}) ${Math.round(pctOf(p.claim, sum))}%</small>`, W0(p.claim), 'accent'])])}</div>`; }).join('')}</div>
@@ -1193,7 +1206,7 @@ async function renderPerfDash() {
         ${teams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${dlH([['합계', W0(t.adjSum), 'neg'], ['보험 조정', W0(t.adj?.ins)], ['전월 미달성', W0(t.adj?.prev)]])}</div>`).join('') || '<p class="muted">자료가 없어요.</p>'}</div>
       <div class="dashGrid two"><div class="card"><h4>📊 매출 차트</h4>${barsH(P.daily || [], 'claim')}</div><div class="card"><h4>👤 개인 성과</h4>${memberTable(allMembers)}</div></div>
       <h3 class="dashH">원장별 매출 현황</h3><div class="dashGrid">${doctorCards(P.doctors || [])}</div>
-      ${me.role === 'admin' ? '' : '<p class="muted sm">자료는 관리자가 경영·통계 화면을 열 때 갱신돼요.</p>'}`);
+      ${me.role === 'admin' ? '' : '<p class="muted sm">자료는 원장님이 경영·통계나 성과 화면을 열 때 갱신돼요.</p>'}`);
   } else if (isTeam && teams[0]) {
     // 진료팀: 우리 팀 목표 대비 성과 · 인센티브 · 개인 성과 (팀장은 팀원 전체, 팀원은 본인만)
     const t = teams[0];
@@ -1202,26 +1215,24 @@ async function renderPerfDash() {
       : [['내 몫', mineD ? W0(mineD.amt) : '-', 'accent']];
     shell(head + `
       <h3 class="dashH">목표 대비 성과</h3><div class="dashGrid">
-        <div class="card dCard"><h4>📈 ${esc(t.team)}</h4>${ringH(pctOf(t.rev - t.adjSum, t.target))}${dlH([['목표매출', W0(t.target)], ['달성매출', W0(t.rev), 'accent'], ['차감매출', W0(t.adjSum)], ['초과매출', sign(t.over), overCls(t.over)]])}</div>
+        <div class="card dCard"><h4>📈 ${esc(t.team)}</h4>${ringH(pctOf(t.rev - t.adjSum, t.target))}${dlH([['목표매출', W0(t.target)], ['달성매출', W0(t.rev), 'accent'], ['차감매출', W0(t.adjSum)], ['초과매출', sign(t.over), overCls(t.over)], ['진료 환자 수', comma(Math.round(num(t.pts))) + '명']])}</div>
         <div class="card dCard"><h4>🏆 인센티브${t.mode !== 'live' ? ' <small class="muted">(모의)</small>' : ''}</h4>${dlH([['팀 합계', W0(t.incentive), isLeader ? 'accent' : ''], ...incRows])}
           <p class="muted sm">${t.over > 0 ? '팀 초과매출로 계산한 예상 금액이에요.' : '목표를 넘으면 초과매출만큼 생겨요.'}</p></div></div>
       <div class="card" style="margin-top:1rem"><h4>👤 개인 성과 <small class="muted">${isLeader ? '우리 팀' : '나'}</small></h4>${mem.length ? memberTable(mem) : '<p class="muted">아직 이 달 내 매출 자료가 없어요.</p>'}
         <p class="muted sm">덴트웹 진료일 기준 통계의 담당직원으로 나눠요. 담당직원이 여러 명이면 똑같이 나눠요.</p></div>
-      <p class="muted sm">자료는 원장님이 경영·통계 화면을 열 때 갱신돼요.</p>`);
-  } else if (!full && !isBiz()) {
-    shell(head + `<section class="card"><p class="muted">이 달 ${esc(myTeam || '우리 팀')} 성과 자료가 아직 없어요. 원장님이 자료를 올리면 보여요.</p></section>`);
+      <p class="muted sm">자료는 원장님이 경영·통계나 성과 화면을 열 때 갱신돼요.</p>`);
+  } else if (isTeam) {
+    shell(head + `<section class="card"><p class="muted">이 달 ${esc(myTeam)} 성과 자료가 아직 없어요. 원장님이 자료를 올리면 보여요.</p></section>`);
   } else {
-    // 진료 보조 역할(고객지원팀·진료지원팀 등)과 원장: 전체 성과, 보험청구, 매출 차트, 원장별 매출
+    // 원장(페이닥터): 전체 성과 + 원장별 매출 · 그 밖(고객지원팀·진료지원팀 등): 전체 성과 + 내 인센티브
+    const isDoc = me.role === 'doctor';
+    const allCard = `<div class="card dCard"><h4>📈 전체 성과</h4>${ringH(pctOf(P.total - P.adjTotal, P.target))}${dlH([['목표매출', W0(P.target)], ['달성매출', W0(P.total), 'accent'], ['차감매출', W0(P.adjTotal)], ['초과매출', sign(P.over), overCls(P.over)]])}</div>`;
+    const myInc = `<div class="card dCard"><h4>🏆 내 인센티브${P.mode !== 'live' ? ' <small class="muted">(모의)</small>' : ''}</h4>${mineD && num(mineD.amt) ? dlH([[mineD.unit ? esc(mineD.unit) + ' 몫' : '내 몫', W0(mineD.amt), 'accent']]) : dlH([['내 몫', '0']])}
+      <p class="muted sm">${P.over > 0 ? '병원 전체 초과매출로 계산한 예상 금액이에요.' : '병원 전체가 목표를 넘으면 초과매출만큼 생겨요.'}</p></div>`;
     shell(head + `
-      <div class="kpis dashK">
-        <div class="kpi"><span>전체 성과</span><b class="${P.over >= 0 ? 'accent' : ''}">${pctOf(P.total - P.adjTotal, P.target)}%</b></div>
-        <div class="kpi"><span>내원 수</span><b>${comma(P.patients)}명</b></div>
-        <div class="kpi"><span>신환</span><b>${comma(P.newPts)}명</b></div></div>
-      <div class="dashGrid">
-        <div class="card dCard"><h4>📈 전체 성과</h4>${ringH(pctOf(P.total - P.adjTotal, P.target))}${dlH([['목표매출', W0(P.target)], ['달성매출', W0(P.total), 'accent'], ['차감매출', W0(P.adjTotal)], ['초과매출', sign(P.over), overCls(P.over)]])}</div>
-        <div class="card dCard"><h4>🧾 보험청구</h4>${dlH([['합계', W0(P.claimTotal), 'accent'], ['총진료비 중 비율', pctOf(P.claimTotal, P.total) + '%']])}</div></div>
-      <div class="card" style="margin-top:1rem"><h4>📊 매출 차트</h4>${barsH(P.daily || [], 'claim')}</div>
-      <h3 class="dashH">원장별 매출 현황</h3><div class="dashGrid">${doctorCards(P.doctors || [])}</div>`);
+      <h3 class="dashH">목표 대비 성과</h3><div class="dashGrid">${allCard}${isDoc ? '' : myInc}</div>
+      ${isDoc ? `<h3 class="dashH">원장별 매출 현황</h3><div class="dashGrid">${doctorCards(P.doctors || [])}</div>` : ''}
+      <p class="muted sm">자료는 원장님이 경영·통계나 성과 화면을 열 때 갱신돼요.</p>`);
   }
   document.getElementById('mPrev').onclick = () => go('perf', { month: shift(-1) });
   document.getElementById('mNext').onclick = () => go('perf', { month: shift(1) });
@@ -2768,6 +2779,11 @@ async function dashData(month) {
     return { t, tot: Math.round(tot), other: Math.round(other) }; });
   const zeroHas = days.some((x) => x.dw?.zeroBy);
   const unitRes = (inc?.units || []).filter((u) => num(u.rate) > 0).map((u) => ({ name: u.name, amt: Math.max(0, totalOver) * num(u.rate) / 100, rate: u.rate }));
+  // 비진료부 항목 → 사람별: 항목 이름이 그 사람의 팀(조직도 부서)이나 직함과 같으면 대상, 근무 비율대로 나눠요
+  { const titleOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { titleOf[(mm.name || '').trim()] = (mm.title || '').trim(); }));
+    const wOf = (p) => num(inc?.workPct?.[p.uid] ?? 100);
+    unitRes.forEach((u) => { const mem = staff.filter((p) => teamOf(p) === u.name || titleOf[p.name] === u.name || (p.team || '').trim() === u.name);
+      const ws = mem.reduce((a2, p) => a2 + wOf(p), 0); u.people = mem.map((p) => ({ uid: p.uid, name: p.name, amt: ws ? Math.round(u.amt * wOf(p) / ws) : 0 })); }); }
   const docRes = !inc?.useDoctors ? [] : doctors.map((p) => { const r = num(inc?.doctorRatios?.[p.uid]) || ratio, tg = monthly(p.uid) / (r / 100), rev = byDoctor[p.name] || 0;
     return { p, tg, rev, amt: Math.max(0, rev - tg) * num(inc?.doctorRates?.[p.uid]) / 100 }; });
   // 구강용품: 판매 마진 × 비율 → 판매한 어시스트에게
@@ -2876,56 +2892,7 @@ async function renderDash() {
       <div class="row"><button class="sm" id="kAdd">+ 항목</button><button class="primary sm" id="kSave">저장</button></div></details>` : ''}
     <h3 class="dashH">📅 예약</h3>
     <div class="card"><p class="muted sm">주간 예약 수·대기시간은 덴트웹 <b>예약 목록</b>·<b>접수(대기) 기록</b> 파일이 있어야 계산할 수 있어요. 파일을 받으면 연결할게요.</p></div>
-    ${me.role === 'admin' ? `    <div class="row between"><h3 class="dashH">🎯 목표·인센티브</h3>
-      ${inc ? (D.lock ? '<button class="ghost sm" id="unlockM">🔓 마감 풀기</button>' : '<button class="ghost sm" id="lockM">🔒 이 달 마감 (숫자 고정)</button>') : ''}</div>
-    ${!inc ? '<p class="reqNow">목표매출·인센티브 설정이 아직 없어요. 먼저 <b>목표매출·인센티브</b>에서 저장해 주세요.</p>' : ''}
-    ${inc && D.mode !== 'live' ? '<p class="mockNow">🧪 <b>모의 운영 중</b> — 숫자만 계산해서 보여 주고, 실제로 지급하지 않아요.</p>' : ''}
-    ${D.lock ? `<p class="reqNow">🔒 ${esc(D.lock.at || '')} 마감됨 · ${esc(D.lock.by || '')} — 인센티브 숫자는 마감 때 그대로예요. 덴트웹 자료도 이 달은 올릴 수 없어요.</p>` : ''}
-    ${D.gated && teamCards.length ? '<p class="reqNow">병원 전체가 아직 목표 매출에 못 미쳐서, 진료팀 인센티브는 0원으로 계산돼요. (설정: 전체 목표 달성 시에만 지급)</p>' : ''}
-    ${D.unassigned ? `<details class="warnBox"><summary>⚠️ <b>담당직원 미입력 매출 ${W(D.unassigned)}원</b> (약 ${Math.round(D.unassignedPts)}명) — 어느 팀에도 안 잡혀요. 덴트웹에서 담당직원을 넣고 다시 올려 주세요.</summary>
-      <p class="sm">${D.unassignedDays.map((x) => `${+x.d.slice(5, 7)}/${+x.d.slice(8)} ${W(x.v)}원`).join(' · ')}</p></details>` : ''}
-    <div class="kpis dashK">
-      <div class="kpi"><span>성과</span><b class="${total - totalAdj >= target ? 'accent' : ''}">${target ? (total - totalAdj >= target ? '목표 달성! ' : '') + pct(total - totalAdj, target) + '%' : '-'}</b></div>
-      <div class="kpi"><span>총진료비</span><b>${W(total)}원</b></div>
-      <div class="kpi"><span>수납액</span><b>${W(paid)}원</b></div>
-      <div class="kpi"><span>내원 수 · 신환</span><b>${comma(patients)}명 · ${comma(newPts)}명</b></div>
-      <div class="kpi"><span>인센티브 예상 총액</span><b>${W(incTotal)}원</b></div>
-    </div>
-
-    <h3 class="dashH">목표 대비 성과</h3>
-    <div class="dashGrid">
-      <div class="card dCard"><h4>📈 전체 성과</h4>${ring(pct(total - totalAdj, target))}
-        <dl><dt>목표매출</dt><dd>${W(target)}</dd><dt>달성매출</dt><dd class="accent">${W(total)}</dd><dt>차감매출</dt><dd>${W(totalAdj)}</dd><dt>초과매출</dt><dd class="${totalOver >= 0 ? 'accent' : 'neg'}">${totalOver >= 0 ? '+' : ''}${W(totalOver)}</dd></dl></div>
-      ${teamCards.map((c) => `<div class="card dCard"><h4><span class="tnum">${c.i + 1}</span>${esc(c.t)}</h4>${ring(pct(c.rev - c.a, c.tg))}
-        <dl><dt>목표매출</dt><dd>${W(c.tg)}</dd><dt>달성매출</dt><dd class="accent">${W(c.rev)}</dd><dt>차감매출</dt><dd>${W(c.a)}</dd><dt>초과매출</dt><dd class="${c.over >= 0 ? 'accent' : 'neg'}">${c.over >= 0 ? '+' : ''}${W(c.over)}</dd></dl></div>`).join('')}
-    </div>
-
-    <h3 class="dashH">인센티브</h3>
-    <div class="dashGrid">
-      ${teamCards.map((c) => `<div class="card dCard"><h4><span class="tnum">${c.i + 1}</span>${esc(c.t)}</h4>
-        <dl><dt>합계</dt><dd class="accent">${W(c.amt)}</dd>${c.base !== undefined ? `<dt class="muted sm">계산 기준 = 초과 ${W(Math.max(0, c.over))}${c.others ? ` − 다른 팀 부족 ${W(-c.others)}` : ''}</dt><dd class="muted sm">${W(c.base)}</dd>` : ''}${(c.people || []).map((x) => `<dt>${esc(x.name)}${x.leader ? ` <small class="muted">팀장 ×${D.lw}</small>` : ''}${x.days !== null && x.days !== undefined ? ` <small class="muted">${x.days}일</small>` : ''}${x.capped ? ' <small class="warnTxt">상한</small>' : ''}</dt><dd>${W(x.amt)}</dd>`).join('') || '<dt class="muted">팀원 없음</dt><dd></dd>'}</dl></div>`).join('')}
-      ${docRes.length ? `<div class="card dCard"><h4>👨‍⚕️ 원장</h4><dl>${docRes.map((r) => `<dt>${esc(r.p.name)} <small class="muted">목표 ${W(r.tg)} · 매출 ${W(r.rev)}</small></dt><dd class="accent">${W(r.amt)}</dd>`).join('')}</dl></div>` : ''}
-      <div class="card dCard"><h4>🪥 구강용품 (마진의 ${goodsRate}%)</h4><dl>${Object.entries(goodsBy).map(([k, v]) => `<dt>${esc(k)} <small class="muted">${v.n}개 · 마진 ${W(v.mg)}</small></dt><dd class="accent">${W(Math.max(0, v.mg) * goodsRate / 100)}</dd>`).join('') || '<dt class="muted">이 달 판매가 없어요</dt><dd></dd>'}</dl></div>
-      <div class="card dCard"><h4>🏆 비진료부</h4><dl>${unitRes.map((u) => `<dt>${esc(u.name)} (${u.rate}%)</dt><dd>${W(u.amt)}</dd>`).join('') || '<dt class="muted">비율이 정해진 항목이 없어요</dt><dd></dd>'}</dl></div>
-    </div>
-
-    ${teamCards.length ? `<h3 class="dashH">🩺 무수가 진료 지원 <small class="muted">진료비 0원 진료(세팅·실밥 제거·조정 등) 건수</small></h3>
-    ${D.zeroHas ? `<div class="dashGrid">${(D.zeroTeams || []).map((z) => `<div class="card dCard"><h4>${esc(z.t)}</h4><dl><dt>무수가 진료</dt><dd class="accent">${z.tot}건</dd></dl></div>`).join('')}</div>
-      <p class="muted sm">담당직원이 속한 팀으로 세요. 매출에는 안 잡히는 수고를 보여 주는 참고 숫자이고, 인센티브 금액에는 들어가지 않아요.</p>`
-      : '<p class="muted sm">이 기능을 추가하기 전에 올린 자료라 아직 숫자가 없어요. 이 달 덴트웹 진료일 기준 파일을 한 번 다시 올리면 나와요.</p>'}` : ''}
-    <h3 class="dashH">차감매출 <small class="muted">팀별로 입력하면 저장돼요</small></h3>
-    <div class="dashGrid">
-      ${clinicTeams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t)}</h4><dl>
-        ${ADJ.map(([k, l]) => `<dt>${l}</dt><dd><input class="adjIn" data-t="${esc(t)}" data-k="${k}" inputmode="numeric" value="${num(adj[t]?.[k]) ? comma(num(adj[t][k])) : ''}" placeholder="0"></dd>`).join('')}
-        <dt><b>합계</b></dt><dd class="neg">${W(adjSum(t))}</dd></dl></div>`).join('') || '<p class="muted">진료팀이 정해지지 않았어요.</p>'}
-    </div>` : ''}
-    <div class="dashGrid two">
-      <div class="card"><h4>📊 일별 총진료비</h4>${days.length ? `<div class="bars">${byDay.map((x) => `<div class="bar1" title="${x.d} ${W(x.v)}원"><i style="height:${Math.round(x.v / maxDay * 100)}%"></i><small>${+x.d.slice(8)}</small></div>`).join('')}</div>` : '<p class="muted">일계표가 아직 없어요.</p>'}</div>
-      <div class="card"><h4>👤 개인 성과 <small class="muted">총진료비 기준</small></h4><div class="tbl"><table class="mt incT"><tr><th>이름</th><th>구분</th><th class="r">총진료비</th></tr>
-        ${Object.entries(byDoctor).sort((a2, b2) => b2[1] - a2[1]).map(([n, v]) => `<tr><td>${esc(n)}</td><td>원장</td><td class="r">${W(v)}</td></tr>`).join('')}
-        ${Object.entries(byStaff).sort((a2, b2) => b2[1] - a2[1]).map(([n, v]) => { const p = staff.find((x) => x.name === n); return `<tr><td>${esc(n)}</td><td>${esc(p ? teamOf(p) || '직원' : n === '(미입력)' ? '담당직원 미입력' : '명부에 없음')}</td><td class="r">${W(v)}</td></tr>`; }).join('')}</table></div>
-        <p class="muted sm">덴트웹 진료일 기준 통계의 진료의사·담당직원으로 나눠요. 원장·직원이 여러 명이면 똑같이 나눠요.</p></div>
-    </div>`);
+    <p class="muted sm">🎯 목표 대비 성과·인센티브·개인 성과는 위쪽 <b>🏅 성과</b> 탭에서 봐요.</p>`);
   const kRow = () => '<div class="row kpiRow"><input class="kC" list="kcatL" placeholder="분류"><input class="kN" placeholder="이름"><input class="kK" placeholder="진료내역 글자"><select class="kB"><option value="teeth">치아 수</option><option value="visit">진료 건수</option></select><button class="ghost sm kX">✕</button></div>';
   const bindKX = () => $app.querySelectorAll('.kX').forEach((b2) => b2.onclick = () => b2.closest('.kpiRow').remove());
   bindKX();
@@ -2941,27 +2908,6 @@ async function renderDash() {
   };
   document.getElementById('mPrev').onclick = () => go('dash', { month: shift(-1) });
   document.getElementById('mNext').onclick = () => go('dash', { month: shift(1) });
-  $app.querySelectorAll('.adjIn').forEach((el) => {
-    el.onfocus = () => { el.value = el.value ? String(num(el.value)) : ''; el.select(); };
-    el.onchange = async () => {
-      const { t, k } = el.dataset; adj[t] ||= {}; adj[t][k] = Number(String(el.value).replace(/[^\d.-]/g, '')) || 0;
-      if (!incDoc.exists()) { alert('먼저 목표매출·인센티브에서 이 달 설정을 저장해 주세요.'); return; }
-      if (D.lock) { alert('마감한 달이에요. 먼저 마감을 풀어 주세요.'); return; }
-      await setDoc(doc(db, 'incentive', month), { adjust: adj }, { merge: true });
-      toast('저장했어요'); go('dash', { month });
-    };
-  });
-  document.getElementById('lockM')?.addEventListener('click', async () => {
-    if (!confirm(`${y}년 ${m}월을 마감할까요?\n지금 숫자(목표·매출·인센티브)가 고정되고, 이 달 덴트웹 자료는 다시 올릴 수 없어요.\n(필요하면 마감 풀기로 되돌릴 수 있어요)`)) return;
-    const snap = JSON.parse(JSON.stringify({ target, total, totalAdj, totalOver, gated: D.gated, teamCards: teamCards.map(({ t, i, tg, rev, a, over, others, base, raw, own, pool, amt, people }) => ({ t, i, tg, rev, a, over, others, base, raw, own, pool, amt, people })), unitRes, goodsBy, goodsTotal, incTotal, unassigned: D.unassigned, unassignedPts: D.unassignedPts, unassignedDays: D.unassignedDays }));
-    await setDoc(doc(db, 'incentive', month), { lock: { at: today(), by: me.name, snap } }, { merge: true });
-    toast('마감했어요'); go('dash', { month });
-  });
-  document.getElementById('unlockM')?.addEventListener('click', async () => {
-    if (!confirm('마감을 풀까요? 숫자가 다시 지금 자료 기준으로 계산돼요.')) return;
-    await setDoc(doc(db, 'incentive', month), { lock: null }, { merge: true });
-    toast('마감을 풀었어요'); go('dash', { month });
-  });
 }
 
 // ---------- 구강용품 (품목·재고·매입·판매) — 관리자 ----------
@@ -3153,7 +3099,7 @@ async function renderIncentive() {
   const tmap = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { tmap[mm.name] = mm.title || ''; }));
   const monthly0 = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
   const monthly = (uid) => monthly0(uid) * num(st.workPct[uid] ?? 100) / 100;   // 근무 비율(장기 휴가 등) 반영
-  const [supMap, dShare] = await Promise.all([loadSupportMap(month), doctorRevShare(month)]);
+  const [supMap, dShare, D] = await Promise.all([loadSupportMap(month), doctorRevShare(month), dashData(month).catch((e) => { console.error(e); return null; })]);
   st.teamDoctor ||= {}; st.teamPct ||= {}; st.teamOffDow ||= {}; st.closedDays ||= {}; if (fromPrev) st.crossDays = {}; st.crossDays ||= {};
   const cost0 = (uid) => laborOf(monthly0(uid), supMap[uid]);
   const cost = (uid) => cost0(uid) * num(st.workPct[uid] ?? 100) / 100;   // 목표용 인건비 (퇴직금·4대보험 회사분 포함)
@@ -3236,7 +3182,17 @@ async function renderIncentive() {
       <h4 class="subH">비진료부 (간접 지원) — 전체 초과 매출 기준</h4>
       <div class="rateList" id="unitGrid"></div>
       <div class="row"><input id="unitNew" placeholder="항목 이름 (예: 데스크)" style="max-width:220px"><button class="sm" id="unitAdd">+ 항목 추가</button></div>
-    </section>`);
+      <p class="muted sm">항목 이름이 조직도의 <b>부서 이름</b>(예: 고객지원팀)이나 <b>직함</b>(예: 총괄실장)과 같으면, 그 사람들이 근무 비율대로 나눠 받아요. 각자 성과 탭에서 자기 몫을 봐요.</p>
+    </section>
+    ${D ? `<section class="card"><div class="row between"><h3>④ 차감매출 · 이 달 마감</h3>
+      ${saved[month] ? (D.lock ? '<button class="ghost sm" id="unlockM">🔓 마감 풀기</button>' : '<button class="ghost sm" id="lockM">🔒 이 달 마감 (숫자 고정)</button>') : ''}</div>
+      ${D.lock ? `<p class="reqNow">🔒 ${esc(D.lock.at || '')} 마감됨 · ${esc(D.lock.by || '')} — 인센티브 숫자는 마감 때 그대로예요. 덴트웹 자료도 이 달은 올릴 수 없어요.</p>` : ''}
+      ${D.unassigned ? `<details class="warnBox"><summary>⚠️ <b>담당직원 미입력 매출 ${comma(Math.round(D.unassigned))}원</b> (약 ${Math.round(D.unassignedPts)}명) — 어느 팀에도 안 잡혀요. 덴트웹에서 담당직원을 넣고 다시 올려 주세요.</summary>
+        <p class="sm">${D.unassignedDays.map((x) => `${+x.d.slice(5, 7)}/${+x.d.slice(8)} ${comma(Math.round(x.v))}원`).join(' · ')}</p></details>` : ''}
+      <p class="muted sm">팀별 차감매출(보험 조정·전월 미달성)을 넣으면 바로 저장되고 성과 탭 숫자에 반영돼요.${saved[month] ? '' : ' 먼저 위에서 이 달 설정을 저장해 주세요.'}</p>
+      <div class="dashGrid">${D.clinicTeams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t)}</h4><dl>
+        ${D.ADJ.map(([k, l]) => `<dt>${l}</dt><dd><input class="adjIn" data-t="${esc(t)}" data-k="${k}" inputmode="numeric" value="${num(D.adj[t]?.[k]) ? comma(num(D.adj[t][k])) : ''}" placeholder="0"></dd>`).join('')}
+        <dt><b>합계</b></dt><dd class="neg">${comma(Math.round(D.adjSum(t)))}</dd></dl></div>`).join('') || '<p class="muted">진료팀이 정해지지 않았어요.</p>'}</div></section>` : ''}`);
 
   const target = () => totalPay && st.ratio ? totalPay / (st.ratio / 100) : 0;
   const clinicPay = () => st.clinicTeams.reduce((s, t) => s + (payByTeam[t] || 0), 0);
@@ -3318,6 +3274,30 @@ async function renderIncentive() {
   document.getElementById('unitAdd').onclick = () => { const n = val('unitNew'); if (!n) return; st.units.push({ name: n, rate: 0 }); document.getElementById('unitNew').value = ''; drawUnits(); };
   document.getElementById('mPrev').onclick = () => go('incentive', { month: shift(-1) });
   document.getElementById('mNext').onclick = () => go('incentive', { month: shift(1) });
+  if (D) {
+    const { target, total, totalAdj, totalOver, teamCards, unitRes, goodsBy, goodsTotal, incTotal, adj } = D; const incDoc = { exists: () => !!saved[month] };
+  $app.querySelectorAll('.adjIn').forEach((el) => {
+    el.onfocus = () => { el.value = el.value ? String(num(el.value)) : ''; el.select(); };
+    el.onchange = async () => {
+      const { t, k } = el.dataset; adj[t] ||= {}; adj[t][k] = Number(String(el.value).replace(/[^\d.-]/g, '')) || 0;
+      if (!incDoc.exists()) { alert('먼저 목표매출·인센티브에서 이 달 설정을 저장해 주세요.'); return; }
+      if (D.lock) { alert('마감한 달이에요. 먼저 마감을 풀어 주세요.'); return; }
+      await setDoc(doc(db, 'incentive', month), { adjust: adj }, { merge: true });
+      toast('저장했어요'); go('incentive', { month });
+    };
+  });
+  document.getElementById('lockM')?.addEventListener('click', async () => {
+    if (!confirm(`${y}년 ${m}월을 마감할까요?\n지금 숫자(목표·매출·인센티브)가 고정되고, 이 달 덴트웹 자료는 다시 올릴 수 없어요.\n(필요하면 마감 풀기로 되돌릴 수 있어요)`)) return;
+    const snap = JSON.parse(JSON.stringify({ target, total, totalAdj, totalOver, gated: D.gated, teamCards: teamCards.map(({ t, i, tg, rev, a, over, others, base, raw, own, pool, amt, people }) => ({ t, i, tg, rev, a, over, others, base, raw, own, pool, amt, people })), unitRes, goodsBy, goodsTotal, incTotal, unassigned: D.unassigned, unassignedPts: D.unassignedPts, unassignedDays: D.unassignedDays }));
+    await setDoc(doc(db, 'incentive', month), { lock: { at: today(), by: me.name, snap } }, { merge: true });
+    toast('마감했어요'); go('incentive', { month });
+  });
+  document.getElementById('unlockM')?.addEventListener('click', async () => {
+    if (!confirm('마감을 풀까요? 숫자가 다시 지금 자료 기준으로 계산돼요.')) return;
+    await setDoc(doc(db, 'incentive', month), { lock: null }, { merge: true });
+    toast('마감을 풀었어요'); go('incentive', { month });
+  });
+  }
   document.getElementById('incSave').onclick = async () => {
     const { teamRates, actual, ...rest } = st;
     await setDoc(doc(db, 'incentive', month), { ...rest, lock: saved[month]?.lock || null, totalPay, target: Math.round(target()), updatedAt: serverTimestamp(), updatedBy: me.name });
