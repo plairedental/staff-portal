@@ -1144,3 +1144,5 @@ main { position: relative; }
 .schedLog .slogH { margin-bottom: .2rem; }
 .schedLog .slogC { display: flex; flex-wrap: wrap; gap: .2rem .9rem; color: #444; }
 nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; vertical-align: top; }
+.resvDash .hide { display: none; } .resvDash .seg { margin: 0; display: flex; gap: .3rem; } .resvDash .seg button.on { background: var(--navy, #1e2a44); color: #fff; }
+.hide { display: none !important; }
