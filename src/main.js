@@ -312,7 +312,7 @@ function categories() {
       ['work:otall', '오버타임 승인·현황', '⏱️', '초과근무를 승인하고 이번 달 직원별 누적 시간을 봐요.', canApprove],
       ['docs', '서류 발급', '🖨️', '근로계약서·재직증명서를 만들어 인쇄해요.', () => me.role === 'admin']
     ] },
-    { key: 'perf', label: '성과', icon: '🏅', show: isBiz, items: [   // 미완성: 관리자·총괄실장만
+    { key: 'perf', label: '성과', icon: '🏅', show: () => isBiz() || isClinicStaff(), items: [   // 관리자·총괄실장 + 진료팀(자기 팀만)
       ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.']
     ], admin: [] },
     { key: 'hr', label: '인사·급여', icon: '👥', items: [
@@ -352,7 +352,9 @@ function categories() {
 // 좌측 아래: 관리자 메뉴(카테고리마다 다름) → 맨 아래 내 계정
 const GLOBAL_ADMIN = () => [];
 // 경영·통계: 관리자 + 총괄실장 (목표매출·인센티브는 관리자만)
-const isBiz = () => ['admin', 'chief'].includes(me?.role);   // 화면 설정은 오른쪽 위 ⚙️ 버튼으로 옮김 (관리자만)
+const isBiz = () => ['admin', 'chief'].includes(me?.role);
+// 진료팀 소속(진료팀1·2 등, 진료지원팀 제외) — 성과 탭에서 자기 팀만 봐요
+const isClinicStaff = () => !!me && me.role !== 'common' && /진료/.test(me.team || '') && !/지원/.test(me.team || '');   // 화면 설정은 오른쪽 위 ⚙️ 버튼으로 옮김 (관리자만)
 const MY_ITEMS = [
   ['my', '마이페이지', '👤', '내 기본정보, 연봉, 글씨 크기를 확인해요.'],
   ['security', '보안정책', '🛡️', '내 정보가 어떻게 보호되는지 확인해요.']
@@ -654,7 +656,7 @@ async function render() {
     if (view === 'incentive' && me.role === 'admin') return await renderIncentive();
     if (view === 'dash' && isBiz()) return await renderDash();
     if (view === 'meet' && isBiz()) return await renderMeet();
-    if (view === 'perf' && isBiz()) return await renderPerfDash();
+    if (view === 'perf' && (isBiz() || isClinicStaff())) return await renderPerfDash();
     if (view === 'edu') return await renderEdu();
     if (view === 'eduprog') return await renderEduProg();
     if (view === 'prac') return await renderPractice();
@@ -1095,11 +1097,19 @@ async function publishPerf(month, D) {
     const mem = staff.filter((p) => D.teamOf(p) === c.t).map((p) => ({ name: p.name, role: p.role, fee: num(byStaff[p.name]), claim: num(staffClaim[p.name]), pts: num(staffPts[p.name]) }));
     const dailyT = byDay.map((x) => { const dd = days.find((y) => y.id === x.d); const bs = dd?.dw?.byStaff || {}, sc = dd?.dw?.staffClaim || {};
       return { d: x.d, fee: mem.reduce((s, p) => s + num(bs[p.name]), 0), claim: mem.reduce((s, p) => s + num(sc[p.name]), 0) }; });
+    // perfTeam: 팀 요약(팀원 누구나) · perfLead: 팀원별 매출·인센티브(팀장) · perfMine: 내 매출·내 인센티브(본인)
     await setDoc(doc(db, 'perfTeam', `${month}__${c.t}`), {
       month, team: c.t, target: Math.round(c.tg), rev: c.rev, adj: adj[c.t] || {}, adjSum: c.a, over: Math.round(c.over), incentive: Math.round(c.amt),
-      rate: num(inc?.clinicRate), people: c.people || [], mode: D.mode, lw: D.lw, members: mem, daily: dailyT, updatedAt: serverTimestamp()
+      rate: num(inc?.clinicRate), mode: D.mode, lw: D.lw, daily: dailyT, updatedAt: serverTimestamp()
     });
+    await setDoc(doc(db, 'perfLead', `${month}__${c.t}`), { month, team: c.t, people: c.people || [], members: mem, updatedAt: serverTimestamp() });
   }
+  const mine = {};
+  for (const c of teamCards) {
+    staff.filter((p) => D.teamOf(p) === c.t).forEach((p) => { mine[p.uid] ||= { month, uid: p.uid, name: p.name, team: c.t, leader: p.role === 'leader', fee: num(byStaff[p.name]), claim: num(staffClaim[p.name]), pts: num(staffPts[p.name]), amt: 0 }; });
+    (c.people || []).forEach((x) => { const sp = staff.find((p) => p.name === x.name); if (!sp) return; mine[sp.uid] ||= { month, uid: sp.uid, name: sp.name, team: D.teamOf(sp) || c.t, leader: sp.role === 'leader', fee: num(byStaff[sp.name]), claim: num(staffClaim[sp.name]), pts: num(staffPts[sp.name]), amt: 0 }; mine[sp.uid].amt += num(x.amt); });
+  }
+  for (const v of Object.values(mine)) await setDoc(doc(db, 'perfMine', `${month}__${v.uid}`), { ...v, amt: Math.round(v.amt), updatedAt: serverTimestamp() });
 }
 
 const W0 = (n) => comma(Math.round(num(n)));
@@ -1141,8 +1151,19 @@ async function renderPerfDash() {
   const myTeam = (me.team || '').trim();
   const isTeam = !full && P && (P.clinicTeams || []).includes(myTeam);
   let teams = [];
-  if (P && full) teams = (await getDocs(query(collection(db, 'perfTeam'), where('month', '==', month)))).docs.map((d) => d.data());
-  else if (isTeam) { const t = await getDoc(doc(db, 'perfTeam', `${month}__${myTeam}`)); if (t.exists()) teams = [t.data()]; }
+  const isLeader = me.role === 'leader';
+  let mineD = null;
+  if (P && full) {
+    const [tq, lq] = await Promise.all([getDocs(query(collection(db, 'perfTeam'), where('month', '==', month))), getDocs(query(collection(db, 'perfLead'), where('month', '==', month))).catch(() => ({ docs: [] }))]);
+    const lead = Object.fromEntries(lq.docs.map((d) => [d.data().team, d.data()]));
+    teams = tq.docs.map((d) => ({ ...d.data(), ...(lead[d.data().team] ? { people: lead[d.data().team].people, members: lead[d.data().team].members } : {}) }));
+  } else if (isTeam) {
+    const [t, l, mm] = await Promise.all([getDoc(doc(db, 'perfTeam', `${month}__${myTeam}`)),
+      isLeader ? getDoc(doc(db, 'perfLead', `${month}__${myTeam}`)).catch(() => null) : null,
+      getDoc(doc(db, 'perfMine', `${month}__${me.uid}`)).catch(() => null)]);
+    if (t.exists()) teams = [{ ...t.data(), ...(l?.exists() ? { people: l.data().people, members: l.data().members } : {}) }];
+    mineD = mm?.exists() ? mm.data() : null;
+  }
   teams.sort((a, b) => (P.clinicTeams || []).indexOf(a.team) - (P.clinicTeams || []).indexOf(b.team));
   const head = `<div class="row between"><div><p class="eyebrow">PERFORMANCE</p><h1>성과 대시보드${isTeam ? ` <small class="muted">${esc(myTeam)}</small>` : ''}</h1></div>
     <div class="row"><button class="ghost" id="mPrev">◀</button><b class="monthLbl">${y}년 ${m}월</b><button class="ghost" id="mNext">▶</button></div></div>
@@ -1174,29 +1195,21 @@ async function renderPerfDash() {
       <h3 class="dashH">원장별 매출 현황</h3><div class="dashGrid">${doctorCards(P.doctors || [])}</div>
       ${me.role === 'admin' ? '' : '<p class="muted sm">자료는 관리자가 경영·통계 화면을 열 때 갱신돼요.</p>'}`);
   } else if (isTeam && teams[0]) {
-    const t = teams[0], mem = t.members || [];
-    const pts = mem.reduce((s, p) => s + p.pts, 0), claim = mem.reduce((s, p) => s + p.claim, 0);
-    const leader = mem.find((p) => p.role === 'leader');
-    const dsel = sub?.day || (t.daily || []).filter((x) => x.fee).map((x) => x.d).pop() || `${month}-01`;
-    const dd = (t.daily || []).find((x) => x.d === dsel) || { fee: 0, claim: 0 };
+    // 진료팀: 우리 팀 목표 대비 성과 · 인센티브 · 개인 성과 (팀장은 팀원 전체, 팀원은 본인만)
+    const t = teams[0];
+    const mem = isLeader ? (t.members || []) : mineD ? [{ name: mineD.name, role: mineD.leader ? 'leader' : 'staff', fee: mineD.fee, claim: mineD.claim, pts: mineD.pts }] : [];
+    const incRows = isLeader ? (t.people || []).map((x) => [esc(x.name) + (x.leader ? ' <small class="muted">팀장</small>' : '') + (x.capped ? ' <small class="muted">상한</small>' : ''), W0(x.amt)])
+      : [['내 몫', mineD ? W0(mineD.amt) : '-', 'accent']];
     shell(head + `
-      <div class="kpis dashK">
-        <div class="kpi"><span>성과</span><b class="${t.over >= 0 ? 'accent' : ''}">${t.over >= 0 ? `목표 달성! ${pctOf(t.rev - t.adjSum, t.target)}%` : `목표까지 ${W0(-t.over / 10000)}만원`}</b></div>
-        <div class="kpi"><span>환자 수</span><b>${comma(Math.round(pts))}명</b></div>
-        <div class="kpi"><span>환자 객단가</span><b>${pts ? W0(t.rev / pts / 10000) + '만원' : '-'}</b></div>
-        <div class="kpi"><span>1인당 매출</span><b>${mem.length ? W0(t.rev / mem.length / 10000) + '만원' : '-'}</b></div></div>
-      <div class="dashGrid four">
-        <div class="card dCard"><h4>📈 이번달 매출</h4>${dlH([['목표매출', W0(t.target)], ['달성매출', W0(t.rev), 'accent'], ['차감매출', W0(t.adjSum)], ['초과매출', sign(t.over), overCls(t.over)]])}</div>
-        <div class="card dCard"><h4>🏆 인센티브${t.mode !== 'live' ? ' <small class="muted">(모의)</small>' : ''}</h4>${dlH([['합계', W0(t.incentive), 'accent'], ...(t.people || []).map((x) => [esc(x.name) + (x.leader ? ' <small class="muted">팀장</small>' : ''), W0(x.amt)])])}<p class="muted sm">월급여 비율대로 나누고 팀장은 ×${t.lw || 1.3}이에요.</p></div>
-        <div class="card dCard"><h4>🧾 매출 내역</h4>${dlH([['총매출', W0(t.rev), 'accent'], ['보험청구액 (포함)', W0(claim)], ['본인부담·비급여', W0(t.rev - claim)]])}</div>
-        <div class="card dCard"><h4>📉 매출 차감액</h4>${dlH([['차감 합계', W0(t.adjSum), 'neg'], ['보험 조정', W0(t.adj?.ins)], ['전월 미달성', W0(t.adj?.prev)]])}</div></div>
-      <div class="dashGrid two">
-        <div class="card"><h4>📊 매출 차트</h4>${barsH(t.daily || [], 'claim')}
-          <div class="row ringRow"><div>${ringH(pctOf(t.rev - t.adjSum, t.target), '팀매출 도달률')}</div><div>${ringH(pctOf(P.total - P.adjTotal, P.target), '전체 매출 도달률')}</div></div></div>
-        <div class="card"><h4>👤 개인 성과</h4>${memberTable(mem)}</div></div>
-      <h3 class="dashH">일별 성과 <input type="date" id="dayPick" value="${dsel}" min="${month}-01" max="${month}-${pad(new Date(y, m, 0).getDate())}" class="inlineDate"></h3>
-      <div class="kpis"><div class="kpi"><span>총 매출</span><b>${W0(dd.fee)}</b></div><div class="kpi"><span>보험 청구</span><b>${W0(dd.claim)}</b></div><div class="kpi"><span>본인부담·비급여</span><b>${W0(dd.fee - dd.claim)}</b></div></div>`);
-    document.getElementById('dayPick').onchange = (e) => go('perf', { month, day: e.target.value });
+      <h3 class="dashH">목표 대비 성과</h3><div class="dashGrid">
+        <div class="card dCard"><h4>📈 ${esc(t.team)}</h4>${ringH(pctOf(t.rev - t.adjSum, t.target))}${dlH([['목표매출', W0(t.target)], ['달성매출', W0(t.rev), 'accent'], ['차감매출', W0(t.adjSum)], ['초과매출', sign(t.over), overCls(t.over)]])}</div>
+        <div class="card dCard"><h4>🏆 인센티브${t.mode !== 'live' ? ' <small class="muted">(모의)</small>' : ''}</h4>${dlH([['팀 합계', W0(t.incentive), isLeader ? 'accent' : ''], ...incRows])}
+          <p class="muted sm">${t.over > 0 ? '팀 초과매출로 계산한 예상 금액이에요.' : '목표를 넘으면 초과매출만큼 생겨요.'}</p></div></div>
+      <div class="card" style="margin-top:1rem"><h4>👤 개인 성과 <small class="muted">${isLeader ? '우리 팀' : '나'}</small></h4>${mem.length ? memberTable(mem) : '<p class="muted">아직 이 달 내 매출 자료가 없어요.</p>'}
+        <p class="muted sm">덴트웹 진료일 기준 통계의 담당직원으로 나눠요. 담당직원이 여러 명이면 똑같이 나눠요.</p></div>
+      <p class="muted sm">자료는 원장님이 경영·통계 화면을 열 때 갱신돼요.</p>`);
+  } else if (!full && !isBiz()) {
+    shell(head + `<section class="card"><p class="muted">이 달 ${esc(myTeam || '우리 팀')} 성과 자료가 아직 없어요. 원장님이 자료를 올리면 보여요.</p></section>`);
   } else {
     // 진료 보조 역할(고객지원팀·진료지원팀 등)과 원장: 전체 성과, 보험청구, 매출 차트, 원장별 매출
     shell(head + `
