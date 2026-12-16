@@ -1806,10 +1806,11 @@ let tbCache = null;
 async function loadTrendData(full = false) {
   if (tbCache && (tbCache.full || !full) && Date.now() - tbCache.at < 120000) return tbCache;
   const now = new Date(); const mos = Array.from({ length: 13 }, (_, i) => ymd(new Date(now.getFullYear(), now.getMonth() - i, 1)).slice(0, 7));
-  const [ds, ms] = await Promise.all([getDocs(full ? collection(db, 'daily') : query(collection(db, 'daily'), where('month', 'in', mos))), getDocs(collection(db, 'dwMonth'))]);
+  const [ds, ms, rw] = await Promise.all([getDocs(full ? collection(db, 'daily') : query(collection(db, 'daily'), where('month', 'in', mos))), getDocs(collection(db, 'dwMonth')), getDocs(collection(db, 'meetWeek')).catch(() => ({ docs: [] }))]);
+  const resv = {}; rw.docs.forEach((x) => { const v = x.data(); resv[x.id] = { s: v.resv, f: v.resvFinal }; });
   const days = ds.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.dw && /^\d{4}-\d{2}-\d{2}$/.test(x.id)).sort((a, b) => (a.id < b.id ? -1 : 1));
   const months = {}; ms.docs.forEach((x) => { months[x.id] = x.data(); });
-  tbCache = { at: Date.now(), days, months, full };
+  tbCache = { at: Date.now(), days, months, full, resv };
   return tbCache;
 }
 const ROUTE_GROUPS = [['간판', /간판/, '#3b82f6'], ['검색', /검색|블로그|홈페이지|인터넷|SNS|인스타|카페|유튜브/, '#10b981'], ['소개', /소개/, '#f59e0b']];
@@ -1826,6 +1827,11 @@ function trendMetrics(kpiItems) {
     avg: { label: '일평균 내원', unit: '명', color: '#ec4899', dec: true, get: (b) => { const w = b.days.filter((x) => num(x.dw?.fee) || num(x.dw?.patients)); return w.length ? w.reduce((a, x) => a + num(x.dw?.patients), 0) / w.length : null; } },
     routes: { label: '신환 내원경로 (간판·검색·소개)', unit: '명', multi: ROUTE_GROUPS.map(([name, re, color]) => ({ name, color, get: (b) => (b.days.length ? b.days.reduce((a, x) => a + Object.entries(x.dw?.routes || {}).reduce((s, [k, v]) => s + (re.test(k) ? num(v) : 0), 0), 0) : null) })) },
   };
+  // 주간 예약 수: 회의 자료에서 입력 (주 초 = 그 주 월요일 오전, 확정 = 다음 주 월요일 오전). 월별은 월요일이 속한 달로 합계
+  const rv = (k) => (b, ctx) => { const R = ctx.resv || {}; const has = (v) => v !== undefined && v !== null && v !== '';
+    if (b.key.length === 10) return has(R[b.key]?.[k]) ? num(R[b.key][k]) : null;
+    const ws = Object.keys(R).filter((w) => w.slice(0, 7) === b.key && has(R[w][k])); return ws.length ? ws.reduce((a, w) => a + num(R[w][k]), 0) : null; };
+  M.resv = { label: '주간 예약 수 (주 초 · 확정)', unit: '건', weekPref: true, multi: [{ name: '주 초', color: '#3b82f6', get: rv('s') }, { name: '확정', color: '#f59e0b', get: rv('f') }] };
   kpiItems.forEach((k) => { M['k:' + k.name] = { label: `${k.cat ? k.cat + ' · ' : ''}${k.name}`, unit: k.by === 'teeth' ? '개' : '건', color: '#8b5cf6', get: (b) => (b.days.length ? kpiCount(b.days, [k])[k.name] || 0 : null) }; });
   return M;
 }
@@ -1964,7 +1970,7 @@ function mountTrendBoard(root, kpiItems) {
   window.addEventListener('resize', onR);
   return {
     async init() { st.data = await loadTrendData(); compute(); draw(true); },
-    select(key) { if (!METS[key]) return; st.metric = key; compute(); draw(true); root.closest('.tbCard')?.classList.remove('flash'); void root.offsetWidth; root.closest('.tbCard')?.classList.add('flash'); },
+    select(key) { if (!METS[key]) return; st.metric = key; if (METS[key].weekPref) st.unit = 'week'; compute(); draw(true); root.closest('.tbCard')?.classList.remove('flash'); void root.offsetWidth; root.closest('.tbCard')?.classList.add('flash'); },
     get metric() { return st.metric; },
   };
 }
@@ -2817,35 +2823,16 @@ async function renderDash() {
   const [y, m] = month.split('-').map(Number);
   const shift = (k) => { const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const D = await dashData(month);
-  // 📅 예약: 회의 자료에서 입력한 주간 예약 수(meetWeek/{월요일}: resv 주 초, resvFinal 확정)
-  const resvH = await (async () => {
+  // 주간 예약 수(회의 자료에서 입력): 이 달까지 가장 최근에 적은 주 초·확정 숫자 — 누르면 위 보드에 두 줄로
+  const resvK = await (async () => {
     const mw = {}; (await getDocs(collection(db, 'meetWeek')).catch(() => ({ docs: [] }))).docs.forEach((d) => { mw[d.id] = d.data(); });
     const has = (v) => v !== undefined && v !== null && v !== '';
-    const curMon = mondayOf(new Date()); const isCur = month === ymd(new Date()).slice(0, 7);
-    const lastMonOfMonth = (() => { const d = new Date(y, m, 0); return mondayOf(d); })();
-    const end = isCur ? new Date(curMon.getTime() + 7 * 86400000) : lastMonOfMonth;
-    const weeks = Array.from({ length: 12 }, (_, i) => ymd(new Date(end.getTime() - (11 - i) * 7 * 86400000)));
-    const wl = (w) => { const d0 = new Date(w + 'T00:00:00'); return `${d0.getMonth() + 1}/${d0.getDate()}`; };
-    const months0 = Array.from({ length: 6 }, (_, i) => { const d = new Date(y, m - 1 - (5 - i), 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; });
-    const mSum = (mo, k) => { const ws = Object.keys(mw).filter((w) => w.slice(0, 7) === mo && has(mw[w][k])); return { n: ws.length, v: ws.reduce((a2, w) => a2 + num(mw[w][k]), 0) }; };
-    const thisWeeks = Object.keys(mw).filter((w) => w.slice(0, 7) === month).sort();
-    const firstM = months0.findIndex((mo) => mSum(mo, 'resv').n || mSum(mo, 'resvFinal').n); const months = firstM < 0 ? months0 : months0.slice(firstM);   // 자료가 없는 앞쪽 달은 빼요
-    const any = Object.values(mw).some((x) => has(x.resv) || has(x.resvFinal));
-    if (!any) return '<div class="card"><p class="muted sm">아직 입력한 예약 수가 없어요. <b>회의 자료 → 주간</b> 화면의 "주간 예약 수" 칸에 적으면 여기에 쌓여요.</p></div>';
-    return `<div class="card resvDash">
-      <div class="row between"><div class="seg"><button class="on" data-rv="w">주간</button><button data-rv="m">월간</button></div><small class="muted">회의 자료 → 주간에서 입력한 숫자예요</small></div>
-      <div data-rvp="w"><div class="dashGrid two">
-        <div><h4>주 초 예약 수 <small class="muted">그 주 월요일 오전</small></h4>${vbars(weeks.map((w) => ({ label: wl(w), v: num(mw[w]?.resv) })), { fmt: (v) => comma(Math.round(v)) })}</div>
-        <div><h4>확정 예약 수 <small class="muted">다음 주 월요일 오전</small></h4>${vbars(weeks.map((w) => ({ label: wl(w), v: num(mw[w]?.resvFinal) })), { color: 'var(--ch2, #f59e0b)', fmt: (v) => comma(Math.round(v)) })}</div></div></div>
-      <div data-rvp="m" class="hide"><div class="dashGrid two">
-        <div><h4>월간 주 초 예약 합계</h4>${vbars(months.map((mo) => ({ label: `${+mo.slice(5)}월`, v: mSum(mo, 'resv').v })), { fmt: (v) => comma(Math.round(v)) })}</div>
-        <div><h4>월간 확정 예약 합계</h4>${vbars(months.map((mo) => ({ label: `${+mo.slice(5)}월`, v: mSum(mo, 'resvFinal').v })), { color: 'var(--ch2, #f59e0b)', fmt: (v) => comma(Math.round(v)) })}</div></div>
-        <p class="muted sm">주는 <b>월요일이 속한 달</b>로 묶어요. 달마다 주 수(4~5주)가 달라서 아래 표의 '주 평균'도 같이 보세요.</p>
-        <div class="tbl"><table class="mt incT"><tr><th>달</th><th class="r">주 초 합계</th><th class="r">주 평균</th><th class="r">확정 합계</th><th class="r">주 평균</th></tr>
-        ${months.map((mo) => { const a2 = mSum(mo, 'resv'), b2 = mSum(mo, 'resvFinal'); return `<tr><td>${+mo.slice(0, 4)}년 ${+mo.slice(5)}월</td><td class="r">${a2.n ? comma(a2.v) : '-'}</td><td class="r">${a2.n ? comma(Math.round(a2.v / a2.n)) : '-'}</td><td class="r">${b2.n ? comma(b2.v) : '-'}</td><td class="r">${b2.n ? comma(Math.round(b2.v / b2.n)) : '-'}</td></tr>`; }).join('')}</table></div></div>
-      ${thisWeeks.length ? `<h4 style="margin-top:1rem">${m}월 주별</h4><div class="tbl"><table class="mt incT"><tr><th>주</th><th class="r">주 초 예약</th><th class="r">확정 예약</th><th class="r">주 초 → 확정</th></tr>
-        ${thisWeeks.map((w) => { const a2 = mw[w].resv, b2 = mw[w].resvFinal; return `<tr><td>${wl(w)} 주</td><td class="r">${has(a2) ? comma(num(a2)) : '-'}</td><td class="r">${has(b2) ? comma(num(b2)) : '-'}</td><td class="r">${has(a2) && has(b2) ? chg(num(b2), num(a2)) : '-'}</td></tr>`; }).join('')}</table></div>` : ''}
-    </div>`;
+    const endW = ymd(new Date(y, m, 0));
+    const lastOf = (k) => Object.keys(mw).filter((w) => w <= endW && has(mw[w][k])).sort().pop();
+    const wl = (w) => w ? `${+w.slice(5, 7)}/${+w.slice(8)}주` : '';
+    const s0 = lastOf('resv'), f0 = lastOf('resvFinal');
+    return `<button class="kpi tm" data-tm="resv"><span>예약 · 주 초 <small class="muted">${wl(s0)}</small></span><b>${s0 ? comma(num(mw[s0].resv)) + '건' : '-'}</b></button>
+        <button class="kpi tm" data-tm="resv"><span>예약 · 확정 <small class="muted">${wl(f0)}</small></span><b>${f0 ? comma(num(mw[f0].resvFinal)) + '건' : '-'}</b></button>`;
   })();
   const { ds, incDoc, inc, staff, doctors, teamOf, target, clinicTeams, days, paid, patients, newPts, byDoctor, byDay, total, byStaff, adj, ADJ, adjSum, pct, ring, totalAdj, totalOver, teamCards, unitRes, docRes, goodsBy, goodsRate, goodsTotal, incTotal, ratio } = D;
   if (me.role === 'admin') publishPerf(month, D).catch((e) => console.error('성과 공개 실패', e));
@@ -2914,7 +2901,8 @@ async function renderDash() {
     <h3 class="dashH">👥 환자</h3>
     <div class="dashGrid two"><div class="card"><div class="kpis"><button class="kpi tm" data-tm="uniq"><span>총 환자 수 (실인원)</span><b>${mi.patients !== undefined ? comma(mi.patients) + '명' : '-'}</b></button>
         <button class="kpi tm" data-tm="visits"><span>내원 수 (연인원)</span><b>${comma(patients)}회</b></button><button class="kpi tm" data-tm="np"><span>신환</span><b class="accent">${mi.newPatients !== undefined ? comma(mi.newPatients) : comma(newPts)}명</b></button>
-        <button class="kpi tm" data-tm="avg"><span>일평균 내원</span><b>${days.filter((x) => num(x.dw?.fee) || num(x.dw?.patients)).length ? (patients / days.filter((x) => num(x.dw?.fee) || num(x.dw?.patients)).length).toFixed(1) : '-'}명</b></button></div></div>
+        <button class="kpi tm" data-tm="avg"><span>일평균 내원</span><b>${days.filter((x) => num(x.dw?.fee) || num(x.dw?.patients)).length ? (patients / days.filter((x) => num(x.dw?.fee) || num(x.dw?.patients)).length).toFixed(1) : '-'}명</b></button>
+        ${resvK}</div></div>
       <div class="card tm routesCard" data-tm="routes"><h4>신환 내원경로 <small class="muted">누르면 간판·검색·소개 추이</small></h4>${routes.map(([k2, v]) => `<div class="hbar"><span>${esc(k2)}</span><i style="width:${Math.round(v / maxR * 100)}%"></i><b>${v}</b></div>`).join('') || '<p class="muted sm">자료가 없어요.</p>'}</div></div>
     <h3 class="dashH">🦷 핵심 진료 <small class="muted">진료내역에서 자동으로 세요</small></h3>
     <div class="kcatGrid">${kpiCats.map((c) => `<div class="card kcat"><h4>${esc(c)}</h4>${kpiItems.filter((k2) => (k2.cat || '기타') === c).map((k2) => `<button class="kline tm" data-tm="k:${esc(k2.name)}"><span>${esc(k2.name)}</span><b>${comma(kpiSum[k2.name] || 0)}<small>${k2.by === 'teeth' ? '개' : '건'}</small></b></button>`).join('')}</div>`).join('')}</div>
@@ -2924,10 +2912,8 @@ async function renderDash() {
       <div id="kpiRows">${kpiItems.map((k2) => `<div class="row kpiRow"><input class="kC" list="kcatL" value="${esc(k2.cat || '')}" placeholder="분류"><input class="kN" value="${esc(k2.name)}" placeholder="이름"><input class="kK" value="${esc(k2.kw)}" placeholder="진료내역 글자"><select class="kB"><option value="teeth" ${k2.by === 'teeth' ? 'selected' : ''}>치아 수</option><option value="visit" ${k2.by !== 'teeth' ? 'selected' : ''}>진료 건수</option></select><button class="ghost sm kX">✕</button></div>`).join('')}</div>
       <datalist id="kcatL">${KPI_CATS.map((c) => `<option value="${c}">`).join('')}</datalist>
       <div class="row"><button class="sm" id="kAdd">+ 항목</button><button class="primary sm" id="kSave">저장</button></div></details>` : ''}
-    <h3 class="dashH">📅 예약</h3>
-    ${resvH}
+
     <p class="muted sm">🎯 목표 대비 성과·인센티브·개인 성과는 위쪽 <b>🏅 성과</b> 탭에서 봐요.</p>`);
-  $app.querySelectorAll('[data-rv]').forEach((b2) => b2.onclick = () => { $app.querySelectorAll('[data-rv]').forEach((x) => x.classList.toggle('on', x === b2)); $app.querySelectorAll('[data-rvp]').forEach((x) => x.classList.toggle('hide', x.dataset.rvp !== b2.dataset.rv)); });
   const kRow = () => '<div class="row kpiRow"><input class="kC" list="kcatL" placeholder="분류"><input class="kN" placeholder="이름"><input class="kK" placeholder="진료내역 글자"><select class="kB"><option value="teeth">치아 수</option><option value="visit">진료 건수</option></select><button class="ghost sm kX">✕</button></div>';
   const bindKX = () => $app.querySelectorAll('.kX').forEach((b2) => b2.onclick = () => b2.closest('.kpiRow').remove());
   bindKX();
