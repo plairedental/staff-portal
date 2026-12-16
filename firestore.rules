@@ -118,6 +118,16 @@ service cloud.firestore {
       allow read: if hasRole(['admin', 'chief']) || (active() && resource.data.team == me().team);
       allow write: if isAdmin();
     }
+    // 팀원별 매출·인센티브: 관리자·총괄실장과 그 팀 팀장만
+    match /perfLead/{id} {
+      allow read: if hasRole(['admin', 'chief']) || (hasRole(['leader']) && resource.data.team == me().team);
+      allow write: if isAdmin();
+    }
+    // 내 매출·내 인센티브: 본인만
+    match /perfMine/{id} {
+      allow read: if hasRole(['admin', 'chief']) || (active() && resource.data.uid == request.auth.uid);
+      allow write: if isAdmin();
+    }
     // 자기계발 기록: 본인과 관리자·총괄실장
     match /eduLogs/{id} {
       allow read: if hasRole(['admin', 'chief']) || (active() && resource.data.uid == request.auth.uid);
