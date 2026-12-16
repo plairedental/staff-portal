@@ -1089,7 +1089,7 @@ async function publishPerf(month, D) {
     month, target: Math.round(target), total, adjTotal: totalAdj, over: Math.round(totalOver), paid, patients, newPts, claimTotal,
     claimLeader: leaderClaim, claimMember: clinicMembers.reduce((s, p) => s + num(staffClaim[p.name]), 0) - leaderClaim,
     daily: byDay.map((x) => ({ d: x.d, fee: x.v, claim: num(claimByDay[x.d]) })),
-    doctors: Object.entries(byDoctor).filter(([n]) => n !== '(미입력)').map(([name, fee]) => ({ name, fee, pts: num(doctorPts[name]) })),
+    doctors: [],   // 원장별 매출은 perfLead(__docs, 관리자·총괄실장)와 perfMine(원장 본인)에만
     clinicTeams, staffCount: clinicMembers.length, lastDay: days.filter((x) => num(x.dw?.fee)).map((x) => x.id).sort().pop() || '', feeAt: days.map((x) => x.dw?.feeAt || '').sort().pop() || '',
     teams: teamCards.map((c) => ({ name: c.t, target: Math.round(c.tg), rev: c.rev })), mode: D.mode || 'mock',
     zeroTeams: D.zeroHas ? (D.zeroTeams || []).map((z) => ({ t: z.t, tot: z.tot })) : [], updatedAt: serverTimestamp()
@@ -1116,6 +1116,10 @@ async function publishPerf(month, D) {
     mine[sp.uid].amt += num(x.amt); mine[sp.uid].unit = u.name; });
   await setDoc(doc(db, 'perfLead', `${month}__비진료부`), { month, team: '__units', units: (D.unitRes || []).map((u) => ({ name: u.name, rate: u.rate, amt: Math.round(u.amt), people: (u.people || []).map((x) => ({ name: x.name, amt: x.amt })) })), updatedAt: serverTimestamp() });
   for (const v of Object.values(mine)) await setDoc(doc(db, 'perfMine', `${month}__${v.uid}`), { ...v, amt: Math.round(v.amt), updatedAt: serverTimestamp() });
+  const docList = Object.entries(byDoctor).filter(([n]) => n !== '(미입력)').map(([name, fee]) => ({ name, fee, pts: num(doctorPts[name]) }));
+  await setDoc(doc(db, 'perfLead', `${month}__원장`), { month, team: '__docs', doctors: docList, updatedAt: serverTimestamp() });
+  for (const dp of (D.doctors || [])) { const x = docList.find((z) => z.name === dp.name);
+    await setDoc(doc(db, 'perfMine', `${month}__${dp.uid}`), { month, uid: dp.uid, name: dp.name, doctor: true, fee: x?.fee || 0, pts: x?.pts || 0, amt: 0, updatedAt: serverTimestamp() }); }
 }
 
 const W0 = (n) => comma(Math.round(num(n)));
@@ -1158,11 +1162,11 @@ async function renderPerfDash() {
   const isTeam = !full && P && (P.clinicTeams || []).includes(myTeam);
   let teams = [];
   const isLeader = me.role === 'leader';
-  let mineD = null, unitsAll = [];
+  let mineD = null, unitsAll = [], docsAll = [];
   if (P && full) {
     const [tq, lq] = await Promise.all([getDocs(query(collection(db, 'perfTeam'), where('month', '==', month))), getDocs(query(collection(db, 'perfLead'), where('month', '==', month))).catch(() => ({ docs: [] }))]);
     const lead = Object.fromEntries(lq.docs.map((d) => [d.data().team, d.data()]));
-    unitsAll = lead.__units?.units || [];
+    unitsAll = lead.__units?.units || []; docsAll = lead.__docs?.doctors || P.doctors || [];
     teams = tq.docs.map((d) => ({ ...d.data(), ...(lead[d.data().team] ? { people: lead[d.data().team].people, members: lead[d.data().team].members } : {}) }));
   } else if (P && !isTeam) {
     const mm = await getDoc(doc(db, 'perfMine', `${month}__${me.uid}`)).catch(() => null); mineD = mm?.exists() ? mm.data() : null;
@@ -1205,7 +1209,7 @@ async function renderPerfDash() {
       <h3 class="dashH">차감매출</h3><div class="dashGrid">
         ${teams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${dlH([['합계', W0(t.adjSum), 'neg'], ['보험 조정', W0(t.adj?.ins)], ['전월 미달성', W0(t.adj?.prev)]])}</div>`).join('') || '<p class="muted">자료가 없어요.</p>'}</div>
       <div class="dashGrid two"><div class="card"><h4>📊 매출 차트</h4>${barsH(P.daily || [], 'claim')}</div><div class="card"><h4>👤 개인 성과</h4>${memberTable(allMembers)}</div></div>
-      <h3 class="dashH">원장별 매출 현황</h3><div class="dashGrid">${doctorCards(P.doctors || [])}</div>
+      <h3 class="dashH">원장별 매출 현황</h3><div class="dashGrid">${doctorCards(docsAll)}</div>
       ${me.role === 'admin' ? '' : '<p class="muted sm">자료는 원장님이 경영·통계나 성과 화면을 열 때 갱신돼요.</p>'}`);
   } else if (isTeam && teams[0]) {
     // 진료팀: 우리 팀 목표 대비 성과 · 인센티브 · 개인 성과 (팀장은 팀원 전체, 팀원은 본인만)
@@ -1231,7 +1235,7 @@ async function renderPerfDash() {
       <p class="muted sm">${P.over > 0 ? '병원 전체 초과매출로 계산한 예상 금액이에요.' : '병원 전체가 목표를 넘으면 초과매출만큼 생겨요.'}</p></div>`;
     shell(head + `
       <h3 class="dashH">목표 대비 성과</h3><div class="dashGrid">${allCard}${isDoc ? '' : myInc}</div>
-      ${isDoc ? `<h3 class="dashH">원장별 매출 현황</h3><div class="dashGrid">${doctorCards(P.doctors || [])}</div>` : ''}
+      ${isDoc ? `<h3 class="dashH">내 매출 현황</h3><div class="dashGrid">${mineD ? doctorCards([{ name: mineD.name, fee: mineD.fee, pts: mineD.pts }]) : '<p class="muted">아직 이 달 내 매출 자료가 없어요.</p>'}</div>` : ''}
       <p class="muted sm">자료는 원장님이 경영·통계나 성과 화면을 열 때 갱신돼요.</p>`);
   }
   document.getElementById('mPrev').onclick = () => go('perf', { month: shift(-1) });
