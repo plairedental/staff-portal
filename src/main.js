@@ -458,7 +458,9 @@ function go(v, s = null, fromPop = false) {
   }
   view = v; sub = s; render(); window.scrollTo(0, 0);
 }
+let popOverlay = null;   // 사진 크게 보기처럼 '뒤로 가기'로 먼저 닫을 창
 window.addEventListener('popstate', (e) => {
+  if (popOverlay) { const f = popOverlay; popOverlay = null; f(); return; }
   if (!me) return;
   const st = e.state;
   navDepth = Math.max(0, navDepth - 1);
@@ -3783,7 +3785,10 @@ function bindLightbox(root) {
     const ov = document.createElement('div'); ov.className = 'lbox';
     ov.innerHTML = `<img src="${img.src}" alt=""><button class="lbX" aria-label="닫기">✕</button>${img.closest('figure')?.querySelector('figcaption')?.textContent ? `<div class="lbCap">${esc(img.closest('figure').querySelector('figcaption').textContent)}</div>` : ''}`;
     const big = ov.querySelector('img');
-    const close = () => { ov.remove(); document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
+    const shut = () => { ov.remove(); document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
+    // 뒤로 가기를 누르면 본문이 아니라 사진 창만 닫히게: 열 때 기록을 하나 쌓아 두고, 닫을 땐 그 기록을 되돌려요
+    history.pushState({ ...(history.state || {}), lb: 1 }, ''); popOverlay = shut;
+    const close = () => { if (popOverlay === shut) history.back(); else shut(); };
     const key = (ev) => { if (ev.key === 'Escape') close(); };
     ov.addEventListener('click', (ev) => { if (ev.target === big) { big.classList.toggle('z'); return; } close(); });
     document.addEventListener('keydown', key);
