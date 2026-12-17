@@ -3912,7 +3912,59 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
   // 편집 중에는 접는 글을 모두 펼쳐 두고, 제목줄을 눌러도 접히지 않게 (제목 글자를 고칠 수 있게)
   ed.querySelectorAll('details').forEach((d) => { d.open = true; });
   ed.addEventListener('click', (e) => { if (e.target.closest('summary')) e.preventDefault(); });
+  // ---------- 표 고치기: 표 칸에 커서가 있으면 표 위에 작은 도구줄이 떠요 ----------
+  const cellAt = () => { const n = getSelection().anchorNode; const el = n && (n.nodeType === 1 ? n : n.parentNode); const c = el?.closest?.('td,th'); return c && ed.contains(c) ? c : null; };
+  const changed = () => ed.dispatchEvent(new Event('input', { bubbles: true }));
+  const putCaret = (c) => { if (!c) return; const r = document.createRange(); r.selectNodeContents(c); r.collapse(true); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r); keep(); };
+  const newCell = (tag) => { const c = document.createElement(tag); c.innerHTML = '<br>'; return c; };
+  const T = {
+    rowAdd(c, after) { const tr = c.parentNode, tb = c.closest('table'); const inHead = tr.parentNode.tagName === 'THEAD';
+      const nr = document.createElement('tr'); for (let i = 0; i < tr.cells.length; i++) nr.appendChild(newCell(inHead && !after ? 'th' : 'td'));
+      if (inHead && after) { let body = tb.tBodies[0]; if (!body) { body = document.createElement('tbody'); tb.appendChild(body); } body.insertBefore(nr, body.firstChild); }
+      else tr.parentNode.insertBefore(nr, after ? tr.nextSibling : tr);
+      return nr.cells[Math.min(c.cellIndex, nr.cells.length - 1)]; },
+    colAdd(c, after) { const tb = c.closest('table'), i = c.cellIndex; [...tb.rows].forEach((r) => { const ref = r.cells[i]; const nc = newCell(ref?.tagName === 'TH' ? 'th' : 'td'); r.insertBefore(nc, ref ? (after ? ref.nextSibling : ref) : null); });
+      return c.parentNode.cells[after ? i + 1 : i]; },
+    rowDel(c) { const tb = c.closest('table'); if (tb.rows.length <= 1) { tb.remove(); return null; } const tr = c.parentNode, i = c.cellIndex; const nx = tr.nextElementSibling || tr.previousElementSibling || tb.rows[0]; tr.remove(); if (tr.parentNode === null && !tb.tHead?.rows.length) tb.tHead?.remove(); return nx?.cells?.[Math.min(i, (nx.cells.length || 1) - 1)] || tb.rows[0]?.cells[0]; },
+    colDel(c) { const tb = c.closest('table'), i = c.cellIndex; if (c.parentNode.cells.length <= 1) { tb.remove(); return null; } [...tb.rows].forEach((r) => r.cells[i]?.remove()); return c.parentNode?.cells[Math.max(0, i - 1)] || tb.rows[0]?.cells[0]; },
+    head(c) { const tb = c.closest('table'); const first = tb.rows[0]; if (!first) return c;
+      const isHead = [...first.cells].every((x) => x.tagName === 'TH');
+      const conv = (r, tag) => [...r.cells].forEach((x) => { const n = document.createElement(tag); n.innerHTML = x.innerHTML; x.replaceWith(n); });
+      if (isHead) { conv(first, 'td'); let body = tb.tBodies[0]; if (!body) { body = document.createElement('tbody'); tb.appendChild(body); } body.insertBefore(first, body.firstChild); tb.tHead?.remove(); }
+      else { conv(first, 'th'); let th = tb.tHead; if (!th) { th = document.createElement('thead'); tb.insertBefore(th, tb.firstChild); } th.appendChild(first); }
+      return tb.rows[0].cells[0]; },
+    del(c) { const tb = c.closest('table'); const p2 = document.createElement('p'); p2.innerHTML = '<br>'; tb.replaceWith(p2); return null; },
+  };
+  const tbar = document.createElement('div'); tbar.className = 'tblBar'; tbar.style.display = 'none';
+  tbar.innerHTML = [['rowAbove', '⬆ 위에 줄'], ['rowBelow', '⬇ 아래에 줄'], ['colLeft', '⬅ 왼쪽에 칸'], ['colRight', '➡ 오른쪽에 칸'], ['rowDel', '줄 삭제'], ['colDel', '칸 삭제'], ['head', '제목 줄 켜기/끄기'], ['del', '표 삭제']]
+    .map(([k, l]) => `<button type="button" data-tb="${k}" class="${/Del|del/.test(k) ? 'danger' : ''}">${l}</button>`).join('');
+  document.body.appendChild(tbar);
+  let tCell = null;
+  const placeBar = () => {
+    if (!document.body.contains(ed)) { tbar.remove(); document.removeEventListener('selectionchange', placeBar); return; }
+    const c = cellAt(); if (c) tCell = c;
+    if (!c) { tbar.style.display = 'none'; return; }
+    const r = c.closest('table').getBoundingClientRect();
+    tbar.style.display = 'flex'; tbar.style.left = `${Math.max(8, r.left + scrollX)}px`; tbar.style.top = `${r.top + scrollY - tbar.offsetHeight - 6}px`;
+  };
+  document.addEventListener('selectionchange', placeBar);
+  window.addEventListener('scroll', () => { if (tbar.style.display !== 'none') placeBar(); }, { passive: true });
+  tbar.addEventListener('mousedown', (e) => e.preventDefault());
+  tbar.addEventListener('click', (e) => { const b = e.target.closest('[data-tb]'); if (!b || !tCell || !ed.contains(tCell)) return;
+    const k = b.dataset.tb; const c = tCell;
+    if (k === 'del' && !window.confirm('이 표를 통째로 지울까요?')) return;
+    const next = k === 'rowAbove' ? T.rowAdd(c, false) : k === 'rowBelow' ? T.rowAdd(c, true) : k === 'colLeft' ? T.colAdd(c, false) : k === 'colRight' ? T.colAdd(c, true)
+      : k === 'rowDel' ? T.rowDel(c) : k === 'colDel' ? T.colDel(c) : k === 'head' ? T.head(c) : T.del(c);
+    changed(); ed.focus(); if (next) putCaret(next); else tbar.style.display = 'none'; placeBar(); });
   ed.addEventListener('keydown', (e) => {
+    // 표 칸 안에서 Tab: 다음 칸 · Shift+Tab: 앞 칸 · 마지막 칸에서 Tab: 아래에 새 줄
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && cellAt()) {
+      e.preventDefault(); const c = cellAt(); const cells = [...c.closest('table').querySelectorAll('th,td')]; const i = cells.indexOf(c);
+      if (e.shiftKey) { if (i > 0) putCaret(cells[i - 1]); }
+      else if (i < cells.length - 1) putCaret(cells[i + 1]);
+      else { const n2 = T.rowAdd(c, true); putCaret(n2.parentNode.cells[0]); changed(); }
+      return;
+    }
     // Tab: 들여쓰기 · Shift+Tab: 내어쓰기 (목록이면 한 단계 안쪽/바깥쪽 목록으로)
     if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); document.execCommand(e.shiftKey ? 'outdent' : 'indent'); return; }
     const sm = getSelection().anchorNode?.parentElement?.closest?.('summary') || (getSelection().anchorNode?.nodeName === 'SUMMARY' ? getSelection().anchorNode : null);
@@ -3981,7 +4033,10 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
         if (b === null) return;
         insertHTML(` <span class="cite2">(${today()} 추가${b ? ' · 근거: ' + esc(b) : ''})</span>&nbsp;`);
       } else if (x === 'table') {
-        insertHTML('<table class="mt"><thead><tr><th>항목</th><th>내용</th><th>비고</th></tr></thead><tbody><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></tbody></table><p><br></p>');
+        const ans = prompt('표 크기를 적어 주세요 (줄 × 칸, 제목 줄 포함)\n예: 4x3 → 4줄 3칸', '3x3'); if (ans === null) return;
+        const mm = ans.match(/(\d+)\s*[x×X*,\s]\s*(\d+)/); const R = Math.min(30, Math.max(1, +(mm?.[1] || 3))), C = Math.min(10, Math.max(1, +(mm?.[2] || 3)));
+        const row = (tag) => `<tr>${Array.from({ length: C }, () => `<${tag}><br></${tag}>`).join('')}</tr>`;
+        insertHTML(`<table class="mt"><thead>${row('th')}</thead><tbody>${Array.from({ length: R - 1 }, () => row('td')).join('')}</tbody></table><p><br></p>`);
       } else if (x === 'hr') insertHTML('<hr><p><br></p>');
     };
     if (el.tagName === 'BUTTON') { el.onmousedown = (e) => e.preventDefault(); el.onclick = run; } else el.onchange = run;

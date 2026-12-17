@@ -1146,3 +1146,9 @@ main { position: relative; }
 nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; vertical-align: top; }
 .resvDash .hide { display: none; } .resvDash .seg { margin: 0; display: flex; gap: .3rem; } .resvDash .seg button.on { background: var(--navy, #1e2a44); color: #fff; }
 .hide { display: none !important; }
+/* 매뉴얼 편집: 표 도구줄 */
+.tblBar { position: absolute; z-index: 60; display: flex; flex-wrap: wrap; gap: .25rem; background: #1e2a44; padding: .3rem; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.tblBar button { background: #fff; color: #1e2a44; border: 0; border-radius: 5px; padding: .25rem .55rem; font-size: .78rem; cursor: pointer; }
+.tblBar button:hover { background: #e8edf7; }
+.tblBar button.danger { color: #b91c1c; }
+.mdoc.editor td, .mdoc.editor th { min-width: 3em; outline: 1px dashed #cbd5e1; }
