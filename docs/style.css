@@ -1176,3 +1176,21 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 
 .mdoc .tHint { display: none; }
 @media (max-width: 760px) { .mdoc .tHint.on { display: block; font-size: .75rem; color: var(--muted); text-align: right; margin: .6rem 0 -.5rem; } }
+/* 휴대폰: 달력(근무표·비번 신청·연차 현황)을 일~토 한 화면에 — 필요하면 두 손가락으로 확대 */
+@media (max-width: 760px) {
+  .calWrap { overflow-x: visible; margin: .5rem -.3rem; }
+  main .calWrap table.cal { display: table; min-width: 0; width: 100%; max-width: none; overflow: visible; font-size: .7rem; }
+  main .calWrap table.cal th, main .calWrap table.cal td { white-space: normal; }
+  main .calWrap table.cal th { padding: .3rem 0; font-size: .72rem; }
+  main .calWrap table.cal td.cd { height: auto; min-height: 4.2rem; padding: .15rem .12rem; }
+  .cal .dn { gap: .1rem; margin-bottom: .1rem; flex-wrap: wrap; }
+  .cal .dn small { font-size: .52rem; }
+  .cal .ln, .lcal .ln { font-size: .6rem; gap: 1px .15rem; line-height: 1.25; margin-top: .1rem; }
+  .cal .ln > span, .lcal .ln > span { font-size: .52rem; padding: 0 .15rem; }
+  .cal .ln em, .lcal .ln em { word-break: keep-all; padding-left: .12rem; padding-right: .12rem; letter-spacing: -.02em; }
+  .lcal { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+  .lcD { min-height: 56px; padding: .15rem; border-radius: 6px; }
+  .lcN { font-size: .68rem; } .lcN small { font-size: .52rem; }
+  .lcP { font-size: .58rem; padding: 0 2px; border-radius: 3px; max-width: 100%; }
+  .lcH { font-size: .7rem; }
+}
