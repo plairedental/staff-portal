@@ -1152,3 +1152,7 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .tblBar button:hover { background: #e8edf7; }
 .tblBar button.danger { color: #b91c1c; }
 .mdoc.editor td, .mdoc.editor th { min-width: 3em; outline: 1px dashed #cbd5e1; }
+/* 편집기: 사진 크기 손잡이 · 글자처럼 들어간 사진 */
+.imgH { position: absolute; z-index: 61; width: 18px; height: 18px; border-radius: 4px; background: var(--c, #1e2a44); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: nwse-resize; touch-action: none; }
+.imgHTip { position: absolute; z-index: 62; background: #1e2a44; color: #fff; font-size: .75rem; padding: .1rem .4rem; border-radius: 4px; pointer-events: none; }
+.mdoc p > img, .mdoc li > img, .mdoc td > img { vertical-align: bottom; border-radius: 6px; }

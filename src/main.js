@@ -4080,7 +4080,7 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
   const adoptPasted = async () => {   // 붙여넣은 글 속에 섞여 들어온 data: 사진도 저장용으로 바꿔요
     const list = [...ed.querySelectorAll('img:not([data-img])')].filter((i) => (i.getAttribute('src') || '').startsWith('data:') || (i.getAttribute('src') || '').startsWith('blob:'));
     for (const i of list) {
-      try { const blob = await (await fetch(i.src)).blob(); const { id, data } = await addImg(blob); i.dataset.img = id; i.src = data; if (!i.style.width) i.style.width = '55%'; changed(); } catch (e) { console.warn(e); }
+      try { const blob = await (await fetch(i.src)).blob(); const { id, data } = await addImg(blob); i.dataset.img = id; i.src = data; if (!i.style.width) i.style.width = '40%'; changed(); } catch (e) { console.warn(e); }
     }
   };
   const imgFiles = (dt) => [...(dt?.files || [])].filter((f) => f.type.startsWith('image/'));
@@ -4089,7 +4089,7 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     const hasHtmlImg = /<img/i.test(e.clipboardData?.getData('text/html') || '');
     if (fs.length && !hasHtmlImg) {
       e.preventDefault(); keep(); toast('사진을 줄이는 중…');
-      for (const f of fs) { const { id, data } = await addImg(f); insertHTML(`<figure><img data-img="${id}" src="${data}" alt="" style="width:55%"><figcaption>사진 설명</figcaption></figure><p><br></p>`); }
+      for (const f of fs) { const { id, data } = await addImg(f); insertHTML(`<img data-img="${id}" src="${data}" alt="" style="width:40%">&nbsp;`); }
       changed(); return;
     }
     setTimeout(adoptPasted, 50);
@@ -4099,9 +4099,35 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     e.preventDefault();
     const pos = document.caretRangeFromPoint?.(e.clientX, e.clientY); if (pos) { const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(pos); keep(); }
     toast('사진을 줄이는 중…');
-    for (const f of fs) { const { id, data } = await addImg(f); insertHTML(`<figure><img data-img="${id}" src="${data}" alt="" style="width:55%"><figcaption>사진 설명</figcaption></figure><p><br></p>`); }
+    for (const f of fs) { const { id, data } = await addImg(f); insertHTML(`<img data-img="${id}" src="${data}" alt="" style="width:40%">&nbsp;`); }
     changed();
   });
+  // 사진을 누르면 오른쪽 아래 모서리에 손잡이가 생겨요 — 끌어서 크기 조절
+  const ih = document.createElement('div'); ih.className = 'imgH'; ih.title = '끌어서 크기 조절'; ih.style.display = 'none'; document.body.appendChild(ih);
+  const ihTip = document.createElement('div'); ihTip.className = 'imgHTip'; ihTip.style.display = 'none'; document.body.appendChild(ihTip);
+  const placeIH = () => {
+    if (!document.body.contains(ed)) { ih.remove(); ihTip.remove(); return; }
+    if (!lastImg || !ed.contains(lastImg) || !lastImg.classList.contains('sel')) { ih.style.display = 'none'; return; }
+    const r = lastImg.getBoundingClientRect(); ih.style.display = 'block';
+    ih.style.left = `${r.right + scrollX - 9}px`; ih.style.top = `${r.bottom + scrollY - 9}px`;
+  };
+  ed.addEventListener('click', () => setTimeout(placeIH, 0));
+  ed.addEventListener('input', () => setTimeout(placeIH, 0));
+  ed.addEventListener('keyup', () => setTimeout(placeIH, 0));
+  window.addEventListener('scroll', placeIH, { passive: true }); window.addEventListener('resize', placeIH);
+  ih.addEventListener('pointerdown', (e) => {
+    if (!lastImg) return; e.preventDefault(); ih.setPointerCapture(e.pointerId);
+    const img = lastImg, w0 = img.getBoundingClientRect().width, x0 = e.clientX;
+    const box = (img.closest('figure') || img.parentElement || ed); const cw = Math.max(50, (box === ed ? ed : box).getBoundingClientRect().width);
+    const move = (ev) => {
+      const w = Math.max(24, Math.min(cw, w0 + ev.clientX - x0)); const pct = Math.round(w / cw * 100);
+      img.style.width = pct + '%'; img.style.height = ''; placeIH();
+      ihTip.style.display = 'block'; ihTip.textContent = pct + '%'; ihTip.style.left = `${ev.clientX + scrollX + 12}px`; ihTip.style.top = `${ev.clientY + scrollY + 12}px`;
+    };
+    const up = () => { ih.removeEventListener('pointermove', move); ih.removeEventListener('pointerup', up); ihTip.style.display = 'none'; changed(); };
+    ih.addEventListener('pointermove', move); ih.addEventListener('pointerup', up);
+  });
+  document.addEventListener('mousedown', (e) => { if (e.target === ih) return; if (!ed.contains(e.target) || e.target.tagName !== 'IMG') { setTimeout(() => { if (!lastImg?.classList.contains('sel')) ih.style.display = 'none'; }, 0); } });
   ed._adoptImgs = adoptPasted;
   document.getElementById('eimg').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
