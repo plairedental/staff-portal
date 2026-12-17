@@ -1294,7 +1294,7 @@ async function renderEdu() {
   document.getElementById('who')?.addEventListener('change', (e) => go('edu', { who: e.target.value }));
   document.getElementById('eSave')?.addEventListener('click', async () => {
     const title = val('eTitle'); if (!title) return toast('제목을 적어 주세요');
-    const ed = document.getElementById('eLearn'); const html = bodyForSave(ed);
+    const ed = document.getElementById('eLearn'); await ed._adoptImgs?.(); const html = bodyForSave(ed);
     if (html.length > 900000) return alert('내용이 너무 커요. 사진 수를 줄여 주세요.');
     await saveImages(eduImgs, html);
     await addDoc(collection(db, 'eduLogs'), { uid: me.uid, name: me.name, date: val('eDate'), place: val('ePlace'), kind: val('eKind'), hours: num(val('eHours')), title, org: val('eOrg'), learned: ed.textContent.trim().slice(0, 300), html, at: serverTimestamp() });
@@ -4071,6 +4071,38 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     };
     if (el.tagName === 'BUTTON') { el.onmousedown = (e) => e.preventDefault(); el.onclick = run; } else el.onchange = run;
   });
+  // 복사한 사진을 붙여넣기(Ctrl+V)·끌어다 놓기 해도 사진 올리기와 똑같이 저장되게
+  const addImg = async (blob) => {
+    const data = await compressImage(blob);
+    const id = imgPrefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    newImgs[id] = data; mimg[id] = data; return { id, data };
+  };
+  const adoptPasted = async () => {   // 붙여넣은 글 속에 섞여 들어온 data: 사진도 저장용으로 바꿔요
+    const list = [...ed.querySelectorAll('img:not([data-img])')].filter((i) => (i.getAttribute('src') || '').startsWith('data:') || (i.getAttribute('src') || '').startsWith('blob:'));
+    for (const i of list) {
+      try { const blob = await (await fetch(i.src)).blob(); const { id, data } = await addImg(blob); i.dataset.img = id; i.src = data; if (!i.style.width) i.style.width = '55%'; changed(); } catch (e) { console.warn(e); }
+    }
+  };
+  const imgFiles = (dt) => [...(dt?.files || [])].filter((f) => f.type.startsWith('image/'));
+  ed.addEventListener('paste', async (e) => {
+    const fs = imgFiles(e.clipboardData);
+    const hasHtmlImg = /<img/i.test(e.clipboardData?.getData('text/html') || '');
+    if (fs.length && !hasHtmlImg) {
+      e.preventDefault(); keep(); toast('사진을 줄이는 중…');
+      for (const f of fs) { const { id, data } = await addImg(f); insertHTML(`<figure><img data-img="${id}" src="${data}" alt="" style="width:55%"><figcaption>사진 설명</figcaption></figure><p><br></p>`); }
+      changed(); return;
+    }
+    setTimeout(adoptPasted, 50);
+  });
+  ed.addEventListener('drop', async (e) => {
+    const fs = imgFiles(e.dataTransfer); if (!fs.length) { setTimeout(adoptPasted, 50); return; }
+    e.preventDefault();
+    const pos = document.caretRangeFromPoint?.(e.clientX, e.clientY); if (pos) { const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(pos); keep(); }
+    toast('사진을 줄이는 중…');
+    for (const f of fs) { const { id, data } = await addImg(f); insertHTML(`<figure><img data-img="${id}" src="${data}" alt="" style="width:55%"><figcaption>사진 설명</figcaption></figure><p><br></p>`); }
+    changed();
+  });
+  ed._adoptImgs = adoptPasted;
   document.getElementById('eimg').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     toast('사진을 줄이는 중…');
@@ -4145,6 +4177,7 @@ async function renderManualEdit(id) {
   const doSave = async (thenGo = true) => {
     const btn = document.getElementById('save'); btn.disabled = true;
     try {
+      await ed._adoptImgs?.();
       const body = bodyForSave(ed);
       if (body.length > 900000) { alert('페이지가 너무 커요. 내용을 두 페이지로 나눠 주세요.'); btn.disabled = false; return; }
       const title = val('mt') || '제목 없음';
