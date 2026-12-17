@@ -3917,16 +3917,17 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
   const changed = () => ed.dispatchEvent(new Event('input', { bubbles: true }));
   const putCaret = (c) => { if (!c) return; const r = document.createRange(); r.selectNodeContents(c); r.collapse(true); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r); keep(); };
   const newCell = (tag) => { const c = document.createElement(tag); c.innerHTML = '<br>'; return c; };
+  const resetW = (tb) => { tb.style.tableLayout = ''; tb.querySelectorAll('td,th').forEach((x) => { x.style.width = ''; }); };   // 칸 수가 바뀌면 너비는 다시 고르게
   const T = {
     rowAdd(c, after) { const tr = c.parentNode, tb = c.closest('table'); const inHead = tr.parentNode.tagName === 'THEAD';
       const nr = document.createElement('tr'); for (let i = 0; i < tr.cells.length; i++) nr.appendChild(newCell(inHead && !after ? 'th' : 'td'));
       if (inHead && after) { let body = tb.tBodies[0]; if (!body) { body = document.createElement('tbody'); tb.appendChild(body); } body.insertBefore(nr, body.firstChild); }
       else tr.parentNode.insertBefore(nr, after ? tr.nextSibling : tr);
       return nr.cells[Math.min(c.cellIndex, nr.cells.length - 1)]; },
-    colAdd(c, after) { const tb = c.closest('table'), i = c.cellIndex; [...tb.rows].forEach((r) => { const ref = r.cells[i]; const nc = newCell(ref?.tagName === 'TH' ? 'th' : 'td'); r.insertBefore(nc, ref ? (after ? ref.nextSibling : ref) : null); });
+    colAdd(c, after) { const tb = c.closest('table'), i = c.cellIndex; resetW(tb); [...tb.rows].forEach((r) => { const ref = r.cells[i]; const nc = newCell(ref?.tagName === 'TH' ? 'th' : 'td'); r.insertBefore(nc, ref ? (after ? ref.nextSibling : ref) : null); });
       return c.parentNode.cells[after ? i + 1 : i]; },
     rowDel(c) { const tb = c.closest('table'); if (tb.rows.length <= 1) { tb.remove(); return null; } const tr = c.parentNode, i = c.cellIndex; const nx = tr.nextElementSibling || tr.previousElementSibling || tb.rows[0]; tr.remove(); if (tr.parentNode === null && !tb.tHead?.rows.length) tb.tHead?.remove(); return nx?.cells?.[Math.min(i, (nx.cells.length || 1) - 1)] || tb.rows[0]?.cells[0]; },
-    colDel(c) { const tb = c.closest('table'), i = c.cellIndex; if (c.parentNode.cells.length <= 1) { tb.remove(); return null; } [...tb.rows].forEach((r) => r.cells[i]?.remove()); return c.parentNode?.cells[Math.max(0, i - 1)] || tb.rows[0]?.cells[0]; },
+    colDel(c) { const tb = c.closest('table'), i = c.cellIndex; resetW(tb); if (c.parentNode.cells.length <= 1) { tb.remove(); return null; } [...tb.rows].forEach((r) => r.cells[i]?.remove()); return c.parentNode?.cells[Math.max(0, i - 1)] || tb.rows[0]?.cells[0]; },
     head(c) { const tb = c.closest('table'); const first = tb.rows[0]; if (!first) return c;
       const isHead = [...first.cells].every((x) => x.tagName === 'TH');
       const conv = (r, tag) => [...r.cells].forEach((x) => { const n = document.createElement(tag); n.innerHTML = x.innerHTML; x.replaceWith(n); });
@@ -3956,6 +3957,35 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     const next = k === 'rowAbove' ? T.rowAdd(c, false) : k === 'rowBelow' ? T.rowAdd(c, true) : k === 'colLeft' ? T.colAdd(c, false) : k === 'colRight' ? T.colAdd(c, true)
       : k === 'rowDel' ? T.rowDel(c) : k === 'colDel' ? T.colDel(c) : k === 'head' ? T.head(c) : T.del(c);
     changed(); ed.focus(); if (next) putCaret(next); else tbar.style.display = 'none'; placeBar(); });
+  // 표 칸 경계선을 끌어서 열 너비 · 줄 높이 바꾸기
+  let rz = null;
+  const edgeOf = (e) => { const c = e.target.closest?.('td,th'); if (!c || !ed.contains(c)) return null; const r = c.getBoundingClientRect(); const tb = c.closest('table');
+    if (r.right - e.clientX <= 6 && c.cellIndex < c.parentNode.cells.length - 1) return { kind: 'col', c, tb };
+    if (e.clientX - r.left <= 6 && c.cellIndex > 0) return { kind: 'col', c: c.parentNode.cells[c.cellIndex - 1], tb };
+    if (r.bottom - e.clientY <= 6) return { kind: 'row', c, tb };
+    return null; };
+  ed.addEventListener('pointermove', (e) => { if (rz) return; const h = edgeOf(e); ed.style.cursor = h ? (h.kind === 'col' ? 'col-resize' : 'row-resize') : ''; });
+  ed.addEventListener('pointerdown', (e) => {
+    const h = edgeOf(e); if (!h) return; e.preventDefault();
+    const { tb, c } = h; const first = tb.rows[0]; const tw = tb.getBoundingClientRect().width;
+    if (h.kind === 'col') {   // 지금 너비를 %로 고정해 두고, 끄는 경계선 양옆 두 칸만 바꿔요
+      const ws = [...first.cells].map((x) => x.getBoundingClientRect().width / tw * 100);
+      rz = { ...h, i: c.cellIndex, ws, x0: e.clientX, tw };
+    } else rz = { ...h, tr: c.parentNode, h0: c.parentNode.getBoundingClientRect().height, y0: e.clientY };
+    const move = (ev) => {
+      if (rz.kind === 'col') {
+        const d = (ev.clientX - rz.x0) / rz.tw * 100, i = rz.i, ws = [...rz.ws]; const sum = ws[i] + ws[i + 1];
+        ws[i] = Math.min(sum - 4, Math.max(4, ws[i] + d)); ws[i + 1] = sum - ws[i];
+        rz.tb.style.tableLayout = 'fixed';
+        [...rz.tb.rows].forEach((r) => [...r.cells].forEach((x, k) => { if (ws[k] != null) x.style.width = ws[k].toFixed(1) + '%'; }));
+      } else {
+        const hh = Math.max(24, Math.round(rz.h0 + ev.clientY - rz.y0));
+        [...rz.tr.cells].forEach((x) => { x.style.height = hh + 'px'; });
+      }
+    };
+    const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); rz = null; ed.style.cursor = ''; changed(); };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+  });
   ed.addEventListener('keydown', (e) => {
     // 표 칸 안에서 Tab: 다음 칸 · Shift+Tab: 앞 칸 · 마지막 칸에서 Tab: 아래에 새 줄
     if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && cellAt()) {
