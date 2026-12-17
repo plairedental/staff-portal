@@ -359,7 +359,7 @@ const MY_ITEMS = [
   ['my', '마이페이지', '👤', '내 기본정보, 연봉, 글씨 크기를 확인해요.'],
   ['security', '보안정책', '🛡️', '내 정보가 어떻게 보호되는지 확인해요.']
 ];
-let lastCat = 'hr';
+let lastCat = 'board';
 const curKey = () => {
   if (view === 'prac') return 'eduprog';
   if (view === 'work') return 'work:' + (sub?.tab || 'schedule');
