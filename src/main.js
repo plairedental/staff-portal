@@ -1290,7 +1290,7 @@ async function renderEdu() {
         ${it.type === 'log' && it.uid === me.uid ? `<button class="ghost sm" data-ldel="${it.id}">삭제</button>` : ''}</div></div>`).join('')}</div>`).join('') || '<section class="card muted">아직 기록이 없어요.</section>'}`);
   const eduImgs = {};
   if (document.getElementById('eLearn')) bindEditor(document.getElementById('eLearn'), eduImgs, 'eimg-');
-  $app.querySelectorAll('.eduView').forEach((v) => { wrapTables(v); hydrateImages(v); });
+  $app.querySelectorAll('.eduView').forEach((v) => { wrapTables(v); bindLightbox(v); hydrateImages(v); });
   document.getElementById('who')?.addEventListener('change', (e) => go('edu', { who: e.target.value }));
   document.getElementById('eSave')?.addEventListener('click', async () => {
     const title = val('eTitle'); if (!title) return toast('제목을 적어 주세요');
@@ -3775,6 +3775,21 @@ function bindManualSide() {
 }
 
 // 본문 안전하게 + 사진 불러오기 + 체크리스트
+// 보기 화면: 사진을 누르면 크게 — 사진 밖(어두운 곳)을 누르거나 Esc를 누르면 닫혀요
+function bindLightbox(root) {
+  root.addEventListener('click', (e) => {
+    const img = e.target.closest('img'); if (!img || !root.contains(img) || !img.src) return;
+    e.preventDefault(); e.stopPropagation();
+    const ov = document.createElement('div'); ov.className = 'lbox';
+    ov.innerHTML = `<img src="${img.src}" alt=""><button class="lbX" aria-label="닫기">✕</button>${img.closest('figure')?.querySelector('figcaption')?.textContent ? `<div class="lbCap">${esc(img.closest('figure').querySelector('figcaption').textContent)}</div>` : ''}`;
+    const big = ov.querySelector('img');
+    const close = () => { ov.remove(); document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
+    const key = (ev) => { if (ev.key === 'Escape') close(); };
+    ov.addEventListener('click', (ev) => { if (ev.target === big) { big.classList.toggle('z'); return; } close(); });
+    document.addEventListener('keydown', key);
+    document.body.style.overflow = 'hidden'; document.body.appendChild(ov);
+  });
+}
 // 보기 화면: 표를 가로로 밀어 볼 수 있는 틀로 감싸요 (휴대폰에서 칸이 세로로 찌그러지지 않게)
 function wrapTables(root) {
   root.querySelectorAll('table').forEach((t) => {
@@ -3858,7 +3873,7 @@ async function renderManualPage(id) {
   const root = document.getElementById('mdoc');
   const n = bindChecks(root, id);
   if (n) { const pr = document.querySelector('.chkProg'); pr.textContent = ` · 체크 ${root.querySelectorAll('ul.check > li.on').length} / ${n} 완료`; root.classList.add('hasChk'); }
-  wrapTables(root);
+  wrapTables(root); bindLightbox(root);
   hydrateImages(root);
   glossify(root);
   document.getElementById('edit')?.addEventListener('click', () => go('manual', { edit: id }));

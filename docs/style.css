@@ -1194,3 +1194,11 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
   .lcP { font-size: .58rem; padding: 0 2px; border-radius: 3px; max-width: 100%; }
   .lcH { font-size: .7rem; }
 }
+/* 사진 크게 보기 */
+.mdoc:not(.editor) img { cursor: zoom-in; }
+.lbox { position: fixed; inset: 0; z-index: 200; background: rgba(10,15,25,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1rem; overflow: auto; cursor: zoom-out; animation: lbIn .15s ease-out; }
+.lbox img { max-width: 96vw; max-height: 86vh; object-fit: contain; border-radius: 6px; background: #fff; cursor: zoom-in; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+.lbox img.z { max-width: none; max-height: none; width: auto; cursor: zoom-out; }
+.lbox .lbX { position: fixed; top: .8rem; right: .8rem; width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 1.2rem; cursor: pointer; }
+.lbox .lbCap { color: #e5e7eb; font-size: .9rem; margin-top: .7rem; text-align: center; }
+@keyframes lbIn { from { opacity: 0; } to { opacity: 1; } }
