@@ -1156,3 +1156,23 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .imgH { position: absolute; z-index: 61; width: 18px; height: 18px; border-radius: 4px; background: var(--c, #1e2a44); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: nwse-resize; touch-action: none; }
 .imgHTip { position: absolute; z-index: 62; background: #1e2a44; color: #fff; font-size: .75rem; padding: .1rem .4rem; border-radius: 4px; pointer-events: none; }
 .mdoc p > img, .mdoc li > img, .mdoc td > img { vertical-align: bottom; border-radius: 6px; }
+/* 매뉴얼 표: 한글이 한 글자씩 세로로 끊기지 않게 (단어 단위로 줄바꿈) */
+.mdoc table { border-collapse: collapse; }
+.mdoc table { width: 100%; }
+.mdoc td, .mdoc th { word-break: keep-all; overflow-wrap: break-word; border: 1px solid var(--line); padding: .5rem .6rem; vertical-align: top; text-align: left; }
+.mdoc th { background: var(--bg); }
+.mdoc .tscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: .8rem 0; }
+.mdoc .tscroll > table { margin: 0; }
+@media (max-width: 760px) {
+  .mdoc { font-size: .97rem; line-height: 1.7; }
+  /* 다른 화면의 '표는 한 줄로' 규칙을 매뉴얼 표에서는 끄고, 글이 칸 안에서 줄바꿈되게 */
+  main .mdoc .tscroll > table.mt, main .mdoc .tscroll > table { display: table; overflow: visible; max-width: none; width: 100%; min-width: calc(var(--cols, 3) * 9em); font-size: .88rem; }
+  main .mdoc .tscroll table td, main .mdoc .tscroll table th { white-space: normal; padding: .45rem .5rem; }
+  .mdoc .tscroll { border-right: 0; background: linear-gradient(to left, rgba(0,0,0,.06), transparent 14px) right / 14px 100% no-repeat; }
+  .mdoc .step { gap: .55rem; }
+  .mdoc .box { padding: .75rem .85rem; }
+  .mdoc blockquote { margin-left: 1rem; }
+}
+
+.mdoc .tHint { display: none; }
+@media (max-width: 760px) { .mdoc .tHint.on { display: block; font-size: .75rem; color: var(--muted); text-align: right; margin: .6rem 0 -.5rem; } }

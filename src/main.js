@@ -1290,7 +1290,7 @@ async function renderEdu() {
         ${it.type === 'log' && it.uid === me.uid ? `<button class="ghost sm" data-ldel="${it.id}">삭제</button>` : ''}</div></div>`).join('')}</div>`).join('') || '<section class="card muted">아직 기록이 없어요.</section>'}`);
   const eduImgs = {};
   if (document.getElementById('eLearn')) bindEditor(document.getElementById('eLearn'), eduImgs, 'eimg-');
-  $app.querySelectorAll('.eduView').forEach((v) => hydrateImages(v));
+  $app.querySelectorAll('.eduView').forEach((v) => { wrapTables(v); hydrateImages(v); });
   document.getElementById('who')?.addEventListener('change', (e) => go('edu', { who: e.target.value }));
   document.getElementById('eSave')?.addEventListener('click', async () => {
     const title = val('eTitle'); if (!title) return toast('제목을 적어 주세요');
@@ -3775,6 +3775,16 @@ function bindManualSide() {
 }
 
 // 본문 안전하게 + 사진 불러오기 + 체크리스트
+// 보기 화면: 표를 가로로 밀어 볼 수 있는 틀로 감싸요 (휴대폰에서 칸이 세로로 찌그러지지 않게)
+function wrapTables(root) {
+  root.querySelectorAll('table').forEach((t) => {
+    if (t.parentElement?.classList.contains('tscroll')) return;
+    const w = document.createElement('div'); w.className = 'tscroll'; t.replaceWith(w); w.appendChild(t);
+    const cols = Math.max(...[...t.rows].map((r) => r.cells.length), 1); w.style.setProperty('--cols', cols);
+    const hint = document.createElement('div'); hint.className = 'tHint'; hint.textContent = '표를 옆으로 밀어서 보세요 →'; w.before(hint);
+    requestAnimationFrame(() => hint.classList.toggle('on', w.scrollWidth > w.clientWidth + 4));
+  });
+}
 function cleanHtml(html) {
   const d = new DOMParser().parseFromString(`<div>${html || ''}</div>`, 'text/html');
   d.querySelectorAll('script,style,iframe,object,embed,link,meta').forEach((x) => x.remove());
@@ -3848,6 +3858,7 @@ async function renderManualPage(id) {
   const root = document.getElementById('mdoc');
   const n = bindChecks(root, id);
   if (n) { const pr = document.querySelector('.chkProg'); pr.textContent = ` · 체크 ${root.querySelectorAll('ul.check > li.on').length} / ${n} 완료`; root.classList.add('hasChk'); }
+  wrapTables(root);
   hydrateImages(root);
   glossify(root);
   document.getElementById('edit')?.addEventListener('click', () => go('manual', { edit: id }));
