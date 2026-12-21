@@ -1837,13 +1837,13 @@ function trendMetrics(kpiItems) {
   const rv = (k) => (b, ctx) => { const R = ctx.resv || {}; const has = (v) => v !== undefined && v !== null && v !== '';
     if (b.key.length === 10) return has(R[b.key]?.[k]) ? num(R[b.key][k]) : null;
     const ws = Object.keys(R).filter((w) => w.slice(0, 7) === b.key && has(R[w][k])); return ws.length ? ws.reduce((a, w) => a + num(R[w][k]), 0) : null; };
-  M.resv = { label: '주간 예약 수 (주 초 · 총 · 취소 · 미이행)', unit: '건', weekPref: true, multi: [{ name: '주 초', color: '#3b82f6', get: rv('s') }, { name: '총 예약(확정)', color: '#f59e0b', get: rv('f') }, { name: '취소', color: '#94a3b8', get: rv('c') }, { name: '미이행', color: '#ef4444', get: rv('n') }] };
+  M.resv = { label: '주간 예약 수 (주 초 · 총 · 미이행 · 취소)', unit: '건', weekPref: true, multi: [{ name: '주 초', color: '#3b82f6', get: rv('s') }, { name: '총 예약(확정)', color: '#f59e0b', get: rv('f') }, { name: '미이행', color: '#ef4444', get: rv('n') }, { name: '취소', color: '#94a3b8', get: rv('c') }] };
   // 이행률 = (총 예약 − 취소 − 미이행) ÷ 총 예약. 월별은 그 달 주들의 합으로 계산 (세 숫자가 다 적힌 주만)
   const rr = (kind) => (b, ctx) => { const R = ctx.resv || {}; const has = (v) => v !== undefined && v !== null && v !== '';
     const ws = (b.key.length === 10 ? [b.key] : Object.keys(R).filter((w) => w.slice(0, 7) === b.key)).filter((w) => R[w] && has(R[w].f) && has(R[w].c) && has(R[w].n) && num(R[w].f) > 0);
     if (!ws.length) return null; const F = ws.reduce((a, w) => a + num(R[w].f), 0), C = ws.reduce((a, w) => a + num(R[w].c), 0), N = ws.reduce((a, w) => a + num(R[w].n), 0);
     return (kind === 'ok' ? F - C - N : kind === 'c' ? C : N) / F * 100; };
-  M.resvRate = { label: '예약 이행률 · 취소율 · 미이행률', unit: '%', dec: true, weekPref: true, multi: [{ name: '이행률', color: '#10b981', get: rr('ok') }, { name: '취소율', color: '#94a3b8', get: rr('c') }, { name: '미이행률', color: '#ef4444', get: rr('n') }] };
+  M.resvRate = { label: '예약 이행률 · 미이행률 · 취소율', unit: '%', dec: true, weekPref: true, multi: [{ name: '이행률', color: '#10b981', get: rr('ok') }, { name: '미이행률', color: '#ef4444', get: rr('n') }, { name: '취소율', color: '#94a3b8', get: rr('c') }] };
   kpiItems.forEach((k) => { M['k:' + k.name] = { label: `${k.cat ? k.cat + ' · ' : ''}${k.name}`, unit: k.by === 'teeth' ? '개' : '건', color: '#8b5cf6', get: (b) => (b.days.length ? kpiCount(b.days, [k])[k.name] || 0 : null) }; });
   return M;
 }
@@ -2539,10 +2539,10 @@ async function renderMeet() {
   // resv = 주 초 예약 수(그 주 월요일 오전 입력), resvFin = 확정 예약 수(다음 주 월요일 오전 입력)
   const resv = {}, resvFin = {}, resvNo = {}, resvCan = {}; resvWeeks.forEach((w, i) => { const d = rDocs[i]?.exists() ? rDocs[i].data() : {}; resv[w] = d.resv ?? ''; resvFin[w] = d.resvFinal ?? ''; resvNo[w] = d.resvNoShow ?? ''; resvCan[w] = d.resvCancel ?? ''; });
   const RV = { start: [resv, 'resv', '주 초 예약 수'], fin: [resvFin, 'resvFinal', '총 예약 수'], no: [resvNo, 'resvNoShow', '미이행 수'], can: [resvCan, 'resvCancel', '취소 수'] };
-  // 이행률 = (총 예약 − 취소 − 미이행) ÷ 총 예약
+  // 이행률 = (총 예약 − 미이행 − 취소) ÷ 총 예약
   const rateOf = (w) => { const e = (v) => v === '' || v == null; if (e(resvFin[w]) || e(resvNo[w]) || e(resvCan[w]) || !num(resvFin[w])) return null; const F = num(resvFin[w]); return { ok: (F - num(resvCan[w]) - num(resvNo[w])) / F * 100, c: num(resvCan[w]) / F * 100, n: num(resvNo[w]) / F * 100 }; };
   const pct1 = (v) => (Math.round(v * 10) / 10) + '%';
-  const rateCell = (w) => { const r = rateOf(w); return r ? `<b>${pct1(r.ok)}</b><br><small class="muted">취소 ${pct1(r.c)} · 미이행 ${pct1(r.n)}</small>` : '<span class="muted">-</span>'; };
+  const rateCell = (w) => { const r = rateOf(w); return r ? `<b>${pct1(r.ok)}</b><br><small class="muted">미이행 ${pct1(r.n)} · 취소 ${pct1(r.c)}</small>` : '<span class="muted">-</span>'; };
   // 회의 메모(분석 결과): 주간은 그 주 월요일 문서, 월간은 M-YYYY-MM 문서
   const noteId = (x) => (mode === 'week' ? x.s : 'M-' + x.s.slice(0, 7));
   const [nCur, nPrev] = await Promise.all([P[3], P[2]].map((x) => getDoc(doc(db, 'meetWeek', noteId(x))).then((d) => (d.exists() ? d.data() : {})).catch(() => ({}))));
@@ -2593,11 +2593,11 @@ async function renderMeet() {
   const resvCard = mode === 'week' ? `<div class="card resvCard"><h4>📅 주간 예약 수 <small class="muted">덴트웹에서 월요일 오전 9시에 확인해 적어요</small></h4>
     <div class="tbl"><table class="mt incT meetT"><tr><th></th>${resvWeeks.map((w, i) => { const d0 = new Date(w + 'T00:00:00'), d1 = new Date(d0); d1.setDate(d1.getDate() + 6); return `<th class="r ${i === 3 ? 'curCol' : ''}">${d0.getMonth() + 1}/${d0.getDate()}~${d1.getMonth() + 1}/${d1.getDate()}${i === 4 ? '<br><small>이번 주</small>' : i === 3 ? '<br><small>보는 주</small>' : ''}</th>`; }).join('')}<th class="r">변화</th></tr>
       <tr><td>주 초 예약 수<br><small class="muted">그 주 월요일 오전</small></td>${resvWeeks.map((w) => `<td class="r"><input class="numBox resvIn" data-k="start" data-w="${w}" inputmode="numeric" value="${resv[w] ?? ''}" placeholder="-" style="width:5em">건</td>`).join('')}<td class="r" id="resvChg-start">${resvChgHtml('start')}</td></tr>
-      ${finRow('fin', '총 예약 수', '다음 주 월요일 오전 · 취소·미이행 포함')}
-      ${finRow('can', '취소 수', '다음 주 월요일 오전')}
+      ${finRow('fin', '총 예약 수', '다음 주 월요일 오전 · 미이행·취소 포함')}
       ${finRow('no', '미이행 수', '다음 주 월요일 오전 · 부도')}
-      <tr class="resvRateRow"><td>✅ 이행률<br><small class="muted">(총 − 취소 − 미이행) ÷ 총</small></td>${resvWeeks.map((w) => `<td class="r" data-rate="${w}">${rateCell(w)}</td>`).join('')}<td class="r" id="resvChg-rate">${rateChg()}</td></tr></table></div>
-    <p class="muted sm">입력하면 바로 저장돼요. <b>주 초 예약 수</b>는 그 주 월요일 오전에 적어 이번 주가 어떻게 흘러갈지 봐요. <b>총 예약 수·취소 수·미이행 수</b>는 그 주가 끝난 다음 주 월요일 오전에 덴트웹에서 지난주 예약을 세어 적어요. 이행률은 자동으로 계산돼요. '변화'는 주 초는 이번 주와 보는 주를, 나머지는 보는 주와 그 전 주를 비교해요.</p></div>` : '';
+      ${finRow('can', '취소 수', '다음 주 월요일 오전')}
+      <tr class="resvRateRow"><td>✅ 이행률<br><small class="muted">(총 − 미이행 − 취소) ÷ 총</small></td>${resvWeeks.map((w) => `<td class="r" data-rate="${w}">${rateCell(w)}</td>`).join('')}<td class="r" id="resvChg-rate">${rateChg()}</td></tr></table></div>
+    <p class="muted sm">입력하면 바로 저장돼요. <b>주 초 예약 수</b>는 그 주 월요일 오전에 적어 이번 주가 어떻게 흘러갈지 봐요. <b>총 예약 수·미이행 수·취소 수</b>는 그 주가 끝난 다음 주 월요일 오전에 덴트웹에서 지난주 예약을 세어 적어요. 이행률은 자동으로 계산돼요. '변화'는 주 초는 이번 주와 보는 주를, 나머지는 보는 주와 그 전 주를 비교해요.</p></div>` : '';
   const shiftAt = (n) => { const d = new Date(st); if (mode === 'week') d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n); return ymd(d); };
   shell(`
     <div class="row between"><div><p class="eyebrow">MEETING</p><h1>회의 자료</h1></div>
@@ -2617,8 +2617,8 @@ async function renderMeet() {
         .map(([t, k, c, f, u]) => `<div class="card mc"><h4>${t} <small class="muted">${u}</small></h4>${vbars(P.map((x, i) => ({ label: x.lbl.replace(/~.*/, '~'), v: G[i][k] })), { color: c, fmt: f, sel: 3 })}</div>`).join('')}
       ${mode === 'week' ? `<div class="card mc"><h4>📅 주 초 예약 수 <small class="muted">건</small></h4>${vbars(resvWeeks.map((w) => { const d0 = new Date(w + 'T00:00:00'); return { label: `${d0.getMonth() + 1}/${d0.getDate()}~`, v: num(resv[w]) }; }), { color: 'var(--ch5, #8b5cf6)', fmt: (v) => comma(v), sel: 3 })}</div>
       <div class="card mc"><h4>✅ 예약 이행률 <small class="muted">%</small></h4>${vbars(P.map((x) => { const d0 = new Date(x.s + 'T00:00:00'); return { label: `${d0.getMonth() + 1}/${d0.getDate()}~`, v: rateOf(x.s)?.ok ?? 0 }; }), { color: '#10b981', fmt: (v) => (v ? pct1(v) : '-'), sel: 3 })}</div>
-      <div class="card mc"><h4>↩️ 취소 · 미이행 <small class="muted">건</small></h4>${vbars(P.map((x) => { const d0 = new Date(x.s + 'T00:00:00'); return { label: `${d0.getMonth() + 1}/${d0.getDate()}~`, v: num(resvCan[x.s]) + num(resvNo[x.s]) }; }), { color: '#ef4444', fmt: (v) => comma(v), sel: 3 })}
-        <p class="muted sm">${P.map((x) => { const d0 = new Date(x.s + 'T00:00:00'); return emp(resvCan[x.s]) && emp(resvNo[x.s]) ? '' : `${d0.getMonth() + 1}/${d0.getDate()}~ 취소 ${comma(num(resvCan[x.s]))} · 미이행 ${comma(num(resvNo[x.s]))}`; }).filter(Boolean).join('<br>')}</p></div>` : ''}
+      <div class="card mc"><h4>↩️ 미이행 · 취소 <small class="muted">건</small></h4>${vbars(P.map((x) => { const d0 = new Date(x.s + 'T00:00:00'); return { label: `${d0.getMonth() + 1}/${d0.getDate()}~`, v: num(resvCan[x.s]) + num(resvNo[x.s]) }; }), { color: '#ef4444', fmt: (v) => comma(v), sel: 3 })}
+        <p class="muted sm">${P.map((x) => { const d0 = new Date(x.s + 'T00:00:00'); return emp(resvCan[x.s]) && emp(resvNo[x.s]) ? '' : `${d0.getMonth() + 1}/${d0.getDate()}~ 미이행 ${comma(num(resvNo[x.s]))} · 취소 ${comma(num(resvCan[x.s]))}`; }).filter(Boolean).join('<br>')}</p></div>` : ''}
     </div>
     <div class="card"><h4>💰 매출 현황 <small class="muted">(만원)</small></h4><div class="tbl"><table class="mt incT meetT">${head}
       ${tr('총 매출 (총진료비)', V('fee'), man, true)}${tr('비급여', V('nonpay'), man)}${tr('공단 청구액', V('claim'), man)}${tr('본인부담', V('copay'), man)}</table></div></div>
@@ -2667,9 +2667,9 @@ async function renderMeet() {
       row('내원 수(연인원)', V('visits')), row('신환', V('np')), row('진료일수', V('work')), row('일평균 내원', V('avg'), (v) => (Math.round(v * 10) / 10).toString()),
       ...kpiItems.map((k) => row(`${k.name}${k.by === 'teeth' ? '(개)' : '(건)'}`, G.map((g) => num(g.kpi[k.name])))),
       mode === 'week' ? `| 주 초 예약 수(그 주 월 9시) | ${P.map((x) => (emp(resv[x.s]) ? '미입력' : comma(num(resv[x.s])))).join(' | ')} |` : '',
-      mode === 'week' ? `| 총 예약 수(다음 주 월 9시, 취소·미이행 포함) | ${P.map((x) => (emp(resvFin[x.s]) ? '미입력' : comma(num(resvFin[x.s])))).join(' | ')} |` : '',
-      mode === 'week' ? `| 취소 수 | ${P.map((x) => (emp(resvCan[x.s]) ? '미입력' : comma(num(resvCan[x.s])))).join(' | ')} |` : '',
+      mode === 'week' ? `| 총 예약 수(다음 주 월 9시, 미이행·취소 포함) | ${P.map((x) => (emp(resvFin[x.s]) ? '미입력' : comma(num(resvFin[x.s])))).join(' | ')} |` : '',
       mode === 'week' ? `| 미이행 수 | ${P.map((x) => (emp(resvNo[x.s]) ? '미입력' : comma(num(resvNo[x.s])))).join(' | ')} |` : '',
+      mode === 'week' ? `| 취소 수 | ${P.map((x) => (emp(resvCan[x.s]) ? '미입력' : comma(num(resvCan[x.s])))).join(' | ')} |` : '',
       mode === 'week' ? `| 이행률 | ${P.map((x) => { const r = rateOf(x.s); return r ? pct1(r.ok) : '미입력'; }).join(' | ')} |` : '',
       mode === 'week' && !emp(resv[resvWeeks[4]]) ? `다음 주(이번 주) 주 초 예약 수: ${resv[resvWeeks[4]]}건` : '',
       rt.length ? `\n보는 ${unit} 신환 내원경로: ${rt.map(([k, v]) => `${k} ${v}명`).join(', ')}${rtMiss ? ` (미입력 ${rtMiss}명)` : ''}` : '',
