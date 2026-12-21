@@ -1202,3 +1202,5 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .lbox .lbX { position: fixed; top: .8rem; right: .8rem; width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 1.2rem; cursor: pointer; }
 .lbox .lbCap { color: #e5e7eb; font-size: .9rem; margin-top: .7rem; text-align: center; }
 @keyframes lbIn { from { opacity: 0; } to { opacity: 1; } }
+.resvRateRow td { background: #f0fdf4; }
+.resvRateRow td small { white-space: nowrap; }
