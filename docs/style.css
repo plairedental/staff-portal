@@ -466,8 +466,8 @@ h1 small.code { font-size: .8rem; color: var(--muted); font-weight: 600; backgro
 .mdoc .box.warn { background: #fdf6e3; border: 2px solid #f0a33a; }
 /* 번호 단계: 번호 목록에 동그라미 번호. 번호는 저절로 매겨지고 Enter로 다음 단계가 생겨요 */
 .mdoc ol.steps { list-style: none; padding-left: 0; margin: .7rem 0; counter-reset: st; }
-.mdoc ol.steps > li { position: relative; padding-left: 2.8rem; margin: .7rem 0; min-height: 2rem; line-height: 1.65; counter-increment: st; }
-.mdoc ol.steps > li::before { content: counter(st, decimal-leading-zero); position: absolute; left: 0; top: .05rem; width: 2rem; height: 2rem; border-radius: 50%; background: var(--c); color: #fff; font-weight: 800; font-size: .85rem; display: flex; align-items: center; justify-content: center; }
+.mdoc ol.steps > li { position: relative; padding-left: 2.8rem; margin: .85rem 0; min-height: 1.65em; line-height: 1.65; counter-increment: st; }
+.mdoc ol.steps > li::before { content: counter(st, decimal-leading-zero); position: absolute; left: 0; top: calc((1.65em - 2rem) / 2 + 1px); width: 2rem; height: 2rem; line-height: 1; border-radius: 50%; background: var(--c); color: #fff; font-weight: 800; font-size: .85rem; display: flex; align-items: center; justify-content: center; }
 .mdoc ol.steps > li > p:first-child { margin-top: 0; }
 .mdoc ol.steps ol, .mdoc ol.steps ul { margin: .3rem 0; }
 .mdoc .step { display: flex; gap: .8rem; align-items: flex-start; margin: .7rem 0; }
