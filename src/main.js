@@ -3841,7 +3841,45 @@ function cleanHtml(html) {
   d.querySelectorAll('*').forEach((el) => [...el.attributes].forEach((a) => {
     if (/^on/i.test(a.name) || (/^(href|src)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
   }));
+  normSteps(d.body.firstChild);
   return d.body.firstChild.innerHTML;
+}
+// 예전 '번호 단계'(<div class="step"><span class="sn">01</span><div>내용</div></div>)를
+// 번호 목록(<ol class="steps"><li>내용</li></ol>)으로 바꿔요. 이어 붙은 단계는 한 목록으로 묶고, 번호는 저절로 매겨져요
+function normSteps(root) {
+  const isStep = (n) => n && n.nodeType === 1 && n.tagName === 'DIV' && n.classList.contains('step');
+  const blank = (n) => n && n.nodeType === 3 && !n.textContent.trim();
+  const numOf = (st) => parseInt(st.querySelector(':scope > .sn')?.textContent, 10) || 0;
+  const made = [];   // 만든 목록: { ol, last }
+  for (const st of [...root.querySelectorAll('div.step')]) {
+    if (!st.isConnected || !st.parentNode) continue;
+    let prev = st.previousSibling; while (blank(prev)) prev = prev.previousSibling;
+    if (isStep(prev)) continue;   // 묶음의 첫 단계에서만 처리
+    const group = [st]; let n = st.nextSibling;
+    while (n) { if (blank(n)) { n = n.nextSibling; continue; } if (isStep(n)) { group.push(n); n = n.nextSibling; continue; } break; }
+    const first = numOf(st);
+    // 사진·설명을 사이에 두고 번호가 이어지던 단계(예: 03 다음 그림, 그다음 04)는 앞 목록에 이어 붙여요
+    // 사이에 있던 사진·설명은 앞 단계 안으로 들어가요. 제목(h2·h3)이 끼어 있으면 새 목록으로 시작해요
+    const m = made.find((x) => x.ol.parentNode === st.parentNode && x.last + 1 === first && first > 1);
+    let ol, between = [];
+    if (m) {
+      let k = m.ol.nextSibling; let ok = true;
+      while (k && k !== st) { if (k.nodeType === 1 && /^H[1-4]$/.test(k.tagName)) { ok = false; break; } between.push(k); k = k.nextSibling; }
+      if (ok && k === st) { ol = m.ol; ol.lastElementChild.append(...between); } else between = [];
+    }
+    if (!ol) { ol = root.ownerDocument.createElement('ol'); ol.className = 'steps'; st.before(ol); made.push({ ol, last: 0 }); }
+    const rec = made.find((x) => x.ol === ol);
+    for (const g of group) {
+      const li = root.ownerDocument.createElement('li');
+      rec.last = numOf(g) || rec.last + 1;
+      g.querySelector(':scope > .sn')?.remove();
+      const kids = [...g.childNodes].filter((x) => !blank(x));
+      if (kids.length === 1 && kids[0].nodeType === 1 && kids[0].tagName === 'DIV' && !kids[0].className) li.append(...kids[0].childNodes);
+      else li.append(...kids);
+      if (!li.textContent.trim() && !li.querySelector('img')) li.innerHTML = '<br>';
+      ol.appendChild(li); g.remove();
+    }
+  }
 }
 async function hydrateImages(root) {
   for (const img of root.querySelectorAll('img[data-img]')) {
@@ -4094,8 +4132,14 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
         if (ul && ed.contains(ul)) ul.classList.toggle('check');
         else insertHTML('<ul class="check"><li>할 일</li></ul><p><br></p>');
       } else if (x === 'step') {
-        const n = ed.querySelectorAll('.step').length + 1;
-        insertHTML(`<div class="step"><span class="sn">${String(n).padStart(2, '0')}</span><div>내용을 쓰세요</div></div><p><br></p>`);
+        // 번호 단계 = 동그라미 번호가 붙는 번호 목록. Enter: 다음 번호 · 빈 줄에서 Enter: 목록 끝내기 · Tab: 안쪽 단계
+        const el0 = node && (node.nodeType === 1 ? node : node.parentNode);
+        const ol = el0?.closest?.('ol');
+        if (ol && ed.contains(ol)) { ol.classList.toggle('steps'); changed(); return; }   // 다시 누르면 보통 번호 목록으로
+        document.execCommand('insertOrderedList');
+        const a = getSelection().anchorNode; const o2 = a && (a.nodeType === 1 ? a : a.parentNode).closest?.('ol');
+        if (o2 && ed.contains(o2)) o2.classList.add('steps');
+        changed(); keep();
       } else if (x.startsWith('box:')) {
         const kind = x.slice(4);
         const tb = node && topBlock(node);

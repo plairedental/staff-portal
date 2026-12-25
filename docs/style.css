@@ -464,6 +464,12 @@ h1 small.code { font-size: .8rem; color: var(--muted); font-weight: 600; backgro
 .mdoc .box.info { background: #e4effa; }
 .mdoc .box.tip { background: #e7f5ec; }
 .mdoc .box.warn { background: #fdf6e3; border: 2px solid #f0a33a; }
+/* 번호 단계: 번호 목록에 동그라미 번호. 번호는 저절로 매겨지고 Enter로 다음 단계가 생겨요 */
+.mdoc ol.steps { list-style: none; padding-left: 0; margin: .7rem 0; counter-reset: st; }
+.mdoc ol.steps > li { position: relative; padding-left: 2.8rem; margin: .7rem 0; min-height: 2rem; line-height: 1.65; counter-increment: st; }
+.mdoc ol.steps > li::before { content: counter(st, decimal-leading-zero); position: absolute; left: 0; top: .05rem; width: 2rem; height: 2rem; border-radius: 50%; background: var(--c); color: #fff; font-weight: 800; font-size: .85rem; display: flex; align-items: center; justify-content: center; }
+.mdoc ol.steps > li > p:first-child { margin-top: 0; }
+.mdoc ol.steps ol, .mdoc ol.steps ul { margin: .3rem 0; }
 .mdoc .step { display: flex; gap: .8rem; align-items: flex-start; margin: .7rem 0; }
 .mdoc .step .sn { flex-shrink: 0; width: 2rem; height: 2rem; border-radius: 50%; background: var(--c); color: #fff; font-weight: 800; font-size: .85rem; display: flex; align-items: center; justify-content: center; margin-top: .1rem; }
 .mdoc .step > div { flex: 1; }
@@ -1170,6 +1176,7 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
   main .mdoc .tscroll table td, main .mdoc .tscroll table th { white-space: normal; padding: .45rem .5rem; }
   .mdoc .tscroll { border-right: 0; background: linear-gradient(to left, rgba(0,0,0,.06), transparent 14px) right / 14px 100% no-repeat; }
   .mdoc .step { gap: .55rem; }
+  .mdoc ol.steps > li { padding-left: 2.5rem; }
   .mdoc .box { padding: .75rem .85rem; }
   .mdoc blockquote { margin-left: 1rem; }
 }
