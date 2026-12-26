@@ -1772,7 +1772,7 @@ async function parseDentweb(file, kpis = KPI_DEFAULT) {
       if (!/^\d+$/.test(String(r[c('순번')]).trim())) continue;
       const day = dateOf(r[c(isPay ? '수납일' : '진료일')]); if (!day) continue;
       const D = out.days[day] ||= isPay ? { card: 0, cash: 0, other: 0, receipt: 0, refund: 0, payCount: 0 }
-        : { fee: 0, claim: 0, copay: 0, nonpay: 0, discount: 0, unpaid: 0, feePaid: 0, charts: new Set(), newCharts: new Set(), routes: {}, byDoctor: {}, byStaff: {}, staffClaim: {}, staffPts: {}, doctorPts: {} };
+        : { fee: 0, claim: 0, copay: 0, nonpay: 0, discount: 0, unpaid: 0, feePaid: 0, charts: new Set(), newCharts: new Set(), routes: {}, byDoctor: {}, byStaff: {}, staffClaim: {}, staffPts: {}, doctorPts: {}, zeroBy: {} };
       if (isPay) {
         D.card += V(r, '카드수납'); D.cash += V(r, '현금수납'); D.other += V(r, '기타(온라인)'); D.receipt += V(r, '현영발행액'); D.payCount++;
         if (S(r, '수납구분') === '환불') D.refund += V(r, '총수납액');
