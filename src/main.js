@@ -3992,6 +3992,8 @@ function editorToolbar() {
     <label class="cpick" title="글자색">가<input type="color" data-cmd="foreColor" value="#c0392b"></label>
     <label class="cpick bg" title="배경색">배경<input type="color" data-cmd="hiliteColor" value="#fff3a3"></label>
     <span class="sep"></span>
+    <button data-x="align:left" title="왼쪽 정렬"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1" y="2" width="14" height="1.8" rx=".9" fill="currentColor"/><rect x="1" y="6" width="9" height="1.8" rx=".9" fill="currentColor"/><rect x="1" y="10" width="14" height="1.8" rx=".9" fill="currentColor"/><rect x="1" y="14" width="9" height="1.8" rx=".9" fill="currentColor"/></svg></button><button data-x="align:center" title="가운데 정렬"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1" y="2" width="14" height="1.8" rx=".9" fill="currentColor"/><rect x="3.5" y="6" width="9" height="1.8" rx=".9" fill="currentColor"/><rect x="1" y="10" width="14" height="1.8" rx=".9" fill="currentColor"/><rect x="3.5" y="14" width="9" height="1.8" rx=".9" fill="currentColor"/></svg></button><button data-x="align:right" title="오른쪽 정렬"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1" y="2" width="14" height="1.8" rx=".9" fill="currentColor"/><rect x="6" y="6" width="9" height="1.8" rx=".9" fill="currentColor"/><rect x="1" y="10" width="14" height="1.8" rx=".9" fill="currentColor"/><rect x="6" y="14" width="9" height="1.8" rx=".9" fill="currentColor"/></svg></button>
+    <span class="sep"></span>
     <button data-cmd="insertUnorderedList" title="글머리 목록">• 목록</button><button data-cmd="insertOrderedList" title="번호 목록">1. 목록</button>
     <button data-x="check" title="체크리스트">☑ 체크</button><button data-x="step" title="번호 단계">① 단계</button>
     <span class="sep"></span>
@@ -4193,6 +4195,18 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
         const head = kind === 'warn' ? '<p><b>⚠️ 원장님 확인 전이에요. 확정된 기준으로 쓰지 마세요.</b></p>' : '';
         if (tb && !text) { const box = document.createElement('div'); box.className = 'box ' + kind; box.innerHTML = head; tb.replaceWith(box); box.appendChild(tb); }
         else insertHTML(`<div class="box ${kind}">${head}<p>${text ? esc(text) : '내용을 쓰세요'}</p></div><p><br></p>`);
+      } else if (x.startsWith('align:')) {
+        // 정렬: 사진을 골라 둔 상태면 그 사진이 있는 줄을, 아니면 커서가 있는 문단(여러 줄 선택 시 모두)을 정렬
+        const v = x.slice(6);
+        if (lastImg && ed.contains(lastImg) && lastImg.classList.contains('sel')) {
+          const b = lastImg.closest('figure,p,li,td,th,div') || lastImg.parentNode;
+          if (b && b !== ed) b.style.textAlign = v === 'left' ? '' : v;
+          if (lastImg.style.float) lastImg.style.float = '';
+        } else {
+          document.execCommand({ left: 'justifyLeft', center: 'justifyCenter', right: 'justifyRight' }[v]);
+          if (v === 'left') ed.querySelectorAll('[style*="text-align: left"]').forEach((n) => { n.style.textAlign = ''; if (!n.getAttribute('style')) n.removeAttribute('style'); });
+        }
+        changed(); keep();
       } else if (x === 'tog') {
         const det = node && (node.nodeType === 1 ? node : node.parentNode).closest?.('details');
         if (det && ed.contains(det)) {   // 접는 글 풀기: 제목은 굵은 문단으로 남김
