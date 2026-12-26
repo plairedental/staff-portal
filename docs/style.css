@@ -1222,3 +1222,8 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 
 .incT tr.noneRow td { background: #fff7e6; border-top: 2px solid #f0d9a8; }
 .etb button svg { display: block; }
+
+/* 사진 설명: 비어 있으면 보기 화면에서는 숨기고, 편집 화면에서는 안내 글자를 보여 줘요 */
+.mdoc figcaption:empty { display: none; }
+.editor figcaption, [contenteditable] figcaption { display: block !important; min-height: 1.2em; border-bottom: 1px dashed var(--line); outline: none; }
+.editor figcaption:empty::before, [contenteditable] figcaption:empty::before { content: '사진 설명을 쓰세요 (안 써도 돼요)'; color: #b8b8b8; }

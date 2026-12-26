@@ -4002,6 +4002,7 @@ function editorToolbar() {
     <button data-x="tog" class="bx tog" title="눌러야 펼쳐지는 접는 글 (심화 내용용). 접는 글 안에서 한 번 더 누르면 풀려요">▸ 접는 글</button>
     <span class="sep"></span>
     <label class="upload sm" title="사진 넣기">🖼️ 사진<input type="file" accept="image/*" id="eimg" hidden></label>
+    <button data-x="cap" title="선택한 사진 아래에 설명 달기 (사진을 먼저 눌러 주세요)">💬 사진 설명</button>
     <select data-x="imgsize" title="선택한 사진 크기"><option value="">사진 크기</option><option value="30%">작게</option><option value="55%">중간</option><option value="100%">크게</option></select>
     <button data-x="table" title="표 넣기">표</button><button data-x="hr" title="구분선">구분선</button>
     <span class="sep"></span>
@@ -4048,6 +4049,14 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     const w = togWant; togWant = null; if (!w) return;
     w.d.open = w.open; requestAnimationFrame(() => { w.d.open = w.open; });   // 브라우저가 스스로 접었다 펴도 원하는 상태로
   });
+  ed.addEventListener('keydown', (e) => {   // 사진 설명에서 Enter: 사진 다음 줄로
+    if (e.key !== 'Enter' || e.isComposing) return;
+    const a = getSelection().anchorNode; const cap = a && (a.nodeType === 1 ? a : a.parentNode).closest?.('figcaption');
+    if (!cap || !ed.contains(cap)) return;
+    e.preventDefault(); const fig = cap.closest('figure') || cap;
+    let nx = fig.nextElementSibling; if (!nx || !/^(P|DIV|H2|H3)$/.test(nx.tagName)) { nx = document.createElement('p'); nx.innerHTML = '<br>'; fig.after(nx); }
+    putCaret(nx);
+  }, true);
   ed.addEventListener('keydown', (e) => {
     const a = getSelection().anchorNode; const sm = a && (a.nodeType === 1 ? a : a.parentNode).closest?.('summary');
     if (!sm || !ed.contains(sm)) return;
@@ -4195,6 +4204,22 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
         const head = kind === 'warn' ? '<p><b>⚠️ 원장님 확인 전이에요. 확정된 기준으로 쓰지 마세요.</b></p>' : '';
         if (tb && !text) { const box = document.createElement('div'); box.className = 'box ' + kind; box.innerHTML = head; tb.replaceWith(box); box.appendChild(tb); }
         else insertHTML(`<div class="box ${kind}">${head}<p>${text ? esc(text) : '내용을 쓰세요'}</p></div><p><br></p>`);
+      } else if (x === 'cap') {
+        // 사진 설명: 고른 사진 아래 설명 칸으로 커서를 옮겨요. 설명 칸이 없던 사진(붙여넣은 사진 등)은 설명 칸을 만들어요
+        const img = lastImg && ed.contains(lastImg) ? lastImg : null;
+        if (!img) { alert('설명을 달 사진을 먼저 한 번 눌러 주세요.'); return; }
+        let fig = img.closest('figure');
+        if (!fig || !ed.contains(fig)) {
+          fig = document.createElement('figure');
+          const blk = img.parentNode; const alone = blk !== ed && /^(P|DIV)$/.test(blk.tagName) && !blk.textContent.trim() && blk.querySelectorAll('img').length === 1;
+          if (alone) { blk.replaceWith(fig); fig.style.textAlign = blk.style.textAlign || ''; }
+          else if (blk !== ed && blk.parentNode) { blk.after(fig); }
+          else img.before(fig);
+          fig.appendChild(img);
+        }
+        let cap = fig.querySelector('figcaption'); if (!cap) { cap = document.createElement('figcaption'); fig.appendChild(cap); }
+        if (!fig.nextSibling) fig.after(Object.assign(document.createElement('p'), { innerHTML: '<br>' }));
+        img.classList.remove('sel'); putCaret(cap); changed();
       } else if (x.startsWith('align:')) {
         // 정렬: 사진을 골라 둔 상태면 그 사진이 있는 줄을, 아니면 커서가 있는 문단(여러 줄 선택 시 모두)을 정렬
         const v = x.slice(6);
@@ -4299,7 +4324,7 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     const data = await compressImage(f);
     const id = imgPrefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     newImgs[id] = data; mimg[id] = data;
-    insertHTML(`<figure><img data-img="${id}" src="${data}" alt="" style="width:55%"><figcaption>사진 설명</figcaption></figure><p><br></p>`);
+    insertHTML(`<figure><img data-img="${id}" src="${data}" alt="" style="width:55%"><figcaption></figcaption></figure><p><br></p>`);
     e.target.value = '';
   };
   void blockOf;
