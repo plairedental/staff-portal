@@ -787,9 +787,14 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .backBtn{margin:0 0 10px}
 /* 접는 글 (심화 내용) */
 details.mtog{border:1px solid var(--line,#e3e3e3);border-radius:10px;margin:12px 0;background:#fafafa;overflow:hidden}
-details.mtog>summary{cursor:pointer;list-style:none;padding:10px 14px;font-weight:600;color:var(--accent,#2b6cb0);display:flex;gap:8px;align-items:center}
+details.mtog>summary{cursor:pointer;list-style:none;padding:10px 14px 10px 38px;font-weight:600;color:var(--accent,#2b6cb0);display:block;position:relative}
 details.mtog>summary::-webkit-details-marker{display:none}
-details.mtog>summary::before{content:'▸';transition:transform .15s;display:inline-block}
+details.mtog>summary::marker{content:''}
+/* 제목 글자 앞 토글 표시 ▸ (펼치면 ▾ 방향) */
+details.mtog>summary::before{content:'▸';position:absolute;left:12px;top:50%;width:18px;height:18px;margin-top:-9px;line-height:18px;text-align:center;border-radius:4px;transition:transform .15s}
+.editor details.mtog>summary::before,[contenteditable] details.mtog>summary::before{background:#e8eef7;cursor:pointer}
+.editor details.mtog>summary,[contenteditable] details.mtog>summary{cursor:text}
+.editor details.mtog:not([open])>summary::after,[contenteditable] details.mtog:not([open])>summary::after{content:' · 접힘';font-weight:400;font-size:.8em;color:var(--muted,#888)}
 details.mtog[open]>summary::before{transform:rotate(90deg)}
 details.mtog[open]>summary{border-bottom:1px solid var(--line,#e3e3e3)}
 details.mtog>*:not(summary){margin-left:14px;margin-right:14px}

@@ -4030,8 +4030,32 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
   const restore = () => { ed.focus(); if (range) { const s = getSelection(); s.removeAllRanges(); s.addRange(range); } };
   ed.addEventListener('keyup', keep); ed.addEventListener('mouseup', keep);
   // 편집 중에는 접는 글을 모두 펼쳐 두고, 제목줄을 눌러도 접히지 않게 (제목 글자를 고칠 수 있게)
+  // 제목 앞 ▸ 표시를 누르면 접고 펴요(편집 중에도). 제목 글자를 누르면 글자를 고쳐요. 저장할 때는 늘 접힌 상태로 저장돼요
   ed.querySelectorAll('details').forEach((d) => { d.open = true; });
-  ed.addEventListener('click', (e) => { if (e.target.closest('summary')) e.preventDefault(); });
+  let togWant = null;
+  ed.addEventListener('mousedown', (e) => {
+    const sm = e.target.closest?.('summary'); if (!sm || !ed.contains(sm)) { togWant = null; return; }
+    const r = sm.getBoundingClientRect(); const pl = parseFloat(getComputedStyle(sm).paddingLeft) || 0;
+    const d = sm.parentNode; const onMark = e.clientX < r.left + pl - 4;
+    togWant = { d, open: onMark ? !d.open : d.open };
+    if (onMark) e.preventDefault();   // ▸를 누를 땐 커서를 옮기지 않고 접기·펴기만
+  });
+  ed.addEventListener('click', (e) => {
+    const sm = e.target.closest('summary'); if (!sm || !ed.contains(sm)) return;
+    e.preventDefault();
+    const w = togWant; togWant = null; if (!w) return;
+    w.d.open = w.open; requestAnimationFrame(() => { w.d.open = w.open; });   // 브라우저가 스스로 접었다 펴도 원하는 상태로
+  });
+  ed.addEventListener('keydown', (e) => {
+    const a = getSelection().anchorNode; const sm = a && (a.nodeType === 1 ? a : a.parentNode).closest?.('summary');
+    if (!sm || !ed.contains(sm)) return;
+    if (e.key === ' ') { e.preventDefault(); document.execCommand('insertText', false, ' '); }   // 띄어쓰기가 접기·펴기로 바뀌지 않게
+    else if (e.key === 'Enter' && !e.isComposing) {   // 제목에서 Enter: 펼치고 안쪽 첫 줄로
+      e.preventDefault(); const d = sm.parentNode; d.open = true;
+      let first = sm.nextElementSibling; if (!first) { first = document.createElement('p'); first.innerHTML = '<br>'; d.appendChild(first); }
+      const r2 = document.createRange(); r2.selectNodeContents(first); r2.collapse(true); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r2);
+    }
+  }, true);
   // ---------- 표 고치기: 표 칸에 커서가 있으면 표 위에 작은 도구줄이 떠요 ----------
   const cellAt = () => { const n = getSelection().anchorNode; const el = n && (n.nodeType === 1 ? n : n.parentNode); const c = el?.closest?.('td,th'); return c && ed.contains(c) ? c : null; };
   const changed = () => ed.dispatchEvent(new Event('input', { bubbles: true }));
