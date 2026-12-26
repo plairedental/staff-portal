@@ -1098,7 +1098,7 @@ async function publishPerf(month, D) {
     doctors: [],   // 원장별 매출은 perfLead(__docs, 관리자·총괄실장)와 perfMine(원장 본인)에만
     clinicTeams, staffCount: clinicMembers.length, lastDay: days.filter((x) => num(x.dw?.fee)).map((x) => x.id).sort().pop() || '', feeAt: days.map((x) => x.dw?.feeAt || '').sort().pop() || '',
     teams: teamCards.map((c) => ({ name: c.t, target: Math.round(c.tg), rev: c.rev })), mode: D.mode || 'mock',
-    zeroTeams: D.zeroHas ? (D.zeroTeams || []).map((z) => ({ t: z.t, tot: z.tot })) : [], updatedAt: serverTimestamp()
+    zeroTeams: D.zeroHas ? (D.zeroTeams || []).map((z) => ({ t: z.t, tot: z.tot, other: z.other })) : [], zeroInfo: D.zeroInfo || null, updatedAt: serverTimestamp()
   });
   for (const c of teamCards) {
     const mem = staff.filter((p) => D.teamOf(p) === c.t).map((p) => ({ name: p.name, role: p.role, fee: num(byStaff[p.name]), claim: num(staffClaim[p.name]), pts: num(staffPts[p.name]) }));
@@ -1223,7 +1223,7 @@ async function renderPerfDash() {
         <div class="card dCard"><h4>🏆 진료팀 전체</h4>${dlH([['합계', W0(incAll), 'accent'], ...teams.map((t) => [esc(t.team), W0(t.incentive)])])}</div>
         ${teams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${dlH([['합계', W0(t.incentive), 'accent'], ...(t.people || []).map((x) => [esc(x.name) + (x.leader ? ' <small class="muted">팀장</small>' : ''), W0(x.amt)])])}</div>`).join('')}</div>
       ${unitsAll.length ? `<div class="dashGrid">${unitsAll.map((u) => `<div class="card dCard"><h4>🏆 ${esc(u.name)} <small class="muted">전체 초과의 ${u.rate}%</small></h4>${dlH([['합계', W0(u.amt), 'accent'], ...(u.people || []).map((x) => [esc(x.name), W0(x.amt)])])}${(u.people || []).length ? '' : '<p class="muted sm">대상자가 없어요 — 항목 이름을 조직도 부서·직함과 맞춰 주세요.</p>'}</div>`).join('')}</div>` : ''}
-      ${(P.zeroTeams || []).length ? `<h3 class="dashH">🩺 무수가 진료 지원 <small class="muted">진료비 0원 진료(세팅·실밥 제거·조정 등) 건수</small></h3><div class="dashGrid">${P.zeroTeams.map((z) => `<div class="card dCard"><h4>${esc(z.t)}</h4>${dlH([['무수가 진료', z.tot + '건', 'accent']])}</div>`).join('')}</div>` : ''}
+      ${(P.zeroTeams || []).length || P.zeroInfo?.missing?.length ? `<h3 class="dashH">🩺 무수가 진료 지원 <small class="muted">진료비 0원 진료(세팅·실밥 제거·조정 등) 건수</small></h3><div class="dashGrid">${(P.zeroTeams || []).map((z) => `<div class="card dCard"><h4>${esc(z.t)}</h4>${dlH([['무수가 진료', z.tot + '건', 'accent'], ['그중 다른 팀 환자', (z.other || 0) + '건']])}</div>`).join('')}${P.zeroInfo ? `<div class="card dCard"><h4>🔎 집계 점검</h4>${dlH([['집계된 날', `${P.zeroInfo.feeDays - P.zeroInfo.missing.length} / ${P.zeroInfo.feeDays}일`, P.zeroInfo.missing.length ? 'neg' : 'accent'], ['담당직원 없음', P.zeroInfo.none + '건'], ['진료팀 밖 직원', P.zeroInfo.out + '건']])}${P.zeroInfo.missing.length ? `<p class="sm neg">⚠️ ${P.zeroInfo.missing.map((d) => +d.slice(8)).join(', ')}일은 무수가 집계가 없어요. 무수가 세기 기능이 생기기 전에 올린 자료라서예요. 일계표에서 이 날짜가 들어 있는 덴트웹 진료비 파일을 다시 올려 주세요.</p>` : ''}<p class="muted sm">담당직원 없음·진료팀 밖 직원 건수는 팀 카드에 들어가지 않아요.</p></div>` : ''}</div>` : ''}
       <h3 class="dashH">보험청구</h3><div class="dashGrid">
         <div class="card dCard"><h4>🧾 전체</h4>${dlH([['합계', W0(P.claimTotal), 'accent'], ['팀장', W0(P.claimLeader)], ['팀원', W0(P.claimMember)]])}</div>
         ${teams.map((t, i) => { const sum = (t.members || []).reduce((s, p) => s + p.claim, 0); return `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${dlH([['합계', W0(sum)], ...(t.members || []).map((p) => [`${esc(p.name)} <small class="muted">(${p.role === 'leader' ? '팀장' : '팀원'}) ${Math.round(pctOf(p.claim, sum))}%</small>`, W0(p.claim), 'accent'])])}</div>`; }).join('')}</div>
@@ -2849,6 +2849,12 @@ async function dashData(month) {
     staff.filter((p) => teamOf(p) === t).forEach((p) => { const z = zeroBy[p.name]; if (!z) return; tot += z.o + z.e; if (parity.odd !== t) other += z.o; if (parity.even !== t) other += z.e; });
     return { t, tot: Math.round(tot), other: Math.round(other) }; });
   const zeroHas = days.some((x) => x.dw?.zeroBy);
+  // 무수가 점검: 진료비 자료는 있는데 무수가 집계가 없는 날(기능이 생기기 전 올린 자료) · 진료팀 밖·담당직원 없음 건수
+  const feeDaysList = days.filter((x) => num(x.dw?.fee)).map((x) => x.id).sort();
+  const zeroMissing = feeDaysList.filter((id) => !days.find((x) => x.id === id)?.dw?.zeroBy);
+  const clinicNames = new Set(staff.filter((p) => clinicTeams.includes(teamOf(p))).map((p) => p.name));
+  let zeroNone = 0, zeroOut = 0; Object.entries(zeroBy).forEach(([n, z]) => { const v = z.o + z.e; if (n === '(미입력)') zeroNone += v; else if (!clinicNames.has(n)) zeroOut += v; });
+  const zeroInfo = { feeDays: feeDaysList.length, missing: zeroMissing, none: Math.round(zeroNone), out: Math.round(zeroOut) };
   const unitRes = (inc?.units || []).filter((u) => num(u.rate) > 0).map((u) => ({ name: u.name, amt: Math.max(0, totalOver) * num(u.rate) / 100, rate: u.rate }));
   // 비진료부 항목 → 사람별: 항목 이름이 그 사람의 팀(조직도 부서)이나 직함과 같으면 대상, 근무 비율대로 나눠요
   { const titleOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { titleOf[(mm.name || '').trim()] = (mm.title || '').trim(); }));
@@ -2872,7 +2878,7 @@ async function dashData(month) {
   const unassigned = num(byStaff['(미입력)']), unassignedPts = num(staffPts['(미입력)']);
   const unassignedDays = days.map((x) => ({ d: x.id, v: num(x.dw?.byStaff?.['(미입력)']) })).filter((x) => x.v > 0);
   const out = { staffClaim, staffPts, doctorPts, claimTotal, claimByDay, ds, incDoc, inc, staff, doctors, teamOf, target, clinicTeams, days, paid, patients, newPts, byDoctor, byDay, total, byStaff, adj, ADJ, adjSum, pct, ring, totalAdj, totalOver, teamCards, unitRes, docRes, goodsBy, goodsRate, goodsTotal, incTotal, ratio,
-    mode, lw, cap, gated, ts, poolAmt, zeroTeams, zeroHas, parity, unassigned, unassignedPts, unassignedDays, lock: incDoc.exists() ? incDoc.data().lock || null : null };
+    mode, lw, cap, gated, ts, poolAmt, zeroTeams, zeroHas, zeroInfo, parity, unassigned, unassignedPts, unassignedDays, lock: incDoc.exists() ? incDoc.data().lock || null : null };
   // 마감한 달은 마감 때 숫자로 고정
   if (out.lock?.snap) Object.assign(out, out.lock.snap);
   return out;
