@@ -1211,3 +1211,5 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 @keyframes lbIn { from { opacity: 0; } to { opacity: 1; } }
 .resvRateRow td { background: #f0fdf4; }
 .resvRateRow td small { white-space: nowrap; }
+
+.incT tr.noneRow td { background: #fff7e6; border-top: 2px solid #f0d9a8; }

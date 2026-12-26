@@ -1124,6 +1124,10 @@ async function publishPerf(month, D) {
   for (const v of Object.values(mine)) await setDoc(doc(db, 'perfMine', `${month}__${v.uid}`), { ...v, amt: Math.round(v.amt), updatedAt: serverTimestamp() });
   const docList = Object.entries(byDoctor).filter(([n]) => n !== '(미입력)').map(([name, fee]) => ({ name, fee, pts: num(doctorPts[name]) }));
   await setDoc(doc(db, 'perfLead', `${month}__원장`), { month, team: '__docs', doctors: docList, updatedAt: serverTimestamp() });
+  // 담당직원 전체(관리자·총괄실장만): 덴트웹 담당직원으로 들어간 모든 이름 + 담당직원 없이 들어간 매출
+  const staffAll = Object.keys(byStaff).map((name) => { const sp = staff.find((p) => p.name === name);
+    return { name, fee: num(byStaff[name]), claim: num(staffClaim[name]), pts: num(staffPts[name]), team: sp ? (D.teamOf(sp) || '') : '', role: sp?.role || '', none: name === '(미입력)', unknown: !sp && name !== '(미입력)' }; });
+  await setDoc(doc(db, 'perfLead', `${month}__담당직원`), { month, team: '__staff', members: staffAll, updatedAt: serverTimestamp() });
   for (const dp of (D.doctors || [])) { const x = docList.find((z) => z.name === dp.name);
     await setDoc(doc(db, 'perfMine', `${month}__${dp.uid}`), { month, uid: dp.uid, name: dp.name, doctor: true, fee: x?.fee || 0, pts: x?.pts || 0, amt: 0, updatedAt: serverTimestamp() }); }
 }
@@ -1151,6 +1155,17 @@ function memberTable(mem) {
   return `<div class="tbl"><table class="mt incT"><tr><th>이름</th><th class="r">총매출</th><th class="r">청구액</th><th class="r">환자수</th><th class="r">객단가</th></tr>
     ${[...mem].sort((a, b) => b.fee - a.fee).map((p) => `<tr><td>${esc(p.name)}${p.role === 'leader' ? ' <small class="tag">팀장</small>' : ''}${p.team ? ` <small class="muted">${esc(p.team)}</small>` : ''}</td><td class="r accent">${W0(p.fee)}</td><td class="r">${W0(p.claim)}</td><td class="r">${comma(Math.round(p.pts))}</td><td class="r">${p.pts ? W0(p.fee / p.pts) : 0}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">자료가 없어요.</td></tr>'}</table></div>`;
 }
+// 관리자·총괄실장용: 담당직원으로 들어간 모든 사람 + 담당직원 없는 매출
+function staffTableAll(list, total) {
+  const people = list.filter((p) => !p.none).sort((a, b) => b.fee - a.fee);
+  const none = list.find((p) => p.none);
+  const row = (p, label) => `<tr${p.none ? ' class="noneRow"' : ''}><td>${label}</td><td class="r accent">${W0(p.fee)}</td><td class="r">${total ? Math.round(pctOf(p.fee, total)) + '%' : '-'}</td><td class="r">${W0(p.claim)}</td><td class="r">${comma(Math.round(p.pts))}</td><td class="r">${p.pts ? W0(p.fee / p.pts) : 0}</td></tr>`;
+  const nameH = (p) => `${esc(p.name)}${p.role === 'leader' ? ' <small class="tag">팀장</small>' : ''}${p.team ? ` <small class="muted">${esc(p.team)}</small>` : ''}${p.unknown ? ' <small class="muted">명부에 없음</small>' : ''}`;
+  return `<div class="tbl"><table class="mt incT"><tr><th>이름</th><th class="r">총매출</th><th class="r">비중</th><th class="r">청구액</th><th class="r">환자수</th><th class="r">객단가</th></tr>
+    ${people.map((p) => row(p, nameH(p))).join('') || '<tr><td colspan="6" class="muted">자료가 없어요.</td></tr>'}
+    ${none ? row(none, '<b>담당직원 없음</b>') : ''}</table></div>
+    <p class="muted sm">담당직원이 여러 명이면 매출을 나눠 넣어요. '담당직원 없음'은 덴트웹에서 담당직원 칸이 비어 있던 진료예요.${list.some((p) => p.unknown) ? " '명부에 없음'은 포털 직원 명부와 이름이 달라 팀에 잡히지 않은 사람이에요." : ''}</p>`;
+}
 function doctorCards(doctors) {
   return doctors.map((d) => `<div class="card dCard"><h4><span class="tnum">${esc(d.name.slice(0, 1))}</span>${esc(d.name)}</h4>${dlH([['당월 매출', W0(d.fee), 'accent'], ['객단가', d.pts ? W0(d.fee / d.pts) : '-'], ['환자 수', d.pts ? comma(Math.round(d.pts)) : '-']])}</div>`).join('') || '<p class="muted">자료가 없어요.</p>';
 }
@@ -1168,11 +1183,11 @@ async function renderPerfDash() {
   const isTeam = !full && P && (P.clinicTeams || []).includes(myTeam);
   let teams = [];
   const isLeader = me.role === 'leader';
-  let mineD = null, unitsAll = [], docsAll = [];
+  let mineD = null, unitsAll = [], docsAll = [], staffAll = null;
   if (P && full) {
     const [tq, lq] = await Promise.all([getDocs(query(collection(db, 'perfTeam'), where('month', '==', month))), getDocs(query(collection(db, 'perfLead'), where('month', '==', month))).catch(() => ({ docs: [] }))]);
     const lead = Object.fromEntries(lq.docs.map((d) => [d.data().team, d.data()]));
-    unitsAll = lead.__units?.units || []; docsAll = lead.__docs?.doctors || P.doctors || [];
+    unitsAll = lead.__units?.units || []; docsAll = lead.__docs?.doctors || P.doctors || []; staffAll = lead.__staff?.members || null;
     teams = tq.docs.map((d) => ({ ...d.data(), ...(lead[d.data().team] ? { people: lead[d.data().team].people, members: lead[d.data().team].members } : {}) }));
   } else if (P && !isTeam) {
     const mm = await getDoc(doc(db, 'perfMine', `${month}__${me.uid}`)).catch(() => null); mineD = mm?.exists() ? mm.data() : null;
@@ -1214,7 +1229,7 @@ async function renderPerfDash() {
         ${teams.map((t, i) => { const sum = (t.members || []).reduce((s, p) => s + p.claim, 0); return `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${dlH([['합계', W0(sum)], ...(t.members || []).map((p) => [`${esc(p.name)} <small class="muted">(${p.role === 'leader' ? '팀장' : '팀원'}) ${Math.round(pctOf(p.claim, sum))}%</small>`, W0(p.claim), 'accent'])])}</div>`; }).join('')}</div>
       <h3 class="dashH">차감매출</h3><div class="dashGrid">
         ${teams.map((t, i) => `<div class="card dCard"><h4><span class="tnum">${i + 1}</span>${esc(t.team)}</h4>${dlH([['합계', W0(t.adjSum), 'neg'], ['보험 조정', W0(t.adj?.ins)], ['전월 미달성', W0(t.adj?.prev)]])}</div>`).join('') || '<p class="muted">자료가 없어요.</p>'}</div>
-      <div class="dashGrid two"><div class="card"><h4>📊 매출 차트</h4>${barsH(P.daily || [], 'claim')}</div><div class="card"><h4>👤 개인 성과</h4>${memberTable(allMembers)}</div></div>
+      <div class="dashGrid two"><div class="card"><h4>📊 매출 차트</h4>${barsH(P.daily || [], 'claim')}</div><div class="card"><h4>👤 개인 성과 <small class="muted">담당직원 전체</small></h4>${staffAll ? staffTableAll(staffAll, P.total) : memberTable(allMembers)}</div></div>
       <h3 class="dashH">원장별 매출 현황</h3><div class="dashGrid">${doctorCards(docsAll)}</div>
       ${me.role === 'admin' ? '' : '<p class="muted sm">자료는 원장님이 경영·통계나 성과 화면을 열 때 갱신돼요.</p>'}`);
   } else if (isTeam && teams[0]) {
