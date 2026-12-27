@@ -168,6 +168,7 @@ service cloud.firestore {
     // 일계표(환자 수납 기록 포함): 관리자만
     match /daily/{id} {
       allow read, write: if hasRole(['admin', 'chief']);
+      allow read: if hasRole(['common']);   // 공용 PC: 회의 자료 보기용
     }
     // 구강용품 품목·매입: 관리자만
     match /products/{id} {
@@ -179,6 +180,7 @@ service cloud.firestore {
     // 덴트웹 월 요약(실인원·신환·내원경로): 관리자만
     match /dwMonth/{id} {
       allow read, write: if hasRole(['admin', 'chief']);
+      allow read: if hasRole(['common']);   // 공용 PC: 회의 자료 보기용
     }
     // 목표매출·인센티브 설정: 관리자만
     match /incentive/{id} {
@@ -332,7 +334,7 @@ service cloud.firestore {
     }
     // 회의 자료: 주간 예약 수(직접 입력) — 원장·총괄실장
     match /meetWeek/{id} {
-      allow read, write: if hasRole(['admin', 'chief']);
+      allow read, write: if hasRole(['admin', 'chief', 'common']);   // 공용 PC: 회의 중 예약 수·메모 입력
     }
     // 면담 전 셀프체크: 본인이 쓰고 관리자가 읽음
     match /meetSelf/{uid} {

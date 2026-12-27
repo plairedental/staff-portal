@@ -339,9 +339,9 @@ function categories() {
       ['m:admin', '목차·가져오기', '🗂️', '목차 순서를 바꾸고 매뉴얼 파일을 가져와요.', can.editManual],
       ['m:gloss', '용어 설명', '📚', '기본기구·레진카처럼 묶음 이름을 누르면 구성품이 보이게 해요.', can.editManual]
     ] },
-    { key: 'biz', label: '경영·통계', icon: '📊', show: isBiz, items: [
+    { key: 'biz', label: '경영·통계', icon: '📊', show: canMeetView, items: [
       ['dash', '대시보드', '📊', '이번 달 매출·환자·핵심 진료와 목표 대비 성과를 한눈에 봐요.', isBiz],
-      ['meet', '회의 자료', '🗓️', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isBiz],
+      ['meet', '회의 자료', '🗓️', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', canMeetView],
       ['daily', '일계표', '🧮', '날짜별 수입·지출·구강용품 판매와 마감을 기록해요.', isBiz],
       ['goods', '구강용품', '🪥', '구강용품 품목·가격·재고·매입·판매를 관리해요.', isBiz]
     ], admin: [] }
@@ -353,6 +353,8 @@ function categories() {
 const GLOBAL_ADMIN = () => [];
 // 경영·통계: 관리자 + 총괄실장 (목표매출·인센티브는 관리자만)
 const isBiz = () => ['admin', 'chief'].includes(me?.role);
+// 회의 자료: 관리자·총괄실장 + 공용 PC(회의 때 회의실 PC로 띄워 보려고). 공용 PC는 경영·통계 중 회의 자료만 보여요
+const canMeetView = () => isBiz() || isCommon();
 // 진료팀 소속(진료팀1·2 등, 진료지원팀 제외) — 성과 탭에서 자기 팀만 봐요
 const isClinicStaff = () => !!me && me.role !== 'common' && /진료/.test(me.team || '') && !/지원/.test(me.team || '');   // 화면 설정은 오른쪽 위 ⚙️ 버튼으로 옮김 (관리자만)
 const MY_ITEMS = [
@@ -661,7 +663,7 @@ async function render() {
     if (view === 'settings' && me.role === 'admin') return renderSettings();
     if (view === 'incentive' && me.role === 'admin') return await renderIncentive();
     if (view === 'dash' && isBiz()) return await renderDash();
-    if (view === 'meet' && isBiz()) return await renderMeet();
+    if (view === 'meet' && canMeetView()) return await renderMeet();
     if (view === 'perf' && !isCommon() && !isPart(me)) return await renderPerfDash();
     if (view === 'edu') return await renderEdu();
     if (view === 'eduprog') return await renderEduProg();
