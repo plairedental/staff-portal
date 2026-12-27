@@ -1701,6 +1701,7 @@ async function renderDaily() {
     const clean = { ...d, month };
     ['income', 'goods', 'expense'].forEach((k) => { clean[k] = d[k].filter((r) => Object.entries(r).some(([kk, v]) => v && !(kk === 'qty' && v === 1))); });
     await setDoc(doc(db, 'daily', date), { ...JSON.parse(JSON.stringify(clean)), updatedAt: serverTimestamp(), updatedBy: me.name });
+    if (clean.dw) dwMirror(date, clean);
     dirty = false; if (!silent) toast('저장했어요');
   };
   const leave = async (to) => { if (dirty && confirm('저장하지 않은 내용이 있어요. 저장할까요?')) await save(true); go('daily', { date: to }); };
@@ -2514,6 +2515,13 @@ ${rqS ? '' : selfHtml}`);
   };
 }
 
+// 공용 PC용 덴트웹 숫자 사본: dailyDw/{날짜} = { month, dw } — 일계표(daily)에는 환자 이름·차트번호가 있어서
+// 공용 PC는 daily를 못 읽고, 숫자만 담은 이 사본으로 회의 자료를 봐요. 관리자·총괄실장이 저장·업로드·회의 자료를 열 때 맞춰져요
+// 직원·원장별 매출(byStaff 등)은 빼고 회의 자료에 쓰는 전체 숫자만 담아요
+const DW_PUB = ['fee', 'nonpay', 'claim', 'copay', 'patients', 'newPatients', 'routes', 'kpi', 'tx', 'card', 'cash', 'other', 'receipt'];
+const dwPub = (dw) => JSON.parse(JSON.stringify(Object.fromEntries(DW_PUB.filter((k) => dw && k in dw).map((k) => [k, dw[k]]))));
+const canonJ = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((kk) => [kk, x[kk]])) : x));
+const dwMirror = (id, data) => setDoc(doc(db, 'dailyDw', id), { month: data.month || id.slice(0, 7), dw: dwPub(data.dw) }).catch((e) => console.warn('dailyDw', e));
 // ---------- 회의 자료 (주간·월간) ----------
 // 월간회의 기준: 환자 현황 · 예약 현황 · 매출 현황 · 진료 현황. 지난 기간과 비교
 // 회의 메모 보기용: Claude 답변의 #, **, - 정도만 보기 좋게
@@ -2551,7 +2559,7 @@ async function renderMeet() {
   // 주간 예약 수(월요일 오전 9시 기준, 직접 입력): meetWeek/{그 주 월요일}
   const nextMon = new Date(st); nextMon.setDate(nextMon.getDate() + 7);
   const resvWeeks = mode === 'week' ? [...P.map((x) => x.s), ymd(nextMon)] : [];
-  const [dsn, kpiSet, mDocs, rDocs] = await Promise.all([getDocs(query(collection(db, 'daily'), where('month', 'in', months))), getDoc(doc(db, 'settings', 'kpi')),
+  const [dsn, kpiSet, mDocs, rDocs] = await Promise.all([getDocs(query(collection(db, isBiz() ? 'daily' : 'dailyDw'), where('month', 'in', months))), getDoc(doc(db, 'settings', 'kpi')),
     Promise.all(P.map((x) => getDoc(doc(db, 'dwMonth', x.s.slice(0, 7))))), Promise.all(resvWeeks.map((w) => getDoc(doc(db, 'meetWeek', w)).catch(() => null)))]);
   // resv = 주 초 예약 수(그 주 월요일 오전 입력), resvFin = 확정 예약 수(다음 주 월요일 오전 입력)
   const resv = {}, resvFin = {}, resvNo = {}, resvCan = {}; resvWeeks.forEach((w, i) => { const d = rDocs[i]?.exists() ? rDocs[i].data() : {}; resv[w] = d.resv ?? ''; resvFin[w] = d.resvFinal ?? ''; resvNo[w] = d.resvNoShow ?? ''; resvCan[w] = d.resvCancel ?? ''; });
@@ -2565,6 +2573,11 @@ async function renderMeet() {
   const [nCur, nPrev] = await Promise.all([P[3], P[2]].map((x) => getDoc(doc(db, 'meetWeek', noteId(x))).then((d) => (d.exists() ? d.data() : {})).catch(() => ({}))));
   const noteEdit = !!sub?.noteEdit || !nCur.note;
   const all = dsn.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.dw);
+  // 관리자·총괄실장이 열면 공용 PC용 숫자 사본을 맞춰 둬요 (바뀐 날만)
+  if (isBiz()) getDocs(query(collection(db, 'dailyDw'), where('month', 'in', months))).then((ms) => {
+    const have = {}; ms.docs.forEach((x) => { have[x.id] = canonJ(x.data().dw || {}); });
+    all.forEach((x) => { if (have[x.id] !== canonJ(dwPub(x.dw))) dwMirror(x.id, x); });
+  }).catch(() => {});
   const kpiItems = kpiList(kpiSet.exists() ? kpiSet.data() : null);
   const agg = (days) => {
     const f = (k) => days.reduce((a, x) => a + num(x.dw?.[k]), 0);
@@ -2750,6 +2763,7 @@ async function applyDentweb(parsed) {
     const dw = { ...(cur?.dw || {}) }; fields.forEach((k) => delete dw[k]);
     if (nw) Object.assign(dw, nw, { [parsed.kind === 'pay' ? 'payAt' : 'feeAt']: today() }); else cleared++;
     await setDoc(ref, { ...(cur || {}), month: day.slice(0, 7), dw, updatedAt: serverTimestamp(), updatedBy: me.name });
+    dwMirror(day, { month: day.slice(0, 7), dw });
   }
   // 월 실인원·신환·내원경로: 파일이 그 달 1일(휴진일 제외)부터 들어 있을 때만 바꿔요 (일부 기간만 올리면 실인원이 틀어지기 때문)
   const skipped = [];

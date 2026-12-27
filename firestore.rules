@@ -168,7 +168,11 @@ service cloud.firestore {
     // 일계표(환자 수납 기록 포함): 관리자만
     match /daily/{id} {
       allow read, write: if hasRole(['admin', 'chief']);
-      allow read: if hasRole(['common']);   // 공용 PC: 회의 자료 보기용
+    }
+    // 일계표의 덴트웹 숫자 사본(환자 정보 없음): 공용 PC가 회의 자료를 볼 때 써요
+    match /dailyDw/{id} {
+      allow read: if hasRole(['admin', 'chief', 'common']);
+      allow write: if hasRole(['admin', 'chief']);
     }
     // 구강용품 품목·매입: 관리자만
     match /products/{id} {
