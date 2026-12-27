@@ -2602,17 +2602,17 @@ async function renderMeet() {
   const resvChgHtml = (k) => { const m = RV[k][0], [i, j] = k === 'start' ? [4, 3] : [3, 2]; const a = m[resvWeeks[i]], b = m[resvWeeks[j]]; if (emp(a) || emp(b)) return '<span class="muted">-</span>'; const h = chg(num(a), num(b));
     return k === 'no' || k === 'can' ? h.replace(/chg up/, 'chg TMPd').replace(/chg down/, 'chg up').replace('TMPd', 'down') : h; };   // 취소·미이행은 늘면 빨강
   const rateChg = () => { const a = rateOf(resvWeeks[3]), b = rateOf(resvWeeks[2]); if (!a || !b) return '<span class="muted">-</span>'; const d = Math.round((a.ok - b.ok) * 10) / 10; return `<span class="chg ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${Math.abs(d)}%p</span>`; };
-  const finRow = (k, label, help) => `<tr><td>${label}<br><small class="muted">${help}</small></td>${resvWeeks.map((w) => finOpen(w) ? `<td class="r"><input class="numBox resvIn" data-k="${k}" data-w="${w}" inputmode="numeric" value="${RV[k][0][w] ?? ''}" placeholder="-" style="width:5em">건</td>` : '<td class="r muted sm">다음 주 월요일에</td>').join('')}<td class="r" id="resvChg-${k}">${resvChgHtml(k)}</td></tr>`;
-  // 확정 예약 수는 그 주가 끝난 뒤(다음 주 월요일)부터 입력
-  const finOpen = (w) => { const d = new Date(w + 'T00:00:00'); d.setDate(d.getDate() + 7); return ymd(d) <= today(); };
+  const finRow = (k, label, help) => `<tr><td>${label}<br><small class="muted">${help}</small></td>${resvWeeks.map((w) => finOpen(w) ? `<td class="r"><input class="numBox resvIn" data-k="${k}" data-w="${w}" inputmode="numeric" value="${RV[k][0][w] ?? ''}" placeholder="-" style="width:5em">건</td>` : '<td class="r muted sm">토요일부터</td>').join('')}<td class="r" id="resvChg-${k}">${resvChgHtml(k)}</td></tr>`;
+  // 확정 예약 수는 그 주 토요일부터 입력
+  const finOpen = (w) => { const d = new Date(w + 'T00:00:00'); d.setDate(d.getDate() + 5); return ymd(d) <= today(); };   // 그 주 토요일부터 입력 가능
   const resvCard = mode === 'week' ? `<div class="card resvCard"><h4>📅 주간 예약 수 <small class="muted">덴트웹에서 월요일 오전 9시에 확인해 적어요</small></h4>
     <div class="tbl"><table class="mt incT meetT"><tr><th></th>${resvWeeks.map((w, i) => { const d0 = new Date(w + 'T00:00:00'), d1 = new Date(d0); d1.setDate(d1.getDate() + 6); return `<th class="r ${i === 3 ? 'curCol' : ''}">${d0.getMonth() + 1}/${d0.getDate()}~${d1.getMonth() + 1}/${d1.getDate()}${i === 4 ? '<br><small>이번 주</small>' : i === 3 ? '<br><small>보는 주</small>' : ''}</th>`; }).join('')}<th class="r">변화</th></tr>
       <tr><td>주 초 예약 수<br><small class="muted">그 주 월요일 오전</small></td>${resvWeeks.map((w) => `<td class="r"><input class="numBox resvIn" data-k="start" data-w="${w}" inputmode="numeric" value="${resv[w] ?? ''}" placeholder="-" style="width:5em">건</td>`).join('')}<td class="r" id="resvChg-start">${resvChgHtml('start')}</td></tr>
-      ${finRow('fin', '총 예약 수', '다음 주 월요일 오전 · 미이행·취소 포함')}
-      ${finRow('no', '미이행 수', '다음 주 월요일 오전 · 부도')}
-      ${finRow('can', '취소 수', '다음 주 월요일 오전')}
+      ${finRow('fin', '총 예약 수', '주말 또는 다음 주 월요일 · 미이행·취소 포함')}
+      ${finRow('no', '미이행 수', '주말 또는 다음 주 월요일 · 부도')}
+      ${finRow('can', '취소 수', '주말 또는 다음 주 월요일')}
       <tr class="resvRateRow"><td>✅ 이행률<br><small class="muted">(총 − 미이행 − 취소) ÷ 총</small></td>${resvWeeks.map((w) => `<td class="r" data-rate="${w}">${rateCell(w)}</td>`).join('')}<td class="r" id="resvChg-rate">${rateChg()}</td></tr></table></div>
-    <p class="muted sm">입력하면 바로 저장돼요. <b>주 초 예약 수</b>는 그 주 월요일 오전에 적어 이번 주가 어떻게 흘러갈지 봐요. <b>총 예약 수·미이행 수·취소 수</b>는 그 주가 끝난 다음 주 월요일 오전에 덴트웹에서 지난주 예약을 세어 적어요. 이행률은 자동으로 계산돼요. '변화'는 주 초는 이번 주와 보는 주를, 나머지는 보는 주와 그 전 주를 비교해요.</p></div>` : '';
+    <p class="muted sm">입력하면 바로 저장돼요. <b>주 초 예약 수</b>는 그 주 월요일 오전에 적어 이번 주가 어떻게 흘러갈지 봐요. <b>총 예약 수·미이행 수·취소 수</b>는 그 주 토요일부터(주말이나 다음 주 월요일 오전에) 덴트웹에서 그 주 예약을 세어 적어요. 이행률은 자동으로 계산돼요. '변화'는 주 초는 이번 주와 보는 주를, 나머지는 보는 주와 그 전 주를 비교해요.</p></div>` : '';
   const shiftAt = (n) => { const d = new Date(st); if (mode === 'week') d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n); return ymd(d); };
   shell(`
     <div class="row between"><div><p class="eyebrow">MEETING</p><h1>회의 자료</h1></div>
