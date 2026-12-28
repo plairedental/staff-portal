@@ -2559,7 +2559,7 @@ async function renderMeet() {
   // 주간 예약 수(월요일 오전 9시 기준, 직접 입력): meetWeek/{그 주 월요일}
   const nextMon = new Date(st); nextMon.setDate(nextMon.getDate() + 7);
   const resvWeeks = mode === 'week' ? [...P.map((x) => x.s), ymd(nextMon)] : [];
-  const [dsn, kpiSet, mDocs, rDocs] = await Promise.all([getDocs(query(collection(db, isBiz() ? 'daily' : 'dailyDw'), where('month', 'in', months))), getDoc(doc(db, 'settings', 'kpi')),
+  const [dsn, kpiSet, mDocs, rDocs] = await Promise.all([getDocs(query(collection(db, isBiz() ? 'daily' : 'dailyDw'), where('month', 'in', months))).catch((e) => { console.error('meet data', e); toast('매출 숫자를 못 불러왔어요: ' + (e.code || e.message)); return { docs: [] }; }), getDoc(doc(db, 'settings', 'kpi')),
     Promise.all(P.map((x) => getDoc(doc(db, 'dwMonth', x.s.slice(0, 7))))), Promise.all(resvWeeks.map((w) => getDoc(doc(db, 'meetWeek', w)).catch(() => null)))]);
   // resv = 주 초 예약 수(그 주 월요일 오전 입력), resvFin = 확정 예약 수(다음 주 월요일 오전 입력)
   const resv = {}, resvFin = {}, resvNo = {}, resvCan = {}; resvWeeks.forEach((w, i) => { const d = rDocs[i]?.exists() ? rDocs[i].data() : {}; resv[w] = d.resv ?? ''; resvFin[w] = d.resvFinal ?? ''; resvNo[w] = d.resvNoShow ?? ''; resvCan[w] = d.resvCancel ?? ''; });
@@ -2573,6 +2573,7 @@ async function renderMeet() {
   const [nCur, nPrev] = await Promise.all([P[3], P[2]].map((x) => getDoc(doc(db, 'meetWeek', noteId(x))).then((d) => (d.exists() ? d.data() : {})).catch(() => ({}))));
   const noteEdit = !!sub?.noteEdit || !nCur.note;
   const all = dsn.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.dw);
+  if (!isBiz() && !all.length) setTimeout(() => toast('이 기간 매출 숫자가 아직 없어요. 원장님·총괄실장님 계정으로 포털을 한 번 열면 채워져요'), 300);
   // 관리자·총괄실장이 열면 공용 PC용 숫자 사본을 맞춰 둬요 (바뀐 날만)
   if (isBiz()) getDocs(query(collection(db, 'dailyDw'), where('month', 'in', months))).then((ms) => {
     const have = {}; ms.docs.forEach((x) => { have[x.id] = canonJ(x.data().dw || {}); });
@@ -7512,6 +7513,19 @@ async function loadMe(user, rerender = true) {
   render();
   if (hk) goKey(hk);
   enablePush(false).catch(() => null);   // 이미 허용한 기기는 알림 주소를 새로 고쳐 둬요
+  if (isBiz()) syncDwMirror().catch((e) => console.warn('dailyDw sync', e));   // 공용 PC 회의 자료용 숫자 사본 맞추기
+}
+// 원장·총괄실장이 포털을 열 때(하루 한 번) 최근 13개월 일계표의 덴트웹 숫자를 공용 PC용 사본(dailyDw)에 맞춰요
+async function syncDwMirror() {
+  const key = 'dwSync:' + today(); if (localStorage.getItem(key)) return;
+  const d0 = new Date(); const months = Array.from({ length: 13 }, (_, i) => { const x = new Date(d0.getFullYear(), d0.getMonth() - i, 1); return ymd(x).slice(0, 7); });
+  for (let i = 0; i < months.length; i += 10) {
+    const ms = months.slice(i, i + 10);
+    const [ds, mm] = await Promise.all([getDocs(query(collection(db, 'daily'), where('month', 'in', ms))), getDocs(query(collection(db, 'dailyDw'), where('month', 'in', ms)))]);
+    const have = {}; mm.docs.forEach((x) => { have[x.id] = canonJ(x.data().dw || {}); });
+    await Promise.all(ds.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.dw && have[x.id] !== canonJ(dwPub(x.dw))).map((x) => dwMirror(x.id, x)));
+  }
+  localStorage.setItem(key, '1');
 }
 // 알림을 눌러 이미 열린 포털로 들어올 때
 const HASH_KEY = { notice: 'notice', leave: 'work:all', offreq: 'work:offreq', docs: 'docs', get meet() { return canMeetAny() ? 'meet1' : 'mymeet'; }, ot: 'work:otall' };
