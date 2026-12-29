@@ -3957,6 +3957,35 @@ function bindVideos(root) {
     });
   });
 }
+// 교육 과정 페이지(COURSE): 매뉴얼 링크 옆에 내 이수 표시, 매뉴얼 아래에 '배웠어요' 버튼
+const COURSE = 'd-15';
+const myEdu = async () => { try { return Object.fromEntries((await getDocs(query(collection(db, 'eduStatus'), where('uid', '==', me.uid)))).docs.map((d) => [d.data().progId, d.data()])); } catch (e) { console.warn(e); return {}; } };
+async function courseMarks(root) {
+  const links = [...root.querySelectorAll('a.mlink[data-pg]')].filter((a) => mcache.pages[a.dataset.pg] && !a.closest('details'));
+  const ids = new Set(links.map((a) => a.dataset.pg));
+  if (can.editManual()) {
+    const miss = mPages().filter((p) => p.id !== COURSE && !ids.has(p.id)).sort(mSort);
+    if (miss.length) { const b = document.createElement('div'); b.className = 'box warn'; b.innerHTML = `<p><b>📌 이 과정표에 아직 없는 매뉴얼 ${miss.length}쪽</b> <small>(관리자만 보여요)</small></p><p>${miss.map((p) => `<a class="mlink" data-pg="${esc(p.id)}">${esc(p.title)}</a>`).join(' · ')}</p>`; root.prepend(b); bindMlinks(b, COURSE); }
+  }
+  if (isCommon()) return;
+  const st = await myEdu(); if (!root.isConnected) return;
+  const done = [...ids].filter((i) => st['m_' + i]?.status === '수강 완료').length;
+  links.forEach((a) => { const s = st['m_' + a.dataset.pg]; if (s) a.insertAdjacentText('beforebegin', s.status === '수강 완료' ? '✅ ' : '⏳ '); });
+  const bar = document.createElement('p'); bar.className = 'eduBar'; bar.innerHTML = `🎓 내 이수 <b>${done}</b> / ${ids.size}쪽 <span><i style="width:${ids.size ? done / ids.size * 100 : 0}%"></i></span>`; root.prepend(bar);
+}
+async function eduFoot(id, title) {
+  const el = document.getElementById('eduFoot'); if (!el) return;
+  const pid = 'm_' + id, s = (await myEdu())[pid]; if (!el.isConnected) return;
+  if (s?.status === '수강 완료') { el.innerHTML = `✅ 이수했어요 <span class="muted sm">${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</span>`; return; }
+  if (s) { el.innerHTML = '⏳ 팀장님 이수 확인을 기다리는 중이에요'; return; }
+  el.innerHTML = '<button class="primary">🎓 배웠어요 · 이수 확인 요청</button>';
+  el.firstChild.onclick = async (e) => { e.target.disabled = true;
+    try { await setDoc(doc(db, 'eduStatus', `${pid}__${me.uid}`), { progId: pid, uid: me.uid, name: me.name, title, status: '확인 요청', reqDate: today() }); toast('이수 확인을 요청했어요'); eduFoot(id, title); }
+    catch (err) { console.warn(err); e.target.disabled = false; toast('요청하지 못했어요. 다시 눌러 주세요'); } };
+}
+function bindMlinks(root, from) {
+  root.querySelectorAll('a.mlink[data-pg]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (mcache.pages[a.dataset.pg]) go('manual', { id: a.dataset.pg, ...(from === COURSE ? { back: '교육 과정' } : {}) }); else toast('아직 없는 페이지예요'); }));
+}
 function bindChecks(root, pid) {
   const key = `chk:${pid}:${today()}`;
   let on = []; try { on = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { /* 무시 */ }
@@ -4006,6 +4035,7 @@ async function renderManualPage(id) {
       ${can.editManual() ? '<button id="edit">✏️ 편집</button>' : ''}</div>
     <p class="muted sm">${p.updatedAt ? '최종 수정 ' + dstr(p.updatedAt) : ''}${p.updatedBy ? ' · ' + esc(p.updatedBy) : ''}<span class="chkProg"></span></p>
     <article class="mdoc" id="mdoc">${cleanHtml(p.body)}</article>
+    ${special || isCommon() || id === COURSE ? '' : '<div class="eduFoot" id="eduFoot"></div>'}
     ${special ? '' : `<div class="row mfoot">${isCommon() ? '' : '<button id="note">📝 이 매뉴얼로 성찰노트 쓰기</button>'}<button id="req" class="ghost">💬 개선 요청하기</button></div>
     ${can.editManual() ? '<section class="card"><h3>🔄 이 페이지 업데이트 기록 <small class="muted">(관리자만 보여요)</small></h3><div id="plog" class="muted sm">불러오는 중…</div></section>' : ''}`}`);
   document.getElementById('backBtn')?.addEventListener('click', () => navDepth > 0 ? history.back() : go('eduprog'));
@@ -4016,7 +4046,8 @@ async function renderManualPage(id) {
   hydrateImages(root);
   glossify(root);
   // 본문 속 다른 매뉴얼 페이지 링크 (예: 레진 수복 공통 기준)
-  root.querySelectorAll('a.mlink[data-pg]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (mcache.pages[a.dataset.pg]) go('manual', { id: a.dataset.pg }); else toast('아직 없는 페이지예요'); }));
+  bindMlinks(root, id);
+  if (id === COURSE) courseMarks(root); else if (!special && !isCommon()) eduFoot(id, p.title);
   document.getElementById('edit')?.addEventListener('click', () => go('manual', { edit: id }));
   document.getElementById('note')?.addEventListener('click', () => go('manual', { tab: 'notes', write: id }));
   document.getElementById('req')?.addEventListener('click', () => go('manual', { tab: 'req', write: id }));

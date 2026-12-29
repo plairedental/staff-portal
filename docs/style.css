@@ -1264,3 +1264,7 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .vplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 72px; height: 72px; padding: 0 0 0 5px; border: 0; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; font-size: 1.7rem; line-height: 72px; text-align: center; cursor: pointer; }
 .vplay.load { font-size: 1rem; padding: 0; }
 .mdoc video { max-width: 100%; border-radius: 10px; background: #000; }
+
+/* 교육 과정 */
+.eduBar { display: flex; align-items: center; gap: .6rem; margin: 0 0 1rem; } .eduBar span { flex: 1; max-width: 320px; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; } .eduBar i { display: block; height: 100%; background: #2f9e62; }
+.eduFoot { margin: 1.4rem 0 .6rem; font-weight: 600; } .eduFoot:empty { display: none; }
