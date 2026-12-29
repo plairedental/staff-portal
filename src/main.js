@@ -3814,7 +3814,6 @@ const plainText = (html) => { const d = document.createElement('div'); d.innerHT
 
 // 좌측 목차 (그룹은 열고 닫기)
 // 진료 준비 체크리스트가 들어갈 그룹: 목차·가져오기에서 고른 그룹 → 없으면 '공통' → 첫 그룹
-const mCheckGroup = (tree) => { const gs = tree?.groups || []; return (gs.find((g) => g.name === tree.checkGroup) || gs.find((g) => g.name.replace(/\s/g, '') === '공통') || gs.find((g) => /공통/.test(g.name)) || gs[0])?.name; };
 function manualSide(key) {
   if (!mcache) return '';
   // 목차는 처음 열 때 모두 닫힌 상태로 시작해요 (지금 보는 페이지의 묶음만 열림). 연 상태는 이번 방문 동안만 기억해요
@@ -3827,10 +3826,9 @@ function manualGroups(key) {
   const c = mcache, open = mOpenMem;
   const curId = key.startsWith('mp:') ? key.slice(3) : null;
   const curG = curId && c.pages[curId]?.group;
-  const checkGroup = mCheckGroup(c.tree);
   const groups = c.tree.groups.map((g) => {
     const ps = mPages().filter((p) => p.group === g.name).sort(mSort);
-    if (!ps.length && g.name !== checkGroup && !can.editManual()) return '';
+    if (!ps.length && !can.editManual()) return '';
     // 작은 제목(sub)별로 한 번 더 열고 닫기
     const runs = [];
     ps.forEach((p) => { const sname = p.sub || ''; const last = runs[runs.length - 1]; if (last && last.sub === sname) last.ps.push(p); else runs.push({ sub: sname, ps: [p] }); });
@@ -3841,10 +3839,8 @@ function manualGroups(key) {
       const sOpen = open[k] || r.ps.some((p) => p.id === curId);
       return `<details class="msubg" data-g="${esc(k)}" ${sOpen ? 'open' : ''}><summary>${esc(r.sub)} <small>${r.ps.length}</small></summary>${r.ps.map((p) => pbtn(p, 'deep')).join('')}</details>`;
     }).join('');
-    // 진료 준비 체크리스트는 '공통' 묶음 맨 위에 둬요
-    const chk = g.name === checkGroup ? `<button data-k="m:check" class="mi ${key === 'm:check' ? 'on' : ''}">✅ ${esc(c.pages._check?.title || '진료 준비 체크리스트')}</button>` : '';
-    const isOpen = open[g.name] || curG === g.name || (chk && key === 'm:check');
-    return `<details class="mgrp" data-g="${esc(g.name)}" ${isOpen ? 'open' : ''}><summary>${esc(g.name)} <small>${ps.length + (chk ? 1 : 0)}</small></summary>${chk}${items || (chk ? '' : '<p class="muted sm">페이지 없음</p>')}</details>`;
+    const isOpen = open[g.name] || curG === g.name;
+    return `<details class="mgrp" data-g="${esc(g.name)}" ${isOpen ? 'open' : ''}><summary>${esc(g.name)} <small>${ps.length}</small></summary>${items || '<p class="muted sm">페이지 없음</p>'}</details>`;
   }).join('');
   return groups;
 }
@@ -4167,7 +4163,6 @@ async function renderManual() {
   if (sub?.edit !== undefined) return renderManualEdit(sub.edit);
   if (sub?.id) return renderManualPage(sub.id);
   const t = sub?.tab;
-  if (t === 'check') return renderManualPage('_check');
   if (t === 'notes') return renderNotes();
   if (t === 'log') return can.editManual() ? renderMLog() : go('manual');
   if (t === 'req') return renderReqs();
@@ -4946,8 +4941,6 @@ async function renderReqs() {
 async function renderMAdmin() {
   const g = mcache.tree.groups.map((x) => ({ ...x }));
   const pages = mPages().map((p) => ({ id: p.id, title: p.title, group: p.group, sub: p.sub || '', order: p.order ?? 9999 })).sort(mSort);
-  let chkG = mCheckGroup(mcache.tree);
-  const chkTitle = mcache.pages._check?.title || '진료 준비 체크리스트';
   const draw = () => {
     shell(`
       <div class="crumb">원내매뉴얼 / 관리자</div>
@@ -4957,11 +4950,10 @@ async function renderMAdmin() {
         <div class="row"><label class="upload">📥 파일 고르기<input type="file" id="mimp" accept=".json" hidden></label><button class="ghost" id="mexp">📤 전체 백업 내려받기</button></div>
         <p id="mprog" class="muted sm"></p></section>
       <section class="card"><div class="row between"><h3>큰 제목(그룹) 순서</h3><button class="sm" id="gadd">+ 그룹 추가</button></div>
-        ${g.map((x, i) => `<div class="trow"><input data-gn="${i}" value="${esc(x.name)}"><button class="sm ghost" data-gu="${i}">↑</button><button class="sm ghost" data-gd="${i}">↓</button>${pages.some((p) => p.group === x.name) || x.name === chkG ? '' : `<button class="sm ghost danger" data-gx="${i}">삭제</button>`}</div>`).join('')}
+        ${g.map((x, i) => `<div class="trow"><input data-gn="${i}" value="${esc(x.name)}"><button class="sm ghost" data-gu="${i}">↑</button><button class="sm ghost" data-gd="${i}">↓</button>${pages.some((p) => p.group === x.name) ? '' : `<button class="sm ghost danger" data-gx="${i}">삭제</button>`}</div>`).join('')}
       </section>
       <section class="card"><h3>페이지 위치</h3><p class="muted sm">그룹과 작은 제목을 바꾸거나 ↑↓로 순서를 바꾼 뒤 아래 <b>저장</b>을 눌러요.</p>
-        ${g.map((x) => `<h4 class="tgrp">${esc(x.name)}</h4>` + (x.name === chkG ? `<div class="trow fixedRow"><span class="ttl">✅ ${esc(chkTitle)}</span><span class="muted sm">그룹 맨 위 고정</span>
-            <select id="chkG">${g.map((y) => `<option ${y.name === chkG ? 'selected' : ''}>${esc(y.name)}</option>`).join('')}</select></div>` : '') + pages.filter((p) => p.group === x.name).map((p) => `
+        ${g.map((x) => `<h4 class="tgrp">${esc(x.name)}</h4>` + pages.filter((p) => p.group === x.name).map((p) => `
           <div class="trow" data-p="${p.id}"><span class="ttl">${esc(p.title)}</span>
             <input data-ps="${p.id}" value="${esc(p.sub)}" placeholder="작은 제목">
             <select data-pg2="${p.id}">${g.map((y) => `<option ${y.name === p.group ? 'selected' : ''}>${esc(y.name)}</option>`).join('')}</select>
@@ -4969,8 +4961,7 @@ async function renderMAdmin() {
       </section>
       <div class="row"><button class="primary" id="tsave">저장</button></div>`);
     const renameMap = {};
-    document.getElementById('chkG')?.addEventListener('change', (e) => { chkG = e.target.value; draw(); });
-    $app.querySelectorAll('[data-gn]').forEach((inp) => inp.onchange = () => { const i = +inp.dataset.gn; const old = g[i].name; g[i].name = inp.value.trim() || old; if (chkG === old) chkG = g[i].name; pages.forEach((p) => { if (p.group === old) p.group = g[i].name; }); renameMap[old] = g[i].name; draw(); });
+    $app.querySelectorAll('[data-gn]').forEach((inp) => inp.onchange = () => { const i = +inp.dataset.gn; const old = g[i].name; g[i].name = inp.value.trim() || old; pages.forEach((p) => { if (p.group === old) p.group = g[i].name; }); renameMap[old] = g[i].name; draw(); });
     const mv = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
     $app.querySelectorAll('[data-gu]').forEach((b) => b.onclick = () => { mv(g, +b.dataset.gu, -1); draw(); });
     $app.querySelectorAll('[data-gd]').forEach((b) => b.onclick = () => { mv(g, +b.dataset.gd, 1); draw(); });
@@ -4988,7 +4979,7 @@ async function renderMAdmin() {
     $app.querySelectorAll('[data-pd]').forEach((b) => b.onclick = () => pmv(b.dataset.pd, 1));
     document.getElementById('tsave').onclick = async () => {
       const btn = document.getElementById('tsave'); btn.disabled = true;
-      await setDoc(doc(db, 'manualMeta', 'tree'), { groups: g.map((x) => ({ name: x.name })), checkGroup: chkG || '' });
+      await setDoc(doc(db, 'manualMeta', 'tree'), { groups: g.map((x) => ({ name: x.name })) });
       let k = 0;
       for (const x of g) for (const p of pages.filter((y) => y.group === x.name)) {
         const old = mcache.pages[p.id]; k++;
