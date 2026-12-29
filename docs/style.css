@@ -1237,3 +1237,11 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .mdoc .mtag.cm { background: #eef0f0; color: #6b7676; }
 .mdoc .mtag.only { background: #7c5cc4; color: #fff; }
 .mdoc a.mlink { color: var(--c); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.mdoc .box.diff ol { margin: .3rem 0 .1rem; padding-left: 1.3rem; }
+.mdoc .box.diff ol > li { margin: .45rem 0; font-weight: 600; }
+.mdoc .why { display: inline-block; font-weight: 400; font-size: .9em; color: #5d4a9e; margin-top: .1rem; }
+.mdoc .box.chart { background: #f6f7f5; border: 1.5px dashed #9aa6a6; }
+.mdoc .box.chart .cx { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; background: #fff; border-radius: 6px; padding: .5rem .7rem; white-space: pre-wrap; }
+.mdoc .box.chart ul { margin: .3rem 0 0; padding-left: 1.2rem; font-size: .92em; }
+.mdoc figure.where { margin: 0 0 .6rem; }
+.mdoc figure.where img { border-radius: 10px; border: 1px solid var(--line); cursor: default; }
