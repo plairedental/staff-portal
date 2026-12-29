@@ -1271,3 +1271,30 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .eduCard h3 { margin: 0; } .eduCard ul, .eduFoot ul { margin: .4rem 0 .6rem; padding-left: 1.1rem; } .eduCard li, .eduFoot li { margin: .35rem 0; }
 .eduCard a.mlink { color: var(--c); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; } .eduCard .chips { margin: .7rem 0; } .eduCard .eduBar { margin: .4rem 0 .9rem; }
 .eduCols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; } @media (max-width: 700px) { .eduCols { grid-template-columns: 1fr; } }
+
+/* 매뉴얼 이전·다음, 휴대폰 아래 막대와 목차 */
+.mpager { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin: 1.4rem 0 .4rem; }
+.mpager .pg { display: flex; flex-direction: column; gap: .2rem; align-items: flex-start; text-align: left; padding: .8rem 1rem; white-space: normal; word-break: keep-all; min-width: 0; height: auto; }
+.mpager .pg.next { align-items: flex-end; text-align: right; } .mpager .pg small { color: var(--muted); font-weight: 400; } .mpager .pg b { color: var(--c); line-height: 1.4; }
+.mpNote { text-align: center; margin: .2rem 0 .8rem; }
+.recRow { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: 0 0 1rem; }
+.mbar { display: none; }
+.msheet { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+.msBox { background: #fff; width: 100%; max-width: 640px; height: 82vh; height: 82dvh; border-radius: 18px 18px 0 0; display: flex; flex-direction: column; overflow: hidden; animation: msUp .2s ease-out; }
+@keyframes msUp { from { transform: translateY(40%); opacity: .4; } } @media (prefers-reduced-motion: reduce) { .msBox { animation: none; } .mbar { transition: none !important; } }
+.msHead { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: .3rem .5rem 0 .8rem; }
+.msTabs { display: flex; } .msTabs button { border: 0; background: none; border-bottom: 3px solid transparent; border-radius: 0; padding: .8rem .7rem; font-weight: 600; color: var(--muted); } .msTabs button.on { color: var(--c); border-color: var(--c); }
+.msX { border: 0; background: none; font-size: 1.2rem; width: 44px; height: 44px; padding: 0; }
+.msPane { flex: 1; min-height: 0; display: flex; flex-direction: column; } .msPane[hidden] { display: none; }
+.msPane .msearch { margin: .7rem .8rem .3rem; width: auto; font-size: 16px; }
+.msList { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: .4rem .8rem calc(1.2rem + env(safe-area-inset-bottom)); }
+.msheet .mi { display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 44px; justify-content: center; border: 0; background: none; border-radius: 8px; padding: .55rem .7rem; text-align: left; font-size: .97rem; line-height: 1.4; white-space: normal; color: inherit; }
+.msheet .mi.on { background: var(--bg); color: var(--c); font-weight: 700; box-shadow: inset 3px 0 0 var(--c); }
+.msheet details.mgrp > summary, .msheet details.msubg > summary { min-height: 44px; }
+@media (max-width: 760px) {
+  .mbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: 1fr 1.2fr 1fr; background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(20,40,90,.1); padding: .35rem .5rem calc(.35rem + env(safe-area-inset-bottom)); gap: .4rem; transition: transform .2s; }
+  .mbar.hide { transform: translateY(110%); }
+  .mbar button { min-height: 46px; border: 0; background: none; font-weight: 700; color: var(--c); font-size: .97rem; } .mbar #mSheetBtn { background: var(--c); color: #fff; border-radius: 10px; } .mbar button:disabled { opacity: .3; }
+  main:has(.mbar) { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+@media print { .mbar, .mpager { display: none !important; } }

@@ -3816,11 +3816,15 @@ const plainText = (html) => { const d = document.createElement('div'); d.innerHT
 // 진료 준비 체크리스트가 들어갈 그룹: 목차·가져오기에서 고른 그룹 → 없으면 '공통' → 첫 그룹
 const mCheckGroup = (tree) => { const gs = tree?.groups || []; return (gs.find((g) => g.name === tree.checkGroup) || gs.find((g) => g.name.replace(/\s/g, '') === '공통') || gs.find((g) => /공통/.test(g.name)) || gs[0])?.name; };
 function manualSide(key) {
-  const c = mcache;
-  if (!c) return '';
+  if (!mcache) return '';
   // 목차는 처음 열 때 모두 닫힌 상태로 시작해요 (지금 보는 페이지의 묶음만 열림). 연 상태는 이번 방문 동안만 기억해요
   if (key === 'manual') mOpenMem = {};
-  const open = mOpenMem;
+  return `<div class="mtree"><details class="mtreeWrap" open><summary class="mtreeHead">📚 매뉴얼 목차</summary>
+    <input class="msearch" id="msearch" placeholder="🔍 매뉴얼 검색">
+    <div id="mresult"></div><div id="mgroups">${manualGroups(key)}</div></details></div>`;
+}
+function manualGroups(key) {
+  const c = mcache, open = mOpenMem;
   const curId = key.startsWith('mp:') ? key.slice(3) : null;
   const curG = curId && c.pages[curId]?.group;
   const checkGroup = mCheckGroup(c.tree);
@@ -3842,22 +3846,20 @@ function manualSide(key) {
     const isOpen = open[g.name] || curG === g.name || (chk && key === 'm:check');
     return `<details class="mgrp" data-g="${esc(g.name)}" ${isOpen ? 'open' : ''}><summary>${esc(g.name)} <small>${ps.length + (chk ? 1 : 0)}</small></summary>${chk}${items || (chk ? '' : '<p class="muted sm">페이지 없음</p>')}</details>`;
   }).join('');
-  return `<div class="mtree"><details class="mtreeWrap" open><summary class="mtreeHead">📚 매뉴얼 목차</summary>
-    <input class="msearch" id="msearch" placeholder="🔍 매뉴얼 검색">
-    <div id="mresult"></div><div id="mgroups">${groups}</div></details></div>`;
+  return groups;
 }
 let mOpenMem = {};
 try { localStorage.removeItem('mOpen'); } catch (e) { /* 무시 */ }
-function bindManualSide() {
-  document.querySelectorAll('details.mgrp, details.msubg').forEach((d) => d.addEventListener('toggle', () => {
+function bindManualSide(root = document, x = '', nav = goKey) {
+  root.querySelectorAll('details.mgrp, details.msubg').forEach((d) => d.addEventListener('toggle', () => {
     mOpenMem[d.dataset.g] = d.open;
   }));
-  const s = document.getElementById('msearch');
+  const s = document.getElementById('msearch' + x);
   if (!s) return;
-  if (window.innerWidth <= 760) document.querySelector('.mtreeWrap')?.removeAttribute('open');
+  if (!x && window.innerWidth <= 760) document.querySelector('.mtreeWrap')?.removeAttribute('open');
   s.oninput = () => {
     const q = s.value.trim().toLowerCase();
-    const box = document.getElementById('mresult'), gs = document.getElementById('mgroups');
+    const box = document.getElementById('mresult' + x), gs = document.getElementById('mgroups' + x);
     if (!q) { box.innerHTML = ''; gs.style.display = ''; return; }
     gs.style.display = 'none';
     const hits = mPages().filter((p) => (p.title + ' ' + (p._text ??= plainText(p.body))).toLowerCase().includes(q)).sort(mSort);
@@ -3866,8 +3868,68 @@ function bindManualSide() {
       const snip = i >= 0 ? '…' + esc(t.slice(Math.max(0, i - 15), i + 30)) + '…' : '';
       return `<button data-k="mp:${p.id}" class="mi"><b>${esc(p.title)}</b><small class="muted">${snip}</small></button>`;
     }).join('') || '<p class="muted sm">검색 결과가 없어요.</p>';
-    box.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => goKey(b.dataset.k));
+    box.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => nav(b.dataset.k));
   };
+}
+
+// ---------- 이전·다음, 휴대폰 아래 막대, 올라오는 목차 ----------
+const mOrder = () => { const g = mcache.tree.groups.map((x) => x.name); return mPages().filter((p) => g.includes(p.group)).sort((a, b) => g.indexOf(a.group) - g.indexOf(b.group) || mSort(a, b)).map((p) => p.id); };
+// 교육 과정표의 표마다 매뉴얼 순서 (접어 둔 이전 내용은 빼요)
+function courseTracks() {
+  const b = mcache.pages[COURSE]?.body; if (!b) return [];
+  return [...new DOMParser().parseFromString(b, 'text/html').querySelectorAll('table')].filter((t) => !t.closest('details'))
+    .map((t) => [...new Set([...t.querySelectorAll('a.mlink[data-pg]')].map((a) => a.dataset.pg))].filter((i) => mcache.pages[i])).filter((x) => x.length);
+}
+// 지금 페이지의 앞뒤. 교육 과정표에서 들어왔으면 과정표 순서로
+function mNeighbors(id) {
+  let ids = mOrder(), course = false;
+  if (sub?.back === '교육 과정') { const ts = courseTracks(), t = ts[sub.c]?.includes(id) ? ts[sub.c] : ts.find((x) => x.includes(id)); if (t) { ids = t; course = true; } }
+  const i = ids.indexOf(id), to = (x) => x ? { id: x, ...(course ? { back: sub.back, c: sub.c } : {}) } : null;
+  return { course, prev: i > 0 ? to(ids[i - 1]) : null, next: i >= 0 ? to(ids[i + 1]) : null };
+}
+const mRecKey = () => 'mRecent:' + me.uid;
+const mRecent = () => { try { return JSON.parse(localStorage.getItem(mRecKey()) || '[]').filter((i) => mcache.pages[i]); } catch (e) { return []; } };
+function addRecent(id) { try { localStorage.setItem(mRecKey(), JSON.stringify([id, ...mRecent().filter((x) => x !== id)].slice(0, 10))); } catch (e) { /* 무시 */ } }
+function pagerHtml(id, nb) {
+  const cell = (x, cls, label) => { if (!x) return '<span></span>'; const p = mcache.pages[x.id], here = mcache.pages[id];
+    return `<button class="pg ${cls}" data-pgo="${cls}"><small>${label}${p.group !== here.group ? ` · ${esc(p.group)}` : ''}</small><b>${esc(p.title)}</b></button>`; };
+  return `<nav class="mpager" aria-label="이전·다음 매뉴얼">${cell(nb.prev, 'prev', '‹ 이전')}${cell(nb.next, 'next', '다음 ›')}</nav>${nb.course ? '<p class="muted sm mpNote">교육 과정표 순서로 넘어가요</p>' : ''}`;
+}
+const mBar = (nb) => `<div class="mbar" role="navigation" aria-label="매뉴얼 이동"><button data-pgo="prev" ${nb.prev ? '' : 'disabled'}>‹ 이전</button><button id="mSheetBtn">☰ 목차</button><button data-pgo="next" ${nb.next ? '' : 'disabled'}>다음 ›</button></div>`;
+function bindPager(id, nb) {
+  $app.querySelectorAll('[data-pgo]').forEach((b) => b.onclick = () => { const x = nb[b.dataset.pgo]; if (x) go('manual', x); });
+  document.getElementById('mSheetBtn')?.addEventListener('click', () => openSheet(id));
+}
+// 아래로 읽을 땐 막대를 숨기고, 위로 살짝 올리거나 글 끝에 닿으면 다시 보여요
+let mLastY = 0;
+window.addEventListener('scroll', () => {
+  const b = document.querySelector('.mbar'); const y = window.scrollY; if (!b) { mLastY = y; return; }
+  const end = window.innerHeight + y >= document.documentElement.scrollHeight - 60;
+  if (y < 80 || end) b.classList.remove('hide'); else if (Math.abs(y - mLastY) > 8) b.classList.toggle('hide', y > mLastY); else return;
+  mLastY = y;
+}, { passive: true });
+function openSheet(id) {
+  if (document.querySelector('.msheet')) return;
+  const heads = [...document.querySelectorAll('#mdoc h2')].filter((h) => !h.closest('details') && h.textContent.trim());
+  const rec = mRecent().filter((x) => x !== id);
+  const key = curKey(), w = document.createElement('div'); w.className = 'msheet';
+  const tabs = [['all', '전체 목차'], ...(heads.length > 1 ? [['here', '이 페이지']] : []), ...(rec.length ? [['rec', '최근 본 것']] : [])];
+  w.innerHTML = `<div class="msBox" role="dialog" aria-modal="true" aria-label="매뉴얼 목차"><div class="msHead"><div class="msTabs">${tabs.map(([k, t], i) => `<button data-st="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div><button class="msX" aria-label="닫기">✕</button></div>
+    <div class="msPane" data-p="all"><input class="msearch" id="msearch2" placeholder="🔍 매뉴얼 검색"><div class="msList"><button data-k="manual" class="mi">🏠 매뉴얼 홈</button><div id="mresult2"></div><div id="mgroups2">${manualGroups(key)}</div></div></div>
+    <div class="msPane" data-p="here" hidden><div class="msList">${heads.map((h, i) => `<button class="mi" data-h="${i}">${esc(h.textContent.trim())}</button>`).join('')}</div></div>
+    <div class="msPane" data-p="rec" hidden><div class="msList">${rec.map((i) => `<button class="mi" data-k="mp:${esc(i)}">${esc(mcache.pages[i].title)}<small class="muted">${esc(mcache.pages[i].group)}</small></button>`).join('')}</div></div></div>`;
+  const esc1 = (e) => { if (e.key === 'Escape') close(); };
+  const shut = () => { w.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', esc1); };
+  history.pushState({ ...(history.state || {}), lb: 1 }, ''); popOverlay = shut;   // 휴대폰 뒤로 가기로 목차만 닫히게
+  const close = () => { if (popOverlay === shut) history.back(); else shut(); };
+  const nav = (k) => { popOverlay = null; shut(); const s = k === 'manual' ? null : k.startsWith('mp:') ? { id: k.slice(3) } : { tab: k.slice(2) };
+    history.replaceState(navState('manual', s), ''); navDepth++; go('manual', s); };
+  document.body.appendChild(w); document.body.style.overflow = 'hidden'; document.addEventListener('keydown', esc1);
+  w.onclick = (e) => { if (e.target === w) close(); }; w.querySelector('.msX').onclick = close;
+  w.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => nav(b.dataset.k)); bindManualSide(w, '2', nav);
+  w.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => { w.querySelectorAll('[data-st]').forEach((x) => x.classList.toggle('on', x === b)); w.querySelectorAll('.msPane').forEach((x) => { x.hidden = x.dataset.p !== b.dataset.st; }); });
+  w.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => { const h = heads[b.dataset.h]; close(); setTimeout(() => { const top = document.querySelector('header.top')?.getBoundingClientRect(); window.scrollTo({ top: h.getBoundingClientRect().top + window.scrollY - Math.max(0, top?.bottom || 0) - 12 }); }, 120); });
+  const on = w.querySelector('#mgroups2 .mi.on'), l = on?.closest('.msList'); if (on) l.scrollTop += on.getBoundingClientRect().top - l.getBoundingClientRect().top - l.clientHeight / 3;
 }
 
 // 본문 안전하게 + 사진 불러오기 + 체크리스트
@@ -4075,8 +4137,13 @@ async function eduFoot(id, title) {
   el.querySelector('#lCert')?.addEventListener('click', async () => { if (!confirm(`${w.name}님의 "${title}"을(를) 이수 인정할까요?`)) return;
     try { await setDoc(doc(db, 'eduStatus', `${pid}__${w.uid}`), { progId: pid, uid: w.uid, name: w.name, title, status: '수강 완료', doneDate: today(), doneBy: me.name, ...(mine[0] ? { teacher: mine[0].teacher } : {}) }, { merge: true }); toast('이수 인정했어요'); again(); } catch (e) { console.warn(e); toast('저장하지 못했어요'); } });
 }
+// 누른 링크가 몇 번째 과정표인지 (인계 칸에서 누르면 지금 고른 과정)
+function trackOf(a) {
+  const on = a.closest('.eduCard')?.querySelector('[data-tr].on'); if (on) return Number(on.dataset.tr);
+  const t = a.closest('table'); return t ? [...document.querySelectorAll('#mdoc table')].filter((x) => !x.closest('details') && x.querySelector('a.mlink[data-pg]')).indexOf(t) : 0;
+}
 function bindMlinks(root, from) {
-  root.querySelectorAll('a.mlink[data-pg]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (mcache.pages[a.dataset.pg]) go('manual', { id: a.dataset.pg, ...(from === COURSE ? { back: '교육 과정' } : {}) }); else toast('아직 없는 페이지예요'); }));
+  root.querySelectorAll('a.mlink[data-pg]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (mcache.pages[a.dataset.pg]) go('manual', { id: a.dataset.pg, ...(from === COURSE ? { back: '교육 과정', c: trackOf(a) } : {}) }); else toast('아직 없는 페이지예요'); }));
 }
 function bindChecks(root, pid) {
   const key = `chk:${pid}:${today()}`;
@@ -4119,6 +4186,9 @@ async function renderManualPage(id) {
     document.getElementById('mk')?.addEventListener('click', () => go('manual', { edit: id }));
     return;
   }
+  if (!special) addRecent(id);
+  const nb = special ? { prev: null, next: null } : mNeighbors(id);
+  const rec = id === '_home' ? mRecent().slice(0, 6) : [];
   const crumb = special ? '원내매뉴얼' : `원내매뉴얼 / ${esc(p.group)}${p.sub ? ' / ' + esc(p.sub) : ''}`;
   shell(`
     ${sub?.back ? `<button id="backBtn" class="ghost sm backBtn">← ${esc(sub.back)}(으)로 돌아가기</button>` : ''}
@@ -4126,11 +4196,16 @@ async function renderManualPage(id) {
     <div class="row between mhead"><h1>${esc(p.title)}${p.code ? ` <small class="code">${esc(p.code)}</small>` : ''}</h1>
       ${can.editManual() ? '<button id="edit">✏️ 편집</button>' : ''}</div>
     <p class="muted sm">${p.updatedAt ? '최종 수정 ' + dstr(p.updatedAt) : ''}${p.updatedBy ? ' · ' + esc(p.updatedBy) : ''}<span class="chkProg"></span></p>
+    ${rec.length ? `<div class="recRow"><span class="muted sm">🕘 최근 본 것</span>${rec.map((i) => `<button class="sm" data-rec="${esc(i)}">${esc(mcache.pages[i].title)}</button>`).join('')}</div>` : ''}
     <article class="mdoc" id="mdoc">${cleanHtml(p.body)}</article>
     ${special || isCommon() || id === COURSE ? '' : '<div class="eduFoot" id="eduFoot"></div>'}
+    ${special ? '' : pagerHtml(id, nb)}
     ${special ? '' : `<div class="row mfoot">${isCommon() ? '' : '<button id="note">📝 이 매뉴얼로 성찰노트 쓰기</button>'}<button id="req" class="ghost">💬 개선 요청하기</button></div>
-    ${can.editManual() ? '<section class="card"><h3>🔄 이 페이지 업데이트 기록 <small class="muted">(관리자만 보여요)</small></h3><div id="plog" class="muted sm">불러오는 중…</div></section>' : ''}`}`);
-  document.getElementById('backBtn')?.addEventListener('click', () => navDepth > 0 ? history.back() : go('eduprog'));
+    ${can.editManual() ? '<section class="card"><h3>🔄 이 페이지 업데이트 기록 <small class="muted">(관리자만 보여요)</small></h3><div id="plog" class="muted sm">불러오는 중…</div></section>' : ''}`}
+    ${mBar(nb)}`);
+  bindPager(id, nb);
+  $app.querySelectorAll('[data-rec]').forEach((b) => b.onclick = () => go('manual', { id: b.dataset.rec }));
+  document.getElementById('backBtn')?.addEventListener('click', () => sub?.back === '교육 과정' ? go('manual', { id: COURSE }) : navDepth > 0 ? history.back() : go('eduprog'));
   const root = document.getElementById('mdoc');
   const n = bindChecks(root, id);
   if (n) { const pr = document.querySelector('.chkProg'); pr.textContent = ` · 체크 ${root.querySelectorAll('ul.check > li.on').length} / ${n} 완료`; root.classList.add('hasChk'); }
