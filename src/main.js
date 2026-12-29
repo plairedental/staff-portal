@@ -4837,7 +4837,9 @@ function glossify(root) {
   const hide = () => { pop.classList.remove('on'); cur = null; };
   const show = (el) => {
     const g = items[+el.dataset.gi]; if (!g) return; cur = el;
-    pop.innerHTML = `<b>${esc(g.term)}</b><ul>${g.desc.split(/\n/).map((x) => x.trim()).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    const gi = (g.imgs || []).filter(Boolean);
+    pop.innerHTML = `<b>${esc(g.term)}</b>${gi.length ? `<div class="glImgs">${gi.map((id) => `<img data-img="${esc(id)}" alt="">`).join('')}</div>` : ''}<ul>${g.desc.split(/\n/).map((x) => x.trim()).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    pop.classList.toggle('wide', gi.length > 0); if (gi.length) hydrateImages(pop);
     pop.classList.add('on');
     const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     let x = r.left + r.width / 2 - w / 2; x = Math.max(8, Math.min(innerWidth - w - 8, x));
@@ -4858,7 +4860,7 @@ function glossify(root) {
   }
 }
 async function renderGloss() {
-  const rows = (glossItems || []).map((g) => ({ term: g.term, aliases: (g.aliases || []).join(', '), desc: g.desc }));
+  const rows = (glossItems || []).map((g) => ({ term: g.term, aliases: (g.aliases || []).join(', '), desc: g.desc, imgs: [...(g.imgs || [])] }));
   const draw = () => {
     shell(`
       <div class="crumb">원내매뉴얼 / 관리자</div>
@@ -4868,13 +4870,24 @@ async function renderGloss() {
         <div class="row"><label>이름<input data-f="term" data-i="${i}" value="${esc(r.term)}" placeholder="예: 기본기구"></label>
           <label>같은 뜻으로 쓰는 다른 이름 <small class="muted">(쉼표로)</small><input data-f="aliases" data-i="${i}" value="${esc(r.aliases)}" placeholder="예: 기본 기구, basic set"></label>
           <button class="ghost sm danger" data-x="${i}">삭제</button></div>
-        <label>구성품 <small class="muted">(한 줄에 하나)</small><textarea data-f="desc" data-i="${i}" rows="${Math.max(3, (r.desc || '').split('\n').length + 1)}">${esc(r.desc)}</textarea></label></section>`).join('')}
+        <label>구성품 <small class="muted">(한 줄에 하나)</small><textarea data-f="desc" data-i="${i}" rows="${Math.max(3, (r.desc || '').split('\n').length + 1)}">${esc(r.desc)}</textarea></label>
+        <div class="glEdImgs">${(r.imgs || []).map((id, k) => `<span><img data-img="${esc(id)}" alt=""><button class="ghost sm" data-rmimg="${i}:${k}" title="사진 빼기">✕</button></span>`).join('')}
+          <label class="ghost sm glAddImg">📷 사진 넣기<input type="file" accept="image/*" multiple data-addimg="${i}" hidden></label></div></section>`).join('')}
       <div class="row"><button id="gAdd">+ 용어 추가</button><button class="primary" id="gSave">저장</button></div>`);
     $app.querySelectorAll('[data-f]').forEach((el) => el.oninput = () => { rows[+el.dataset.i][el.dataset.f] = el.value; });
+    hydrateImages($app);
+    $app.querySelectorAll('[data-rmimg]').forEach((b) => b.onclick = () => { const [i, k] = b.dataset.rmimg.split(':').map(Number); rows[i].imgs.splice(k, 1); draw(); });
+    $app.querySelectorAll('[data-addimg]').forEach((inp) => inp.onchange = async () => {
+      const i = +inp.dataset.addimg;
+      try {
+        for (const f of inp.files) { const data = await compressImage(f); const id = 'gimg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); await setDoc(doc(db, 'manualImages', id), { data, at: serverTimestamp() }); mimg[id] = data; (rows[i].imgs ||= []).push(id); }
+        draw(); toast('사진을 넣었어요. 저장을 눌러야 반영돼요');
+      } catch (e) { console.error(e); alert('사진을 올리지 못했어요: ' + (e.code || e.message)); }
+    });
     $app.querySelectorAll('[data-x]').forEach((b) => b.onclick = () => { if (confirm(`"${rows[+b.dataset.x].term}"을(를) 지울까요?`)) { rows.splice(+b.dataset.x, 1); draw(); } });
-    document.getElementById('gAdd').onclick = () => { rows.push({ term: '', aliases: '', desc: '' }); draw(); $app.querySelector('.glRow:last-of-type input')?.focus(); };
+    document.getElementById('gAdd').onclick = () => { rows.push({ term: '', aliases: '', desc: '', imgs: [] }); draw(); $app.querySelector('.glRow:last-of-type input')?.focus(); };
     document.getElementById('gSave').onclick = async () => {
-      const items = rows.filter((r) => r.term.trim()).map((r) => ({ term: r.term.trim(), aliases: r.aliases.split(',').map((x) => x.trim()).filter(Boolean), desc: r.desc.trim() }));
+      const items = rows.filter((r) => r.term.trim()).map((r) => ({ term: r.term.trim(), aliases: r.aliases.split(',').map((x) => x.trim()).filter(Boolean), desc: r.desc.trim(), imgs: (r.imgs || []).filter(Boolean) }));
       try { await setDoc(doc(db, 'manualMeta', 'glossary'), { items, updatedAt: serverTimestamp(), by: me.name }); glossItems = items; toast('저장했어요. 매뉴얼에 바로 반영돼요'); draw(); }
       catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
     };

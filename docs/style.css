@@ -894,6 +894,14 @@ button.kpi.tm { text-align: left; font: inherit; color: inherit; cursor: pointer
 .glPop.on { opacity: 1; transform: none; pointer-events: auto; }
 .glPop b { display: block; margin-bottom: .25rem; color: var(--ch1, #3b82f6); }
 .glPop ul { margin: 0; padding-left: 1.1rem; }
+.glPop.wide { max-width: min(380px, calc(100vw - 16px)); width: 380px; }
+.glImgs { display: flex; gap: .35rem; overflow-x: auto; margin: .2rem 0 .45rem; }
+.glImgs img { height: 170px; width: auto; max-width: 100%; border-radius: 8px; background: #f3f5f9; flex: 0 0 auto; }
+.glEdImgs { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .4rem; }
+.glEdImgs span { position: relative; }
+.glEdImgs img { height: 90px; border-radius: 8px; display: block; }
+.glEdImgs span button { position: absolute; top: 2px; right: 2px; padding: 0 .35rem; background: #fff; }
+.glAddImg { cursor: pointer; }
 .glRow label { flex: 1; }
 @media print { .gl { border-bottom: 0; } .glPop { display: none; } }
 /* 면담 기록 */
