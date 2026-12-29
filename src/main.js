@@ -3987,6 +3987,8 @@ async function renderManualPage(id) {
   wrapTables(root); bindLightbox(root);
   hydrateImages(root);
   glossify(root);
+  // 본문 속 다른 매뉴얼 페이지 링크 (예: 레진 수복 공통 기준)
+  root.querySelectorAll('a.mlink[data-pg]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (mcache.pages[a.dataset.pg]) go('manual', { id: a.dataset.pg }); else toast('아직 없는 페이지예요'); }));
   document.getElementById('edit')?.addEventListener('click', () => go('manual', { edit: id }));
   document.getElementById('note')?.addEventListener('click', () => go('manual', { tab: 'notes', write: id }));
   document.getElementById('req')?.addEventListener('click', () => go('manual', { tab: 'req', write: id }));

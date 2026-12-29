@@ -1227,3 +1227,13 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .mdoc figcaption:empty { display: none; }
 .editor figcaption, [contenteditable] figcaption { display: block !important; min-height: 1.2em; border-bottom: 1px dashed var(--line); outline: none; }
 .editor figcaption:empty::before, [contenteditable] figcaption:empty::before { content: '사진 설명을 쓰세요 (안 써도 돼요)'; color: #b8b8b8; }
+
+/* 매뉴얼 표준 서식 v2: 이 진료만 다른 점 · 원장님께 보고 · 공통/이 진료만 표시 · 페이지 링크 */
+.mdoc .box.diff { background: #f3effc; border-left: 5px solid #7c5cc4; }
+.mdoc .box.alert { background: #fff; border: 2px solid #e5484d; }
+.mdoc .box.alert > p:first-child b { color: #d1343a; }
+.mdoc .box.diff ul, .mdoc .box.alert ul { margin: .3rem 0 .1rem; padding-left: 1.2rem; }
+.mdoc .mtag { display: inline-block; font-size: .72em; font-weight: 700; border-radius: 5px; padding: .05em .45em; margin-right: .2em; vertical-align: 1px; white-space: nowrap; }
+.mdoc .mtag.cm { background: #eef0f0; color: #6b7676; }
+.mdoc .mtag.only { background: #7c5cc4; color: #fff; }
+.mdoc a.mlink { color: var(--c); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
