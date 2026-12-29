@@ -1245,3 +1245,7 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .mdoc .box.chart ul { margin: .3rem 0 0; padding-left: 1.2rem; font-size: .92em; }
 .mdoc figure.where { margin: 0 0 .6rem; }
 .mdoc figure.where img { border-radius: 10px; border: 1px solid var(--line); cursor: default; }
+.mdoc .dwb { display: inline-block; background: #1f6fd1; color: #fff; border-radius: 4px; padding: 0 .4em; font-size: .9em; font-weight: 600; white-space: nowrap; }
+.mdoc ol.dw { margin: .3rem 0; padding-left: 1.3rem; }
+.mdoc ol.dw > li { margin: .3rem 0; }
+.mdoc ol.dw .cx { display: inline; padding: .1rem .4rem; }
