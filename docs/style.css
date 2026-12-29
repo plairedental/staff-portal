@@ -1257,3 +1257,10 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 .mdoc ol.dw { margin: .3rem 0; padding-left: 1.3rem; }
 .mdoc ol.dw > li { margin: .3rem 0; }
 .mdoc ol.dw .cx { display: inline; padding: .1rem .4rem; }
+
+/* 본문 영상 */
+.mdoc .vwrap { position: relative; display: inline-block; max-width: 100%; cursor: pointer; line-height: 0; }
+.mdoc:not(.editor) .vwrap img { cursor: pointer; }
+.vplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 72px; height: 72px; padding: 0 0 0 5px; border: 0; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; font-size: 1.7rem; line-height: 72px; text-align: center; cursor: pointer; }
+.vplay.load { font-size: 1rem; padding: 0; }
+.mdoc video { max-width: 100%; border-radius: 10px; background: #000; }

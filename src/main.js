@@ -3931,6 +3931,32 @@ async function hydrateImages(root) {
     if (mimg[id]) img.src = mimg[id];
   }
 }
+// 본문 영상: <img data-img="표지" data-vid="영상번호" data-vn="조각 수">. 영상은 조각으로 나눠 manualImages에 있고, 재생을 눌렀을 때만 받아요
+async function loadVideo(id, n, onStep) {
+  const c = await idb.get('vid:' + id); if (c) return c;
+  let done = 0;
+  const parts = await Promise.all(Array.from({ length: n }, async (_, i) => {
+    const d = await getDoc(doc(db, 'manualImages', `${id}-${i}`)); if (!d.exists()) throw new Error('영상 조각이 없어요');
+    const b = atob(d.data().data.split(',').pop()); const u = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k);
+    onStep(Math.round(++done / n * 100)); return u;
+  }));
+  const blob = new Blob(parts, { type: 'video/mp4' }); idb.set('vid:' + id, blob); return blob;
+}
+function bindVideos(root) {
+  root.querySelectorAll('img[data-vid]').forEach((img) => {
+    const w = document.createElement('span'); w.className = 'vwrap'; if (img.style.width) w.style.width = img.style.width; img.style.width = '100%';
+    img.replaceWith(w); w.innerHTML = '<button type="button" class="vplay" aria-label="영상 재생">▶</button>'; w.prepend(img);
+    const btn = w.querySelector('.vplay'); let busy = false;
+    w.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation(); if (busy) return; busy = true; btn.classList.add('load'); btn.textContent = '0%';
+      try {
+        const blob = await loadVideo(img.dataset.vid, Number(img.dataset.vn) || 1, (x) => { btn.textContent = x + '%'; });
+        const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.poster = img.src; v.src = URL.createObjectURL(blob);
+        w.replaceWith(v); v.style.width = w.style.width || '100%'; v.play().catch(() => null);
+      } catch (err) { console.warn(err); busy = false; btn.classList.remove('load'); btn.textContent = '▶'; toast('영상을 불러오지 못했어요. 다시 눌러 주세요'); }
+    });
+  });
+}
 function bindChecks(root, pid) {
   const key = `chk:${pid}:${today()}`;
   let on = []; try { on = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { /* 무시 */ }
@@ -3986,7 +4012,7 @@ async function renderManualPage(id) {
   const root = document.getElementById('mdoc');
   const n = bindChecks(root, id);
   if (n) { const pr = document.querySelector('.chkProg'); pr.textContent = ` · 체크 ${root.querySelectorAll('ul.check > li.on').length} / ${n} 완료`; root.classList.add('hasChk'); }
-  wrapTables(root); bindLightbox(root);
+  wrapTables(root); bindLightbox(root); bindVideos(root);
   hydrateImages(root);
   glossify(root);
   // 본문 속 다른 매뉴얼 페이지 링크 (예: 레진 수복 공통 기준)
