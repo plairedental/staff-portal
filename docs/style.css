@@ -1267,4 +1267,7 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
 
 /* 교육 과정 */
 .eduBar { display: flex; align-items: center; gap: .6rem; margin: 0 0 1rem; } .eduBar span { flex: 1; max-width: 320px; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; } .eduBar i { display: block; height: 100%; background: #2f9e62; }
-.eduFoot { margin: 1.4rem 0 .6rem; font-weight: 600; } .eduFoot:empty { display: none; }
+.eduFoot { margin: 1.4rem 0 .6rem; } .eduFoot:empty { display: none; } .eduFoot h3 small { font-weight: 500; color: var(--muted); }
+.eduCard h3 { margin: 0; } .eduCard ul, .eduFoot ul { margin: .4rem 0 .6rem; padding-left: 1.1rem; } .eduCard li, .eduFoot li { margin: .35rem 0; }
+.eduCard a.mlink { color: var(--c); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; } .eduCard .chips { margin: .7rem 0; } .eduCard .eduBar { margin: .4rem 0 .9rem; }
+.eduCols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; } @media (max-width: 700px) { .eduCols { grid-template-columns: 1fr; } }
