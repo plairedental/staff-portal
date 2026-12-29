@@ -3794,8 +3794,9 @@ const mCheckGroup = (tree) => { const gs = tree?.groups || []; return (gs.find((
 function manualSide(key) {
   const c = mcache;
   if (!c) return '';
-  let open = {};
-  try { open = JSON.parse(localStorage.getItem('mOpen') || '{}'); } catch (e) { /* 무시 */ }
+  // 목차는 처음 열 때 모두 닫힌 상태로 시작해요 (지금 보는 페이지의 묶음만 열림). 연 상태는 이번 방문 동안만 기억해요
+  if (key === 'manual') mOpenMem = {};
+  const open = mOpenMem;
   const curId = key.startsWith('mp:') ? key.slice(3) : null;
   const curG = curId && c.pages[curId]?.group;
   const checkGroup = mCheckGroup(c.tree);
@@ -3821,10 +3822,11 @@ function manualSide(key) {
     <input class="msearch" id="msearch" placeholder="🔍 매뉴얼 검색">
     <div id="mresult"></div><div id="mgroups">${groups}</div></details></div>`;
 }
+let mOpenMem = {};
+try { localStorage.removeItem('mOpen'); } catch (e) { /* 무시 */ }
 function bindManualSide() {
   document.querySelectorAll('details.mgrp, details.msubg').forEach((d) => d.addEventListener('toggle', () => {
-    let o = {}; try { o = JSON.parse(localStorage.getItem('mOpen') || '{}'); } catch (e) { /* 무시 */ }
-    o[d.dataset.g] = d.open; localStorage.setItem('mOpen', JSON.stringify(o));
+    mOpenMem[d.dataset.g] = d.open;
   }));
   const s = document.getElementById('msearch');
   if (!s) return;
