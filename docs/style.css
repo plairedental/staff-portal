@@ -1298,3 +1298,29 @@ nav.cats .catB { margin-left: .35rem; font-size: .68rem; padding: 0 .4rem; verti
   main:has(.mbar) { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 @media print { .mbar, .mpager { display: none !important; } }
+
+/* 매뉴얼 사진 카드 — 사진은 사진, 글자는 글자 */
+.mdoc .pcs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin: 1rem 0; }
+.mdoc .pcs.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mdoc .pcs.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mdoc .pcs.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mdoc .pcs.n9 { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: .4rem; }
+.mdoc .pcd { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-width: 0; }
+.mdoc .pcd img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 0; background: #f4f6f7; }
+.mdoc .pcs.fit .pcd img { object-fit: contain; background: #fff; }
+.mdoc .pcs.wide .pcd img { aspect-ratio: 7 / 3; }
+.mdoc .pcs.slim .pcd img { aspect-ratio: 5 / 1; }
+.mdoc .pcs.tall .pcd img { aspect-ratio: 1 / 7; }
+.mdoc .pcd b { display: block; padding: .55rem .7rem .1rem; font-size: .95rem; line-height: 1.4; color: var(--c); }
+.mdoc .pcd p { margin: 0; padding: .1rem .7rem .65rem; font-size: .86rem; line-height: 1.5; color: var(--ink, #333); }
+.mdoc .pcd b:last-child { padding-bottom: .6rem; }
+.mdoc .pcd.ok { border-color: #58b07c; } .mdoc .pcd.ok b { color: #1f7f4c; }
+.mdoc .pcd.no { border-color: #e58a8a; } .mdoc .pcd.no b { color: #c23a3a; }
+.mdoc .pcd.z1 { background: #fdeeee; border-color: #f0c4c4; } .mdoc .pcd.z2 { background: #fdf5e2; border-color: #ecd9a8; } .mdoc .pcd.z3 { background: #eaf6ee; border-color: #bfe0ca; } .mdoc .pcd.z4 { background: #e9f1fb; border-color: #c2d6ee; }
+.mdoc .pcs.n9 .pcd b { padding: .35rem .2rem 0; font-size: .76rem; text-align: center; } .mdoc .pcs.n9 .pcd p { padding: 0 .1rem .35rem; font-size: .72rem; text-align: center; }
+@media (max-width: 760px) {
+  .mdoc .pcs, .mdoc .pcs.n4, .mdoc .pcs.n5 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+  .mdoc .pcs.one { grid-template-columns: 1fr; }
+  .mdoc .pcs.n9 { grid-template-columns: repeat(9, 4.2rem); overflow-x: auto; }
+  .mdoc .pcd b { font-size: .88rem; padding: .45rem .55rem .1rem; } .mdoc .pcd p { font-size: .82rem; padding: .1rem .55rem .5rem; }
+}
