@@ -4180,7 +4180,7 @@ function bindChecks(root, pid) {
   const lis = [...root.querySelectorAll('ul.check > li')];
   const headOf = (ul) => { let e = ul; while (e && e !== root) { let h = e.previousElementSibling; while (h) { if (/^H[1-4]$/.test(h.tagName)) return h.textContent; h = h.previousElementSibling; } e = e.parentElement; } return ''; };
   // '실습 확인' 칸은 직원별로 계속 저장해요 (아침·마감 같은 매일 체크는 하루만)
-  const keep = isCommon() ? [] : lis.filter((li) => /실습 확인/.test(headOf(li.parentElement)));
+  const keep = isCommon() ? [] : lis.filter((li) => !li.closest('details') && /실습 확인/.test(headOf(li.parentElement)));
   keep.forEach((li) => li.classList.add('keep'));
   lis.forEach((li, i) => {
     if (keep.includes(li)) return;
