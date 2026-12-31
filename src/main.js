@@ -4134,10 +4134,9 @@ async function eduFoot(id, title) {
   el.innerHTML = `<section class="card"><h3>🎓 ${other ? esc(w.name) + '님' : '내'} 교육 기록 ${x === 'done' ? `<small>✅ 이수 ${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>` : x === 'ask' ? '<small>⏳ 이수 확인 기다리는 중</small>' : ''}</h3>
     ${mine.length ? `<ul>${mine.map((l) => `<li>${lLine(l)} <button class="ghost sm" data-lx="${esc(l.id)}" title="이 기록 지우기">✕</button></li>`).join('')}</ul>` : ''}
     <details class="eduForm"><summary class="primaryLink">✍️ 오늘 배운 것 기록</summary><div class="form">
-      <div class="row wrapRow"><label id="lTBox">가르쳐 준 사람<select id="lTeacher"><option value="">골라 주세요</option>${tNames.map((n) => `<option ${n === tDef ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="*">목록에 없는 사람</option></select><input id="lTeacherX" maxlength="20" placeholder="이름을 적어 주세요" hidden></label>
+      <div class="row wrapRow"><label>어디까지<select id="lStage">${L_STAGES.map((g) => `<option>${g}</option>`).join('')}</select></label><label id="lTBox">가르쳐 준 사람<select id="lTeacher"><option value="">골라 주세요</option>${tNames.map((n) => `<option ${n === tDef ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="*">목록에 없는 사람</option></select><input id="lTeacherX" maxlength="20" placeholder="이름을 적어 주세요" hidden></label>
         <label>날짜<input type="date" id="lDate" value="${today()}" max="${today()}"></label>
-        <label>걸린 시간<select id="lMin"><option value="">선택</option>${[10, 20, 30, 40, 60, 90, 120, 180].map((m) => `<option value="${m}">${m}분</option>`).join('')}</select></label>
-        <label>어디까지<select id="lStage">${L_STAGES.map((g) => `<option>${g}</option>`).join('')}</select></label></div>
+        <label>걸린 시간<select id="lMin"><option value="">선택</option>${[10, 20, 30, 40, 60, 90, 120, 180].map((m) => `<option value="${m}">${m}분</option>`).join('')}</select></label></div>
       <label>다음에 이어서 볼 것, 궁금한 점 (선택)<input id="lNext" maxlength="200" placeholder="예: 대합치와 틀니 인상의 차이가 헷갈려요"></label>
       <p class="sm muted" id="lHelp"></p>
       <button class="primary" id="lSave">저장</button></div></details>
