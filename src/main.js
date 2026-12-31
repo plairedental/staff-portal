@@ -1467,7 +1467,7 @@ async function trainCourse() {
   const cs = courseRows(), t = sub?.t ?? d.cfg?.track ?? 0, rows = cs[t] || [];
   const inC = new Set(cs.flat().flatMap((r) => [...r.must, ...r.rest])), page = mcache.pages[COURSE]; const tmp = document.createElement('div'); tmp.innerHTML = page?.body || '';
   tmp.querySelectorAll('table a[data-pg]').forEach((a) => inC.add(a.dataset.pg));
-  const miss = can.editManual() ? mPages().filter((p) => p.id !== COURSE && !inC.has(p.id)).sort(mSort) : [];
+  const miss = can.editManual() ? mPages().filter((p) => p.id !== COURSE && p.group !== '부록' && !inC.has(p.id)).sort(mSort) : [];
   const chip = (x) => { const s = R_TXT[lState(d, x)][0]; return `<button class="tChip ${s}" data-rd="${esc(x)}">${esc(mcache.pages[x].title)}</button>`; };
   shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>교육 과정</h1><p class="muted">${['매뉴얼을 읽은 그 주에 바로 손으로 해 봐요.', '술기를 다시 시험하지 않아요. 우리 병원과 다른 점만 확인하고, 한 번 해 보고 통과하면 끝이에요.', '신규도 경력도 같은 순서로 배워요.'][t]}</p></div>
       <div class="tSeg" role="group" aria-label="과정 고르기">${TRACKS.map((x, i) => `<button data-t="${i}" aria-pressed="${i === t}" class="${i === t ? 'on' : ''}">${x}</button>`).join('')}</div></div>

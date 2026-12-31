@@ -1337,7 +1337,7 @@ tr.spOn > td { animation: spRow 3s ease-out; } .spot.spOn { animation: spDot 1s 
 @media (max-width: 760px) { .spBox { width: 900px; } .spBack { bottom: calc(76px + env(safe-area-inset-bottom)); right: 1rem; } }
 @media print { .spBack, .spot { display: none !important; } }
 /* 교육 */
-.tHead { margin-bottom: 1rem; align-items: flex-end; gap: .8rem; } .tHead h1 { margin: .1rem 0; } .tHead p { margin: 0; } .tWho { width: auto; min-width: 9rem; }
+.tHead { margin-bottom: 1rem; align-items: flex-end; gap: .8rem; } .tHead h1 { margin: .1rem 0; } .tHead p { margin: 0; } .tHead .tWho { width: 11rem; flex: none; }
 .tHero h2 { margin: .2rem 0 0; font-size: 1.55rem; } .tTrk { margin: 0; color: #7a5a1e; font-weight: 700; } .tTrk button { padding: .1rem .5rem; margin-left: .3rem; }
 .tWeeks { list-style: none; margin: 1.1rem 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: .35rem; }
 .tWeeks button { width: 100%; border: 0; background: none; padding: .3rem 0; font-size: .85rem; color: var(--muted); border-radius: 6px; } .tWeeks i { display: block; height: 10px; border-radius: 5px; background: #dde3ec; margin-bottom: .3rem; }
