@@ -1361,3 +1361,4 @@ tr.spOn > td { animation: spRow 3s ease-out; } .spot.spOn { animation: spDot 1s 
 @media (max-width: 760px) { .tCols, .tCols.wide1 { grid-template-columns: minmax(0, 1fr); } .tC { grid-template-columns: minmax(0, 1fr); } .tStage { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tPer { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tWeeks { grid-template-columns: repeat(6, minmax(0, 1fr)); } .tBar { flex-basis: 4.5rem; } }
 .mdoc ul.check > li.keep.on, .mdoc ul.check > li.keep.on * { text-decoration: none; color: var(--text); }
 .eduForm .wrapRow, #wbox .wrapRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .8rem; align-items: start; } .eduForm .wrapRow label, #wbox .wrapRow label { display: block; margin: 0; } .eduForm .wrapRow :is(input, select), #wbox .wrapRow :is(input, select) { width: 100%; margin-top: .25rem; }
+.eduForm .wrapRow label[hidden] { display: none; }

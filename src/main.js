@@ -1447,7 +1447,7 @@ async function trainMe() {
   const rowOk = (x, i) => x.must.every(isDone) && rowProgs(progs, t, x, i).every((p) => pState(d, p).lv === 4);
   const hand = d.logs.find((l) => l.next && mcache.pages[l.page] && !isDone(l.page));
   const nextP = ps.find((p) => { const s = pState(d, p).lv; return s > 0 && s < 4; }) || ps.find((p) => !pState(d, p).lv), nextR = r.must.find((x) => !lState(d, x));
-  const next = hand ? { t: mcache.pages[hand.page].title, s: `${hand.next} <span class="muted">(${esc((hand.date || '').slice(5).replace('-', '/'))} ${esc(hand.teacher || '')}님이 남긴 인계)</span>`, a: `data-rd="${esc(hand.page)}"`, raw: 1 }
+  const next = hand ? { t: mcache.pages[hand.page].title, s: `${hand.next} <span class="muted">(${esc((hand.date || '').slice(5).replace('-', '/'))}에 남긴 메모)</span>`, a: `data-rd="${esc(hand.page)}"`, raw: 1 }
     : nextR ? { t: mcache.pages[nextR].title, s: '아직 읽지 않은 매뉴얼이에요', a: `data-rd="${esc(nextR)}"` } : nextP ? { t: nextP.title, s: '이번에 할 실습이에요', a: `data-pr="${nextP.id}"` } : null;
   const rd = (x) => { const [c, s] = R_TXT[lState(d, x)]; return `<li><button class="tRow" data-rd="${esc(x)}"><i class="tDot ${c}"></i><span>${esc(mcache.pages[x].title)}</span><small class="${c}">${s}</small></button></li>`; };
   shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>${mine ? '내 교육' : esc(w.name) + '님의 교육'}</h1></div>${whoSel(people, w)}</div>
@@ -1526,13 +1526,13 @@ async function trainMentor() {
   const bar = (a, n, c) => `<span class="tProg"><i class="${c}" style="width:${n ? Math.round(a / n * 100) : 0}%"></i></span>`;
   shell(`<div class="tHead"><p class="eyebrow">교육</p><h1>교육 담당</h1><p class="muted">${me.role === 'leader' ? '우리 팀 직원의' : '전체 직원의'} 교육을 확인해요. 다른 직원에게는 이 메뉴가 보이지 않아요.</p></div>
     <div class="tCols wide1"><section class="card"><h3>확인을 기다리는 것 ${asks.length + recs.length}건</h3>
-      ${asks.map((x) => `<div class="tAsk"><div><b>${esc(x.name)}</b> · ${esc(x.title)}<br><small class="muted">${x.status === '신청' ? '교육 신청' : '혼자 할 수 있어요'} · ${esc(x.reqDate || '')}${x.teacher ? ` · ${esc(x.teacher)}님에게 배움` : ''}</small></div><button class="sm" data-no="${x.id}">한 번 더</button><button class="primary sm" data-ok="${x.id}">이수</button></div>`).join('')}
+      ${asks.map((x) => `<div class="tAsk"><div><b>${esc(x.name)}</b> · ${esc(x.title)}<br><small class="muted">${x.status === '신청' ? '교육 신청' : '설명할 수 있어요'} · ${esc(x.reqDate || '')}${x.teacher ? ` · ${esc(x.teacher)}님에게 배움` : ''}</small></div><button class="sm" data-no="${x.id}">한 번 더</button><button class="primary sm" data-ok="${x.id}">이수</button></div>`).join('')}
       ${recs.map((r) => `<div class="tAsk"><div><b>${esc(r.name)}</b> · ${esc(r.title)} 실습<br><small class="muted">${esc(r.date)}${r.unit ? ` · ${esc(r.unit)}` : ''} · ${esc(r.stage || '')} · 사진 ${Object.keys(r.photos || {}).length}장</small></div><button class="primary sm" data-see="${r.progId}" data-u="${r.uid}" data-n="${esc(r.name)}">보고 확인하기</button></div>`).join('')}
       ${asks.length + recs.length ? '' : '<p class="muted">지금은 기다리는 것이 없어요.</p>'}</section>
       <section class="card"><h3>이번 주 20분 교육</h3><p class="muted sm">13:40 ~ 14:00</p>${DAYS.map((x) => `<label class="tDay"><b>${x}</b><input data-day="${x}" value="${esc(plan[x] || '')}" maxlength="80" placeholder="예: 알지네이트 트레이 고르기"></label>`).join('')}<button class="sm" id="plSave">저장</button></section></div>
     <section class="card"><h3>누가 어디까지 배웠나</h3>${line.length ? line.map((x) => `<button class="tPer" data-open="${x.p.uid}" data-n="${esc(x.p.name)}"><span><b>${esc(x.p.name)}</b><small>${x.cfg ? esc(x.where) : '과정을 아직 안 골랐어요'}</small></span>${x.cfg ? `<span><small>꼭 볼 매뉴얼 ${x.a} / ${x.an}쪽</small>${bar(x.a, x.an, 'm')}</span><span><small>실습 ${x.b} / ${x.bn}가지</small>${bar(x.b, x.bn, 'p')}</span><span><small>다음에 이어서</small>${esc(x.next) || '-'}</span>` : '<span class="tSet">과정 정해 주기</span>'}</button>`).join('') : '<p class="muted">직원이 없어요.</p>'}</section>
     <section class="card" id="tSum"></section>`);
-  teachSum(document.getElementById('tSum'), st.filter((x) => x.learn && !x.cfg && (isBoss() || x.teacherUid === me.uid || x.teacher === me.name)), isBoss());
+  teachSum(document.getElementById('tSum'), st.filter((x) => x.learn && !x.cfg && x.teacher && (isBoss() || x.teacherUid === me.uid || x.teacher === me.name)), isBoss());
   const as = (uid, name) => { eduWho = { uid, name, by: me.uid }; }, again = () => go('train', { tab: 'mentor' });
   $app.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { as(b.dataset.open, b.dataset.n); go('train', { tab: 'me' }); });
   $app.querySelectorAll('[data-see]').forEach((b) => b.onclick = () => { as(b.dataset.u, b.dataset.n); go('prac', { pid: b.dataset.see, uid: b.dataset.u, from: 'mentor' }); });
@@ -4105,8 +4105,9 @@ function bindVideos(root) {
 const COURSE = 'd-15';
 // 배운 기록(인계용): eduStatus/{'L_'+매뉴얼}__{uid}__{시각} = {learn:true, progId:'L_'+매뉴얼, page, uid, name, title, date, teacher, stage, next, by}
 // status는 보안 규칙 때문에 '신청'으로 두지만, 신청 목록·할 일 숫자에서는 learn 기록을 빼요
-const L_HELP = ['설명을 듣거나 선배가 하는 것을 봤어요. 다음에는 직접 해 볼 차례예요.', '선배가 옆에서 도와줘서 해 봤어요. 아직 혼자 맡기지는 않아요.', '도움 없이 할 수 있어요. 저장하면 팀장님께 이수 확인을 요청해요.'];
-const L_STAGES = ['보면서 배웠어요', '도움받아 해 봤어요', '혼자 할 수 있어요'];
+// 매뉴얼은 '이해한 정도'를 남겨요. 손으로 해 보는 단계(보기·도움받아·혼자)는 실습에서 남겨요
+const L_HELP = ['혼자 읽었어요. 궁금한 점은 아래에 적어 두면 다음에 물어보기 쉬워요.', '선배에게 설명을 듣고 이해했어요. 다음에는 안 보고 말해 볼 차례예요.', '안 보고도 후배에게 설명할 수 있어요. 저장하면 팀장님께 이수 확인을 요청해요.'];
+const L_STAGES = ['읽었어요', '설명을 들었어요', '설명할 수 있어요'];
 let eduWho = null;   // 멘토가 보고 있는 직원 {uid, name}. 없으면 나
 const eduMe = () => (isMentor() && eduWho?.by === me.uid && eduWho) || { uid: me.uid, name: me.name };
 function eduSplit(all, prac) {
@@ -4119,7 +4120,7 @@ async function eduData(uid) {
   return eduSplit(a.docs.map((d) => ({ id: d.id, ...d.data() })), b.docs.map((d) => ({ id: d.id, ...d.data() })));
 }
 const lState = (d, page) => { const s = d.st['m_' + page]; if (s?.status === '수강 완료') return 'done'; if (s?.status === '확인 요청') return 'ask'; const l = d.logs.filter((x) => x.page === page); return l.some((x) => x.stage === L_STAGES[2]) ? 'ask' : l.length ? 'ing' : ''; };
-const lLine = (l) => `${esc((l.date || '').slice(5).replace('-', '/'))} · <b>${esc(l.teacher || '-')}</b>에게${num(l.min) ? ` · ${num(l.min)}분` : ''} · ${esc(l.stage || '')}${l.next ? `<br><span class="muted">↳ 다음에 이어서: ${esc(l.next)}</span>` : ''}`;
+const lLine = (l) => `${esc((l.date || '').slice(5).replace('-', '/'))}${l.teacher ? ` · <b>${esc(l.teacher)}</b>에게` : ''}${num(l.min) ? ` · ${num(l.min)}분` : ''} · ${esc(l.stage || '')}${l.next ? `<br><span class="muted">↳ 다음에 이어서: ${esc(l.next)}</span>` : ''}`;
 // 매뉴얼 아래: 누구에게 어디까지 배웠는지 기록
 async function eduFoot(id, title) {
   const el = document.getElementById('eduFoot'); if (!el) return;
@@ -4133,16 +4134,16 @@ async function eduFoot(id, title) {
   el.innerHTML = `<section class="card"><h3>🎓 ${other ? esc(w.name) + '님' : '내'} 교육 기록 ${x === 'done' ? `<small>✅ 이수 ${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>` : x === 'ask' ? '<small>⏳ 이수 확인 기다리는 중</small>' : ''}</h3>
     ${mine.length ? `<ul>${mine.map((l) => `<li>${lLine(l)} <button class="ghost sm" data-lx="${esc(l.id)}" title="이 기록 지우기">✕</button></li>`).join('')}</ul>` : ''}
     <details class="eduForm"><summary class="primaryLink">✍️ 오늘 배운 것 기록</summary><div class="form">
-      <div class="row wrapRow"><label>가르쳐 준 사람<select id="lTeacher"><option value="">골라 주세요</option>${tNames.map((n) => `<option ${n === tDef ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="*">목록에 없는 사람</option></select><input id="lTeacherX" maxlength="20" placeholder="이름을 적어 주세요" hidden></label>
+      <div class="row wrapRow"><label id="lTBox">가르쳐 준 사람<select id="lTeacher"><option value="">골라 주세요</option>${tNames.map((n) => `<option ${n === tDef ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="*">목록에 없는 사람</option></select><input id="lTeacherX" maxlength="20" placeholder="이름을 적어 주세요" hidden></label>
         <label>날짜<input type="date" id="lDate" value="${today()}" max="${today()}"></label>
         <label>걸린 시간<select id="lMin"><option value="">선택</option>${[10, 20, 30, 40, 60, 90, 120, 180].map((m) => `<option value="${m}">${m}분</option>`).join('')}</select></label>
         <label>어디까지<select id="lStage">${L_STAGES.map((g) => `<option>${g}</option>`).join('')}</select></label></div>
-      <label>다음에 이어서 할 것 (선택)<input id="lNext" maxlength="200" placeholder="예: 러버댐 클램프 고르기부터"></label>
+      <label>다음에 이어서 볼 것, 궁금한 점 (선택)<input id="lNext" maxlength="200" placeholder="예: 대합치와 틀니 인상의 차이가 헷갈려요"></label>
       <p class="sm muted" id="lHelp"></p>
       <button class="primary" id="lSave">저장</button></div></details>
     ${other && x !== 'done' ? '<button class="sm" id="lCert">✅ 이수 인정</button>' : ''}</section>`;
   const tSel = el.querySelector('#lTeacher'), tX = el.querySelector('#lTeacherX');
-  const lS = el.querySelector('#lStage'), help = () => { el.querySelector('#lHelp').textContent = L_HELP[lS.selectedIndex]; }; lS.onchange = help; help();
+  const lS = el.querySelector('#lStage'), help = () => { const i = lS.selectedIndex; el.querySelector('#lHelp').textContent = L_HELP[i]; el.querySelector('#lTBox').hidden = i === 0; }; lS.onchange = help; help();
   tSel.onchange = () => { tX.hidden = tSel.value !== '*'; if (!tX.hidden) tX.focus(); };
   const again = () => eduFoot(id, title);
   const prs = progs.filter((p) => p.manualId === id);
@@ -4154,17 +4155,17 @@ async function eduFoot(id, title) {
       li.onclick = async (e) => { if (e.target.closest('a')) return; if (other) return toast(`${w.name}님의 기록을 보는 중이에요. 본인만 체크할 수 있어요`);
         li.classList.toggle('on'); const now = kl.filter((x) => x.classList.contains('on')).map(tx);
         try { await setDoc(doc(db, 'practice', `C_${id}__${me.uid}`), { check: true, page: id, title, uid: me.uid, name: me.name, on: now, total: kl.length, date: today() }); } catch (err) { console.warn(err); li.classList.toggle('on'); return toast('저장하지 못했어요. 다시 눌러 주세요'); }
-        if (now.length === kl.length && x !== 'done' && x !== 'ask') { const f = el.querySelector('.eduForm'); f.open = true; lS.value = L_STAGES[2]; help(); toast('모두 체크했어요. 아래에서 ‘혼자 할 수 있어요’로 저장하면 이수 확인을 요청해요'); } }; });
+        if (now.length === kl.length && x !== 'done' && x !== 'ask') { const f = el.querySelector('.eduForm'); f.open = true; lS.value = L_STAGES[2]; help(); toast('모두 체크했어요. 아래에서 ‘설명할 수 있어요’로 저장하면 이수 확인을 요청해요'); } }; });
   }
   el.querySelector('#lSave').onclick = async (e) => {
-    const teacher = tSel.value === '*' ? val('lTeacherX') : tSel.value, stage = val('lStage'), date = val('lDate') || today(); if (!teacher) return toast('가르쳐 준 사람을 골라 주세요');
+    const teacher = lS.selectedIndex === 0 ? '' : tSel.value === '*' ? val('lTeacherX') : tSel.value, stage = val('lStage'), date = val('lDate') || today(); if (!teacher && stage === L_STAGES[1]) return toast('가르쳐 준 사람을 골라 주세요');
     if (teacher === w.name) return toast('배운 사람과 가르친 사람이 같아요. 이름을 확인해 주세요');
-    const min = num(val('lMin')); if (!min) return toast('걸린 시간을 골라 주세요');
+    const min = num(val('lMin')); if (!min && teacher) return toast('걸린 시간을 골라 주세요');
     e.target.disabled = true; const ms = Date.now();
     try {
       await setDoc(doc(db, 'eduStatus', `L_${id}__${w.uid}__${ms}`), { learn: true, progId: 'L_' + id, page: id, uid: w.uid, name: w.name, title, status: '신청', date, teacher, teacherUid: staff.find((p) => p.name === teacher)?.uid || '', stage, min, next: val('lNext'), by: me.name, ms });
     } catch (err) { console.warn(err); e.target.disabled = false; return toast('저장하지 못했어요. 다시 눌러 주세요'); }
-    if (!other) { try { localStorage.setItem('eduTeacher', teacher); } catch (err) { /* 무시 */ } }
+    if (!other && teacher) { try { localStorage.setItem('eduTeacher', teacher); } catch (err) { /* 무시 */ } }
     if (stage === L_STAGES[2] && (!s || s.status === '신청')) {
       try { if (s) await deleteDoc(doc(db, 'eduStatus', s.id)); await setDoc(doc(db, 'eduStatus', `${pid}__${w.uid}`), { progId: pid, uid: w.uid, name: w.name, title, status: '확인 요청', reqDate: today(), teacher }); } catch (err) { console.warn(err); toast('기록은 됐는데 이수 확인 요청을 못 보냈어요'); return again(); }
     }
