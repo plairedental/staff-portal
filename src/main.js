@@ -1397,7 +1397,7 @@ const pState = (d, p) => {
 const pTarget = (p, cfg) => cfg?.track === 1 ? 1 : p.target;   // 경력 과정은 한 번만 통과하면 돼요
 const P_TXT = ['시작 전', '선배가 하는 것을 봤어요', '도움받아 하는 중', '혼자 하는 중', '통과'];
 const stepBar = (lv) => `<span class="tBar" aria-hidden="true">${[1, 2, 3, 4].map((i) => `<i class="${lv === 4 ? 'ok' : i <= lv ? 'on' : ''}"></i>`).join('')}</span>`;
-const R_TXT = { done: ['ok', '이수'], ask: ['wait', '확인 중'], ing: ['ing', '배우는 중'], '': ['', '읽기 전'] };
+const R_TXT = { done: ['ok', '이수'], read: ['ok', '읽었어요'], ask: ['wait', '확인 중'], ing: ['ing', '배우는 중'], '': ['', '읽기 전'] };
 async function trainPeople() {
   if (!isMentor()) return [];
   const all = await loadPeople().catch(() => []);
@@ -1445,17 +1445,17 @@ async function trainMe() {
   const now = nowRow(t, rows, cfg.start, isDone), cur = Math.min(sub?.row ?? now, rows.length - 1), r = rows[cur];
   const ps = rowProgs(progs, t, r, cur), nRead = r.must.filter((x) => lState(d, x)).length;
   const rowOk = (x, i) => x.must.every(isDone) && rowProgs(progs, t, x, i).every((p) => pState(d, p).lv === 4);
-  const hand = d.logs.find((l) => l.next && mcache.pages[l.page] && !isDone(l.page));
+  const hand = d.logs.find((l) => l.next && mcache.pages[l.page] && !isDone(l.page) && l === d.logs.find((y) => y.page === l.page));
   const nextP = ps.find((p) => { const s = pState(d, p).lv; return s > 0 && s < 4; }) || ps.find((p) => !pState(d, p).lv), nextR = r.must.find((x) => !lState(d, x));
   const next = hand ? { t: mcache.pages[hand.page].title, s: `${hand.next} <span class="muted">(${esc((hand.date || '').slice(5).replace('-', '/'))}에 남긴 메모)</span>`, a: `data-rd="${esc(hand.page)}"`, raw: 1 }
     : nextR ? { t: mcache.pages[nextR].title, s: '아직 읽지 않은 매뉴얼이에요', a: `data-rd="${esc(nextR)}"` } : nextP ? { t: nextP.title, s: '이번에 할 실습이에요', a: `data-pr="${nextP.id}"` } : null;
-  const rd = (x) => { const [c, s] = R_TXT[lState(d, x)]; return `<li><button class="tRow" data-rd="${esc(x)}"><i class="tDot ${c}"></i><span>${esc(mcache.pages[x].title)}</span><small class="${c}">${s}</small></button></li>`; };
+  const rd = (x) => { const [c, s] = R_TXT[(r.must.includes(x) ? lState : restState)(d, x)]; return `<li><button class="tRow" data-rd="${esc(x)}"><i class="tDot ${c}"></i><span>${esc(mcache.pages[x].title)}</span><small class="${c}">${s}</small></button></li>`; };
   shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>${mine ? '내 교육' : esc(w.name) + '님의 교육'}</h1></div>${whoSel(people, w)}</div>
     <section class="card tHero"><div class="row between"><div><p class="tTrk">${TRACKS[t]} · ${esc(cfg.start)} 시작 <button class="ghost sm" id="tPickB">바꾸기</button></p><h2>${rowName(t, r)}${t === 0 ? '차' : ''}, ${esc(r.title)}</h2></div>${cur !== now ? '<button class="sm" id="tNow">지금 배우는 곳으로</button>' : ''}</div>
       <ol class="tWeeks" style="--n:${rows.length}">${rows.map((x, i) => `<li><button data-wk="${i}" class="${rowOk(x, i) ? 'ok' : ''} ${i === now ? 'now' : ''} ${i === cur ? 'cur' : ''}" title="${esc(x.title)}"><i></i>${rowName(t, x)}</button></li>`).join('')}</ol>
       ${next ? `<div class="tNext"><div><b>이어서 할 것</b><br>${esc(next.t)} — ${next.raw ? next.s : esc(next.s)}</div><button class="primary" ${next.a}>이어서 하기</button></div>` : '<div class="tNext"><b>여기까지 모두 했어요. 다음 칸을 미리 봐도 좋아요.</b></div>'}</section>
     <div class="tCols"><section class="card"><h3>읽을 매뉴얼</h3><p class="muted sm">꼭 볼 ${r.must.length}쪽 중 ${nRead}쪽을 배웠어요</p><ul class="tList">${r.must.map(rd).join('')}</ul>
-        ${r.rest.length ? `<details class="tMore"><summary>시간 날 때 이어서 볼 것 ${r.rest.length}쪽</summary><ul class="tList">${r.rest.map(rd).join('')}</ul></details>` : ''}</section>
+        ${r.rest.length ? `<details class="tMore"><summary>시간 날 때 이어서 볼 것 ${r.rest.length}쪽 <small>읽으면 끝나요</small></summary><ul class="tList">${r.rest.map(rd).join('')}</ul></details>` : ''}</section>
       <section class="card"><h3>실습</h3>${ps.length ? `<p class="muted sm">보기 → 도움받아 → 혼자 → 통과</p><ul class="tList">${ps.map((p) => { const s = pState(d, p); return `<li><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${pTarget(p, d.cfg) && s.lv < 4 ? ` · 통과 ${s.pass}/${pTarget(p, d.cfg)}번` : ''}</small></span>${stepBar(s.lv)}</button></li>`; }).join('')}</ul>` : '<p class="muted">이 칸에는 따로 기록할 실습이 없어요.</p>'}
         ${r.own ? `<p class="tOwn"><b>선배와 직접 볼 것</b><br>${esc(r.own)}</p>` : ''}${r.ev ? `<p class="tEv"><b>${t === 1 ? '전과 다른지 확인할 것' : '평가'}</b><br>${esc(r.ev)}</p>` : ''}</section></div>`);
   bindWho(people); bindTrainLinks($app, { c: t });
@@ -1469,11 +1469,11 @@ async function trainCourse() {
   const inC = new Set(cs.flat().flatMap((r) => [...r.must, ...r.rest])), page = mcache.pages[COURSE]; const tmp = document.createElement('div'); tmp.innerHTML = page?.body || '';
   tmp.querySelectorAll('table a[data-pg]').forEach((a) => inC.add(a.dataset.pg));
   const miss = can.editManual() ? mPages().filter((p) => p.id !== COURSE && p.group !== '부록' && !inC.has(p.id)).sort(mSort) : [];
-  const chip = (x) => { const s = R_TXT[lState(d, x)][0]; return `<button class="tChip ${s}" data-rd="${esc(x)}">${esc(mcache.pages[x].title)}</button>`; };
+  const chip = (x, k) => { const s = R_TXT[(k === 'rest' ? restState : lState)(d, x)][0]; return `<button class="tChip ${s}" data-rd="${esc(x)}">${esc(mcache.pages[x].title)}</button>`; };
   shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>교육 과정</h1><p class="muted">${['매뉴얼을 읽은 그 주에 바로 손으로 해 봐요.', '술기를 다시 시험하지 않아요. 우리 병원과 다른 점만 확인하고, 한 번 해 보고 통과하면 끝이에요.', '신규도 경력도 같은 순서로 배워요.'][t]}</p></div>
       <div class="tSeg" role="group" aria-label="과정 고르기">${TRACKS.map((x, i) => `<button data-t="${i}" aria-pressed="${i === t}" class="${i === t ? 'on' : ''}">${x}</button>`).join('')}</div></div>
     ${miss.length ? `<div class="box warn"><p><b>과정표에 아직 없는 매뉴얼 ${miss.length}쪽</b> <small>(관리자만 보여요)</small></p><p>${miss.map((p) => `<button class="tChip" data-rd="${esc(p.id)}">${esc(p.title)}</button>`).join(' ')}</p></div>` : ''}
-    <section class="card tCourse">${rows.map((r, i) => { const ps = rowProgs(progs, t, r, i); return `<div class="tC"><b class="tW">${rowName(t, r)}</b><div class="tCm"><h3>${esc(r.title)}</h3><div class="tChips">${r.must.map(chip).join('')}</div>${r.rest.length ? `<details class="tMore"><summary>이어서 볼 것 ${r.rest.length}쪽</summary><div class="tChips">${r.rest.map(chip).join('')}</div></details>` : ''}${r.own ? `<p class="sm muted">선배와 직접: ${esc(r.own)}</p>` : ''}</div>
+    <section class="card tCourse">${rows.map((r, i) => { const ps = rowProgs(progs, t, r, i); return `<div class="tC"><b class="tW">${rowName(t, r)}</b><div class="tCm"><h3>${esc(r.title)}</h3><div class="tChips">${r.must.map((x) => chip(x)).join('')}</div>${r.rest.length ? `<details class="tMore"><summary>이어서 볼 것 ${r.rest.length}쪽</summary><div class="tChips">${r.rest.map((x) => chip(x, 'rest')).join('')}</div></details>` : ''}${r.own ? `<p class="sm muted">선배와 직접: ${esc(r.own)}</p>` : ''}</div>
         <div class="tCp">${ps.length ? `<small class="muted">실습</small><div class="tChips">${ps.map((p) => `<button class="tChip pr ${pState(d, p).lv === 4 ? 'ok' : ''}" data-pr="${p.id}">${esc(p.title)}</button>`).join('')}</div>` : ''}${r.ev ? `<small class="muted">${t === 1 ? '전과 다른지 확인할 것' : '평가'}</small><p>${esc(r.ev)}</p>` : ''}</div></div>`; }).join('')}</section>
     <div class="row"><button class="ghost" id="tDoc">교육 안내와 기록 서식 보기</button>${can.editManual() ? '<button class="ghost" id="tEdit">과정표 고치기</button>' : ''}</div>`);
   $app.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => go('train', { tab: 'course', t: +b.dataset.t }));
@@ -4120,6 +4120,9 @@ async function eduData(uid) {
   return eduSplit(a.docs.map((d) => ({ id: d.id, ...d.data() })), b.docs.map((d) => ({ id: d.id, ...d.data() })));
 }
 const lState = (d, page) => { const s = d.st['m_' + page]; if (s?.status === '수강 완료') return 'done'; if (s?.status === '확인 요청') return 'ask'; const l = d.logs.filter((x) => x.page === page); return l.some((x) => x.stage === L_STAGES[2]) ? 'ask' : l.length ? 'ing' : ''; };
+// 꼭 볼 매뉴얼은 설명할 수 있어야 이수, '이어서 볼 것'은 읽으면 끝이에요 (과정을 안 골랐으면 어느 과정에서든 꼭이면 꼭)
+const mustPage = (id, cfg) => { const cs = courseRows(); return (cfg ? [cs[cfg.track] || []] : cs).some((t) => t.some((r) => r.must.includes(id))); };
+const restState = (d, id) => { const x = lState(d, id); return x === 'ing' ? 'read' : x; };
 const lLine = (l) => `${esc((l.date || '').slice(5).replace('-', '/'))}${l.teacher ? ` · <b>${esc(l.teacher)}</b>에게` : ''}${num(l.min) ? ` · ${num(l.min)}분` : ''} · ${esc(l.stage || '')}${l.next ? `<br><span class="muted">↳ 다음에 이어서: ${esc(l.next)}</span>` : ''}`;
 // 매뉴얼 아래: 누구에게 어디까지 배웠는지 기록
 async function eduFoot(id, title) {
@@ -4131,7 +4134,7 @@ async function eduFoot(id, title) {
   let last = ''; try { last = localStorage.getItem('eduTeacher') || ''; } catch (e) { /* 무시 */ }
   // 가르쳐 준 사람: 직원 목록에서 골라요. 지난번에 고른 사람이 목록에 있으면 미리 골라 둬요
   const tNames = [...new Set([...staff.map((p) => p.name), ...(other ? [me.name] : [])].filter((n) => n && n !== w.name))], tDef = other ? me.name : last;
-  el.innerHTML = `<section class="card"><h3>🎓 ${other ? esc(w.name) + '님' : '내'} 교육 기록 ${x === 'done' ? `<small>✅ 이수 ${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>` : x === 'ask' ? '<small>⏳ 이수 확인 기다리는 중</small>' : ''}</h3>
+  el.innerHTML = `<section class="card"><h3>🎓 ${other ? esc(w.name) + '님' : '내'} 교육 기록 ${x === 'done' ? `<small>✅ 이수 ${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>` : x === 'ask' ? '<small>⏳ 이수 확인 기다리는 중</small>' : x === 'ing' && !mustPage(id, d.cfg) ? '<small>✅ 읽었어요</small>' : ''}</h3>
     ${mine.length ? `<ul>${mine.map((l) => `<li>${lLine(l)} <button class="ghost sm" data-lx="${esc(l.id)}" title="이 기록 지우기">✕</button></li>`).join('')}</ul>` : ''}
     <details class="eduForm"><summary class="primaryLink">✍️ 오늘 배운 것 기록</summary><div class="form">
       <div class="row wrapRow"><label>어디까지<select id="lStage">${L_STAGES.map((g) => `<option>${g}</option>`).join('')}</select></label><label id="lTBox">가르쳐 준 사람<select id="lTeacher"><option value="">골라 주세요</option>${tNames.map((n) => `<option ${n === tDef ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="*">목록에 없는 사람</option></select><input id="lTeacherX" maxlength="20" placeholder="이름을 적어 주세요" hidden></label>
@@ -4141,8 +4144,10 @@ async function eduFoot(id, title) {
       <p class="sm muted" id="lHelp"></p>
       <button class="primary" id="lSave">저장</button></div></details>
     ${other && x !== 'done' ? '<button class="sm" id="lCert">✅ 이수 인정</button>' : ''}</section>`;
+  const must = mustPage(id, d.cfg);
   const tSel = el.querySelector('#lTeacher'), tX = el.querySelector('#lTeacherX');
-  const lS = el.querySelector('#lStage'), help = () => { const i = lS.selectedIndex; el.querySelector('#lHelp').textContent = L_HELP[i]; el.querySelector('#lTBox').hidden = i === 0; }; lS.onchange = help; help();
+  const lS = el.querySelector('#lStage'), help = () => { const i = lS.selectedIndex; const heard = mine.some((l) => l.stage === L_STAGES[1] && l.date === today());
+    el.querySelector('#lHelp').textContent = !must && i === 0 ? '이 매뉴얼은 읽으면 끝나요. 이수 확인을 받지 않아도 돼요.' : i === 2 && heard && d.cfg?.track !== 1 ? '오늘 설명을 들었네요. 하루 이틀 뒤에 안 보고 말해 보면 더 오래 기억나요. 저장하면 팀장님께 이수 확인을 요청해요.' : L_HELP[i]; el.querySelector('#lTBox').hidden = i === 0; }; lS.onchange = help; help();
   tSel.onchange = () => { tX.hidden = tSel.value !== '*'; if (!tX.hidden) tX.focus(); };
   const again = () => eduFoot(id, title);
   const prs = progs.filter((p) => p.manualId === id);
@@ -4188,7 +4193,7 @@ function bindChecks(root, pid) {
   const lis = [...root.querySelectorAll('ul.check > li')];
   const headOf = (ul) => { let e = ul; while (e && e !== root) { let h = e.previousElementSibling; while (h) { if (/^H[1-4]$/.test(h.tagName)) return h.textContent; h = h.previousElementSibling; } e = e.parentElement; } return ''; };
   // '실습 확인' 칸은 직원별로 계속 저장해요 (아침·마감 같은 매일 체크는 하루만)
-  const keep = isCommon() ? [] : lis.filter((li) => !li.closest('details') && /실습 확인/.test(headOf(li.parentElement)));
+  const keep = isCommon() ? [] : lis.filter((li) => !li.closest('details') && /(실습|이해) 확인/.test(headOf(li.parentElement)));
   keep.forEach((li) => li.classList.add('keep'));
   lis.forEach((li, i) => {
     if (keep.includes(li)) return;
