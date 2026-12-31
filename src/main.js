@@ -1394,6 +1394,7 @@ const pState = (d, p) => {
   if (d.st[p.id]?.status === '수강 완료') return { lv: 4, pass, n: rr.length };
   return { lv: rr.reduce((a, r) => Math.max(a, (P_STAGES.indexOf(r.stage) + 1) || 2), 0), pass, n: rr.length };
 };
+const pTarget = (p, cfg) => cfg?.track === 1 ? 1 : p.target;   // 경력 과정은 한 번만 통과하면 돼요
 const P_TXT = ['시작 전', '선배가 하는 것을 봤어요', '도움받아 하는 중', '혼자 하는 중', '통과'];
 const stepBar = (lv) => `<span class="tBar" aria-hidden="true">${[1, 2, 3, 4].map((i) => `<i class="${lv === 4 ? 'ok' : i <= lv ? 'on' : ''}"></i>`).join('')}</span>`;
 const R_TXT = { done: ['ok', '이수'], ask: ['wait', '확인 중'], ing: ['ing', '배우는 중'], '': ['', '읽기 전'] };
@@ -1455,7 +1456,7 @@ async function trainMe() {
       ${next ? `<div class="tNext"><div><b>이어서 할 것</b><br>${esc(next.t)} — ${next.raw ? next.s : esc(next.s)}</div><button class="primary" ${next.a}>이어서 하기</button></div>` : '<div class="tNext"><b>여기까지 모두 했어요. 다음 칸을 미리 봐도 좋아요.</b></div>'}</section>
     <div class="tCols"><section class="card"><h3>읽을 매뉴얼</h3><p class="muted sm">꼭 볼 ${r.must.length}쪽 중 ${nRead}쪽을 배웠어요</p><ul class="tList">${r.must.map(rd).join('')}</ul>
         ${r.rest.length ? `<details class="tMore"><summary>시간 날 때 이어서 볼 것 ${r.rest.length}쪽</summary><ul class="tList">${r.rest.map(rd).join('')}</ul></details>` : ''}</section>
-      <section class="card"><h3>실습</h3>${ps.length ? `<p class="muted sm">보기 → 도움받아 → 혼자 → 통과</p><ul class="tList">${ps.map((p) => { const s = pState(d, p); return `<li><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${p.target && s.lv < 4 ? ` · 통과 ${s.pass}/${p.target}번` : ''}</small></span>${stepBar(s.lv)}</button></li>`; }).join('')}</ul>` : '<p class="muted">이 칸에는 따로 기록할 실습이 없어요.</p>'}
+      <section class="card"><h3>실습</h3>${ps.length ? `<p class="muted sm">보기 → 도움받아 → 혼자 → 통과</p><ul class="tList">${ps.map((p) => { const s = pState(d, p); return `<li><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${pTarget(p, d.cfg) && s.lv < 4 ? ` · 통과 ${s.pass}/${pTarget(p, d.cfg)}번` : ''}</small></span>${stepBar(s.lv)}</button></li>`; }).join('')}</ul>` : '<p class="muted">이 칸에는 따로 기록할 실습이 없어요.</p>'}
         ${r.own ? `<p class="tOwn"><b>선배와 직접 볼 것</b><br>${esc(r.own)}</p>` : ''}${r.ev ? `<p class="tEv"><b>${t === 1 ? '전과 다른지 확인할 것' : '평가'}</b><br>${esc(r.ev)}</p>` : ''}</section></div>`);
   bindWho(people); bindTrainLinks($app, { c: t });
   $app.querySelectorAll('[data-wk]').forEach((b) => b.onclick = () => go('train', { tab: 'me', row: +b.dataset.wk }));
@@ -1485,7 +1486,7 @@ async function trainPrac() {
   const grps = [...new Set(progs.map((p) => p.grp || p.category || '기타'))], ok = progs.filter((p) => pState(d, p).lv === 4).length;
   shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>실습</h1><p class="muted">${progs.length}가지 중 ${ok}가지를 통과했어요. 이름을 누르면 방법과 기록이 나와요.</p></div><div class="row">${whoSel(people, w)}${isBoss() ? '<button class="primary" id="pAdd">+ 실습 추가</button>' : ''}</div></div>
     <div class="tGrid">${grps.map((g) => { const l = progs.filter((p) => (p.grp || p.category || '기타') === g); return `<section class="card"><div class="row between"><h3>${esc(g)}</h3><small class="muted">${l.length}가지</small></div><ul class="tList">${l.map((p) => { const s = pState(d, p);
-      return `<li class="tPl"><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${p.target && s.lv < 4 ? ` · 통과 ${s.pass}/${p.target}번` : ''}${p.wks?.length ? ` · 신규 ${p.wks[0]}주` : ''}</small></span>${stepBar(s.lv)}</button>${isBoss() ? `<button class="ghost sm" data-pe="${p.id}" aria-label="${esc(p.title)} 고치기">✏️</button>` : ''}</li>`; }).join('')}</ul></section>`; }).join('')}</div>`);
+      return `<li class="tPl"><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${pTarget(p, d.cfg) && s.lv < 4 ? ` · 통과 ${s.pass}/${pTarget(p, d.cfg)}번` : ''}${p.wks?.length ? ` · 신규 ${p.wks[0]}주` : ''}</small></span>${stepBar(s.lv)}</button>${isBoss() ? `<button class="ghost sm" data-pe="${p.id}" aria-label="${esc(p.title)} 고치기">✏️</button>` : ''}</li>`; }).join('')}</ul></section>`; }).join('')}</div>`);
   bindWho(people); bindTrainLinks($app);
   document.getElementById('pAdd')?.addEventListener('click', () => progEdit(null, progs));
   $app.querySelectorAll('[data-pe]').forEach((b) => b.onclick = () => progEdit(progs.find((p) => p.id === b.dataset.pe), progs));
@@ -1547,6 +1548,7 @@ async function renderPractice() {
   const [pd, rs, people, sd] = await Promise.all([getDoc(doc(db, 'eduPrograms', pid)), getDocs(query(collection(db, 'practice'), where('uid', '==', who))), mentor ? loadPeople() : Promise.resolve([]), getDoc(doc(db, 'eduStatus', `${pid}__${who}`))]);
   if (!pd.exists()) return go('train', { tab: 'prac' });
   const p = { id: pd.id, ...pd.data() };
+  const cfg = await getDoc(doc(db, 'eduStatus', `T__${who}`)).then((x) => (x.exists() ? x.data() : null)).catch(() => null); p.target = pTarget(p, cfg);
   await loadManual();
   const status = sd.exists() ? sd.data() : null;
   const all = rs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => r.progId === pid).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.n || 0) - (a.n || 0));
