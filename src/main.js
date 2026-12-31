@@ -4209,6 +4209,7 @@ async function renderManualPage(id) {
   glossify(root);
   // 본문 속 다른 매뉴얼 페이지 링크 (예: 레진 수복 공통 기준)
   bindMlinks(root, id);
+  bindSpots(root);
   if (id === COURSE) courseMarks(root); else if (!special && !isCommon()) eduFoot(id, p.title);
   document.getElementById('edit')?.addEventListener('click', () => go('manual', { edit: id }));
   document.getElementById('note')?.addEventListener('click', () => go('manual', { tab: 'notes', write: id }));
@@ -4218,6 +4219,35 @@ async function renderManualPage(id) {
     const mine = logs.filter((l) => l.pageId === id && l.status === 'applied');
     document.getElementById('plog').innerHTML = mine.map((l) => `<div class="logRow"><b>${dstr(l.at)}</b> ${esc(l.summary)}${l.basis ? ` <span class="cite2">(근거: ${esc(l.basis)})</span>` : ''} <span class="muted">· ${esc(l.by || '')}</span></div>`).join('') || '아직 기록이 없어요.';
   }
+}
+
+// 지도 번호 누르기: <figure data-spots="1:73.9,19.2;2:…"> 의 번호를 누르면 표에서 첫 칸이 같은 줄로 이동해요 (표를 고쳐도 번호만 같으면 계속 연결돼요)
+function bindSpots(root) {
+  root.querySelectorAll('figure[data-spots]').forEach((fig) => {
+    const img = fig.querySelector('img'); if (!img) return;
+    const rows = {};
+    root.querySelectorAll('table tr').forEach((tr) => { const k = tr.querySelector('td')?.textContent.trim(); if (k && !rows[k]) rows[k] = tr; });
+    const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    const flash = (el) => { root.querySelectorAll('.spOn').forEach((x) => x.classList.remove('spOn')); void el.offsetWidth; el.classList.add('spOn'); };
+    const wrap = document.createElement('div'), box = document.createElement('div');
+    wrap.className = 'spWrap'; box.className = 'spBox'; img.before(wrap); wrap.append(box); box.append(img);
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'spBack'; back.textContent = '↑ 지도로'; back.hidden = true; root.append(back);
+    let last = null;
+    const toMap = (sp) => { fig.scrollIntoView({ block: 'center', behavior: smooth }); if (sp) { wrap.scrollLeft = sp.offsetLeft - wrap.clientWidth / 2; flash(sp); } back.hidden = true; };
+    back.onclick = () => toMap(last);
+    fig.dataset.spots.split(';').forEach((t) => {
+      const [k, pos] = t.split(':'); const [x, y] = (pos || '').split(',').map(Number); const tr = rows[(k || '').trim()];
+      if (!tr || !(x >= 0) || !(y >= 0)) return;
+      const sp = document.createElement('button');
+      sp.type = 'button'; sp.className = 'spot'; sp.style.left = x + '%'; sp.style.top = y + '%';
+      sp.setAttribute('aria-label', `${k} 자리에 있는 것 보기`); sp.title = `${k} → 표에서 보기`;
+      sp.onclick = (e) => { e.stopPropagation(); last = sp; tr.scrollIntoView({ block: 'center', behavior: smooth }); flash(tr); back.hidden = false; };
+      box.append(sp);
+      const td = tr.querySelector('td'); td.classList.add('spNo'); td.title = '지도에서 자리 보기';
+      td.onclick = () => { last = sp; toMap(sp); };
+    });
+  });
 }
 
 // ---------- 편집기 ----------
