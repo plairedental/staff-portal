@@ -4105,6 +4105,7 @@ function bindVideos(root) {
 const COURSE = 'd-15';
 // 배운 기록(인계용): eduStatus/{'L_'+매뉴얼}__{uid}__{시각} = {learn:true, progId:'L_'+매뉴얼, page, uid, name, title, date, teacher, stage, next, by}
 // status는 보안 규칙 때문에 '신청'으로 두지만, 신청 목록·할 일 숫자에서는 learn 기록을 빼요
+const L_HELP = ['설명을 듣거나 선배가 하는 것을 봤어요. 다음에는 직접 해 볼 차례예요.', '선배가 옆에서 도와줘서 해 봤어요. 아직 혼자 맡기지는 않아요.', '도움 없이 할 수 있어요. 저장하면 팀장님께 이수 확인을 요청해요.'];
 const L_STAGES = ['보면서 배웠어요', '도움받아 해 봤어요', '혼자 할 수 있어요'];
 let eduWho = null;   // 멘토가 보고 있는 직원 {uid, name}. 없으면 나
 const eduMe = () => (isMentor() && eduWho?.by === me.uid && eduWho) || { uid: me.uid, name: me.name };
@@ -4127,17 +4128,22 @@ async function eduFoot(id, title) {
   if (!el.isConnected) return;
   const s = d.st[pid], mine = d.logs.filter((l) => l.page === id), x = lState(d, id);
   let last = ''; try { last = localStorage.getItem('eduTeacher') || ''; } catch (e) { /* 무시 */ }
+  // 가르쳐 준 사람: 직원 목록에서 골라요. 지난번에 고른 사람이 목록에 있으면 미리 골라 둬요
+  const tNames = [...new Set([...staff.map((p) => p.name), ...(other ? [me.name] : [])].filter((n) => n && n !== w.name))], tDef = other ? me.name : last;
   el.innerHTML = `<section class="card"><h3>🎓 ${other ? esc(w.name) + '님' : '내'} 교육 기록 ${x === 'done' ? `<small>✅ 이수 ${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>` : x === 'ask' ? '<small>⏳ 이수 확인 기다리는 중</small>' : ''}</h3>
     ${mine.length ? `<ul>${mine.map((l) => `<li>${lLine(l)} <button class="ghost sm" data-lx="${esc(l.id)}" title="이 기록 지우기">✕</button></li>`).join('')}</ul>` : ''}
     <details class="eduForm"><summary class="primaryLink">✍️ 오늘 배운 것 기록</summary><div class="form">
-      <div class="row wrapRow"><label>가르쳐 준 사람<input id="lTeacher" list="lNames" autocomplete="off" placeholder="이름을 고르거나 적어 주세요" value="${esc(other ? me.name : last)}"><datalist id="lNames">${[...new Set(staff.map((p) => p.name).filter((n) => n && n !== w.name))].map((n) => `<option value="${esc(n)}">`).join('')}</datalist></label>
+      <div class="row wrapRow"><label>가르쳐 준 사람<select id="lTeacher"><option value="">골라 주세요</option>${tNames.map((n) => `<option ${n === tDef ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="*">목록에 없는 사람</option></select><input id="lTeacherX" maxlength="20" placeholder="이름을 적어 주세요" hidden></label>
         <label>날짜<input type="date" id="lDate" value="${today()}" max="${today()}"></label>
         <label>걸린 시간<select id="lMin"><option value="">선택</option>${[10, 20, 30, 40, 60, 90, 120, 180].map((m) => `<option value="${m}">${m}분</option>`).join('')}</select></label>
         <label>어디까지<select id="lStage">${L_STAGES.map((g) => `<option>${g}</option>`).join('')}</select></label></div>
       <label>다음에 이어서 할 것 (선택)<input id="lNext" maxlength="200" placeholder="예: 러버댐 클램프 고르기부터"></label>
-      <p class="sm muted">‘혼자 할 수 있어요’로 저장하면 팀장님께 이수 확인도 같이 요청돼요.</p>
+      <p class="sm muted" id="lHelp"></p>
       <button class="primary" id="lSave">저장</button></div></details>
     ${other && x !== 'done' ? '<button class="sm" id="lCert">✅ 이수 인정</button>' : ''}</section>`;
+  const tSel = el.querySelector('#lTeacher'), tX = el.querySelector('#lTeacherX');
+  const lS = el.querySelector('#lStage'), help = () => { el.querySelector('#lHelp').textContent = L_HELP[lS.selectedIndex]; }; lS.onchange = help; help();
+  tSel.onchange = () => { tX.hidden = tSel.value !== '*'; if (!tX.hidden) tX.focus(); };
   const again = () => eduFoot(id, title);
   const prs = progs.filter((p) => p.manualId === id);
   if (prs.length) { el.querySelector('section h3').insertAdjacentHTML('afterend', `<div class="tFoot"><b>이 매뉴얼의 실습</b>${prs.map((p) => `<button class="sm" data-pr="${p.id}">🧤 ${esc(p.title)} <small>${P_TXT[pState(d, p).lv]}</small></button>`).join('')}</div>`); bindTrainLinks(el); }
@@ -4148,10 +4154,10 @@ async function eduFoot(id, title) {
       li.onclick = async (e) => { if (e.target.closest('a')) return; if (other) return toast(`${w.name}님의 기록을 보는 중이에요. 본인만 체크할 수 있어요`);
         li.classList.toggle('on'); const now = kl.filter((x) => x.classList.contains('on')).map(tx);
         try { await setDoc(doc(db, 'practice', `C_${id}__${me.uid}`), { check: true, page: id, title, uid: me.uid, name: me.name, on: now, total: kl.length, date: today() }); } catch (err) { console.warn(err); li.classList.toggle('on'); return toast('저장하지 못했어요. 다시 눌러 주세요'); }
-        if (now.length === kl.length && x !== 'done' && x !== 'ask') { const f = el.querySelector('.eduForm'); f.open = true; el.querySelector('#lStage').value = L_STAGES[2]; toast('모두 체크했어요. 아래에서 ‘혼자 할 수 있어요’로 저장하면 이수 확인을 요청해요'); } }; });
+        if (now.length === kl.length && x !== 'done' && x !== 'ask') { const f = el.querySelector('.eduForm'); f.open = true; lS.value = L_STAGES[2]; help(); toast('모두 체크했어요. 아래에서 ‘혼자 할 수 있어요’로 저장하면 이수 확인을 요청해요'); } }; });
   }
   el.querySelector('#lSave').onclick = async (e) => {
-    const teacher = val('lTeacher'), stage = val('lStage'), date = val('lDate') || today(); if (!teacher) return toast('가르쳐 준 사람 이름을 적어 주세요');
+    const teacher = tSel.value === '*' ? val('lTeacherX') : tSel.value, stage = val('lStage'), date = val('lDate') || today(); if (!teacher) return toast('가르쳐 준 사람을 골라 주세요');
     if (teacher === w.name) return toast('배운 사람과 가르친 사람이 같아요. 이름을 확인해 주세요');
     const min = num(val('lMin')); if (!min) return toast('걸린 시간을 골라 주세요');
     e.target.disabled = true; const ms = Date.now();
