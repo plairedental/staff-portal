@@ -394,6 +394,23 @@ function goKey(key) {
   go(key);
 }
 
+// 메뉴를 눌러 화면을 다시 그려도 왼쪽 목차는 보던 자리에 그대로 둬요 (누른 항목이 같은 높이에 남아요)
+const sideItem = (a, key) => [...a.querySelectorAll('[data-k]')].find((b) => b.dataset.k === key && b.offsetParent && !b.closest('#mresult'));
+function sideSpot(key, c) {
+  const a = $app.querySelector('aside.side'); if (!a || a.dataset.c !== c) return null;
+  const b = sideItem(a, key);
+  return { top: a.scrollTop, left: a.scrollLeft, y: b ? b.getBoundingClientRect().top - a.getBoundingClientRect().top : null, same: a.dataset.key === key };
+}
+function keepSide(key, k) {
+  const a = $app.querySelector('aside.side'); if (!a) return;
+  if (k) { a.scrollTop = k.top; a.scrollLeft = k.left; }
+  const b = sideItem(a, key); if (!b) return;
+  const y = () => b.getBoundingClientRect().top - a.getBoundingClientRect().top;
+  if (k && k.y !== null) a.scrollTop += y() - k.y;
+  // 본문 링크나 검색으로 옮겨 왔는데 목차에서 안 보이면 그때만 보이는 곳으로
+  if (!k?.same && (y() < 0 || y() + b.offsetHeight > a.clientHeight)) a.scrollTop += y() - a.clientHeight / 3;
+}
+
 function shell(content) {
   const cats = categories();
   const key = curKey();
@@ -401,6 +418,7 @@ function shell(content) {
   if (hit) lastCat = hit.key;
   const cat = hit || cats.find((c) => c.key === lastCat) || cats[0];
   const btn = ([k, t, i]) => `<button data-k="${k}" class="${key === k ? 'on' : ''}"><i>${i}</i>${t}</button>`;
+  const keep = sideSpot(key, cat.key);
   $app.innerHTML = `
     <header class="top">
       <a href="#" id="home" class="homeLink">${brand('small')}</a>
@@ -412,7 +430,7 @@ function shell(content) {
       </div>
     </header>
     <div class="body">
-      <aside class="side ${cat.key === 'manual' ? 'mcat' : ''}">
+      <aside class="side ${cat.key === 'manual' ? 'mcat' : ''}" data-c="${cat.key}" data-key="${esc(key)}">
         <div class="sideTop">
           <div class="sideTitle">${cat.icon} ${cat.label}</div>
           ${cat.items.map((i) => { const n = { 'm:log': mcache?.pending, mymeet: !canMeetAny() && meetPending, meet1: canMeetAny() && meetPending, notice: noticeUnread, log: taskMine }[i[0]]; return (n ? btn(i).replace('</button>', ` <span class="badgeN">${n}</span></button>`) : btn(i)) + (cat.key === 'work' && i[0] === 'org' ? '<hr class="sideSep">' : ''); }).join('')}
@@ -429,6 +447,7 @@ function shell(content) {
   $app.querySelectorAll('aside [data-k]').forEach((b) => b.onclick = () => goKey(b.dataset.k));
   document.getElementById('setBtn')?.addEventListener('click', () => go('settings'));
   if (cat.key === 'manual') bindManualSide();
+  keepSide(key, keep);
   document.getElementById('home').onclick = (e) => { e.preventDefault(); go('home'); };
   document.getElementById('me').onclick = (e) => { e.preventDefault(); go('my'); };
   document.getElementById('out').onclick = async () => { await disablePush().catch(() => null); idb.clear(); mcache = null; signOut(auth); };
