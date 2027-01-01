@@ -1364,3 +1364,18 @@ tr.spOn > td { animation: spRow 3s ease-out; } .spot.spOn { animation: spDot 1s 
 .eduForm .wrapRow label[hidden] { display: none; }
 .tSelfC { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .7rem; } .tSelfC > div { flex: 1 1 260px; } .tSelfC.need { background: #edf2fa; border-color: #b9cbe6; } .tMeet { margin-top: .9rem; padding: .8rem 1rem; border-radius: 10px; background: #f3eefb; } .tMeet p { margin: .1rem 0 .5rem; }
 .tCnt { font-weight: 700; margin: 0 0 .8rem; } .tSk { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem .8rem; padding: .6rem 0; border-top: 1px solid var(--line); } .tSk b { flex: 1 1 130px; } .tSeg3 { display: flex; gap: .3rem; } .tSeg3 button { padding: .4rem .6rem; min-height: 40px; font-size: .86rem; } .tSeg3 .on { color: #fff; font-weight: 700; } .tSeg3 .v0 { background: #8a5a14; border-color: #8a5a14; } .tSeg3 .v1 { background: #2b5aa6; border-color: #2b5aa6; } .tSeg3 .v2 { background: #1e6b52; border-color: #1e6b52; } .tSave { margin-top: 1rem; }
+
+/* 배움 3단계 */
+.lvBar{position:sticky;top:0;z-index:3;background:var(--card,#fff);padding:8px 0 4px;margin-bottom:14px;border-bottom:1px solid #e3e8ec}
+.lvBtns{display:flex;gap:6px;flex-wrap:wrap}
+.lvBtns button{border:1px solid #d5dde3;background:#fff;color:#33424e;border-radius:999px;padding:7px 14px;font-weight:600}
+.lvBtns button.on[data-lv="1"]{background:#dff3e6;border-color:#4b9c6d;color:#1e5d3a}
+.lvBtns button.on[data-lv="2"]{background:#dcebfb;border-color:#4a86c5;color:#1c4f86}
+.lvBtns button.on[data-lv="3"]{background:#ece3fa;border-color:#8a65c4;color:#553088}
+.lvBar p{margin:6px 2px 4px}
+.mdoc details.lv2{border-left:5px solid #4a86c5}
+.mdoc details.lv3{border-left:5px solid #8a65c4}
+.mdoc details.lv2>summary,.mdoc details.lv3>summary{font-size:1.06em;font-weight:700}
+.askRow{padding:10px 0;border-bottom:1px solid #edf0f2}
+.askRow textarea{width:100%;margin-top:6px;field-sizing:content;min-height:40px}
+.askQ a{margin-left:6px}

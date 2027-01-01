@@ -334,6 +334,7 @@ function categories() {
     ], admin: [
       ['m:new', '새 매뉴얼 페이지', '✏️', '새 페이지를 직접 써요.', can.editManual],
       ['m:log', '매뉴얼 업데이트', '🔄', '언제 무엇이 바뀌었는지 보고 수정 제안을 검토해요.', can.editManual],
+      ['m:ask', '원장님 확인 목록', '❓', '아직 정하지 않은 것을 모아 보고 답을 적어요.', can.editManual],
       ['m:admin', '목차·가져오기', '🗂️', '목차 순서를 바꾸고 매뉴얼 파일을 가져와요.', can.editManual],
       ['m:gloss', '용어 설명', '📚', '기본기구·레진카처럼 묶음 이름을 누르면 구성품이 보이게 해요.', can.editManual]
     ] },
@@ -3933,7 +3934,7 @@ async function applyRosterRows(rows) {
 // notes: 직원 성찰노트 · manualReqs: 개선 요청
 let mcache = null;            // { pages:{id:page}, tree, pending }
 const mimg = {};              // 이미지 캐시 id → dataURL
-const MTABS = { check: '진료 준비 체크리스트', notes: '직원 성찰노트', log: '매뉴얼 업데이트', req: '개선 요청', admin: '목차·가져오기' };
+const MTABS = { check: '진료 준비 체크리스트', notes: '직원 성찰노트', log: '매뉴얼 업데이트', ask: '원장님 확인 목록', req: '개선 요청', admin: '목차·가져오기' };
 const REQ_ST = ['접수', '검토 중', '반영', '보류'];
 const today = () => ymd(new Date());
 const dstr = (t) => (t?.toDate ? ymd(t.toDate()) : t?.__ts ? ymd(new Date(t.__ts)) : typeof t === 'string' ? t : '');
@@ -4336,6 +4337,49 @@ function bindChecks(root, pid) {
   return lis.length;
 }
 
+// ---------- 배움 3단계 (기본 업무 · 진료의 이해 · 숙련자) ----------
+// 본문의 <details class="mtog lv2|lv3"> 를 단계 버튼으로 한꺼번에 펴고 접어요
+const LVS = [['1', '🟢 기본 업무', '무엇을 해야 하나요? — 처음 배우거나, 진료 직전에 빨리 볼 때'], ['2', '🔵 진료의 이해', '왜 그렇게 하나요? — 혼자 해낼 수 있게 되고 싶을 때'], ['3', '🟣 숙련자', '어떻게 더 잘할까요? — 더 잘하고 싶을 때, 가르칠 때']];
+function levelBar(root) {
+  const ds = [...root.querySelectorAll('details.lv2, details.lv3')];
+  if (!ds.length) return;
+  let cur = '1';
+  try { cur = localStorage.getItem('mLv') || '1'; } catch (e) { /* 저장 안 됨 */ }
+  const bar = document.createElement('div'); bar.className = 'lvBar';
+  bar.innerHTML = `<div class="lvBtns">${LVS.map((l) => `<button type="button" data-lv="${l[0]}">${l[1]}</button>`).join('')}</div><p class="muted sm"></p>`;
+  const show = (v) => {
+    bar.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.lv === v));
+    bar.querySelector('p').textContent = LVS.find((l) => l[0] === v)[2];
+    ds.forEach((d) => { d.open = d.classList.contains('lv2') ? v >= '2' : v >= '3'; });
+  };
+  bar.querySelectorAll('button').forEach((b) => b.onclick = () => { show(b.dataset.lv); try { localStorage.setItem('mLv', b.dataset.lv); } catch (e) { /* 저장 안 됨 */ } });
+  root.prepend(bar); show(LVS.some((l) => l[0] === cur) ? cur : '1');
+}
+
+// ---------- 원장님 확인 목록: 본문에서 떼어 낸 '확인 필요' 모음 (manualMeta/askList, 답은 manualMeta/askAns) ----------
+async function renderAsk() {
+  const [l, a] = await Promise.all([getDoc(doc(db, 'manualMeta', 'askList')), getDoc(doc(db, 'manualMeta', 'askAns'))]);
+  const d = l.exists() ? l.data() : {}, ans = a.exists() ? a.data().a || {} : {}, top = d.top || [];
+  const rows = (d.items || []).flatMap((x) => x.items.map((q, i) => ({ k: x.id + '_' + i, id: x.id, title: x.title, group: x.group, q })));
+  const done = () => rows.filter((r) => ans[r.k]?.t).length;
+  const row = (r) => `<div class="askRow"><div class="askQ">${esc(r.q)} <a href="#" class="sm" data-pg="${esc(r.id)}">${esc(mcache.pages[r.id]?.title || r.title)}</a></div>
+    <textarea rows="1" data-a="${esc(r.k)}" placeholder="여기에 답을 적으면 저절로 저장돼요">${esc(ans[r.k]?.t || '')}</textarea></div>`;
+  const sec = (t, rs, open) => rs.length ? `<details class="mtog" ${open ? 'open' : ''}><summary>${esc(t)} <small class="muted">${rs.length}개</small></summary>${rs.map(row).join('')}</details>` : '';
+  const gs = [...new Set(rows.map((r) => r.group))];
+  const tops = top.map((k) => rows.find((r) => r.k === k)).filter(Boolean);
+  shell(`<div class="crumb">원내매뉴얼</div><h1>❓ 원장님 확인 목록</h1>
+    <p class="muted">본문에 있던 “확인 필요”를 여기로 모았어요. 직원 화면에는 보이지 않아요. <b id="askN"></b></p>
+    <section class="card">${sec('🔴 먼저 정하면 좋은 것 — 안전 · 청구', tops, true)}${gs.map((g) => sec(g, rows.filter((r) => r.group === g && !top.includes(r.k)), false)).join('')}</section>`);
+  const cnt = () => { document.getElementById('askN').textContent = `${rows.length}개 중 ${done()}개 적음`; };
+  cnt();
+  $app.querySelectorAll('[data-pg]').forEach((x) => x.onclick = (e) => { e.preventDefault(); go('manual', { id: x.dataset.pg }); });
+  $app.querySelectorAll('[data-a]').forEach((t) => t.onchange = async () => {
+    const v = { t: t.value.trim(), at: today(), by: me.name };
+    await setDoc(doc(db, 'manualMeta', 'askAns'), { a: { [t.dataset.a]: v } }, { merge: true });
+    ans[t.dataset.a] = v; cnt(); toast('저장했어요');
+  });
+}
+
 async function renderManual() {
   await loadManual();
   if (sub?.edit !== undefined) return renderManualEdit(sub.edit);
@@ -4344,6 +4388,7 @@ async function renderManual() {
   if (t === 'notes') return renderNotes();
   if (t === 'log') return can.editManual() ? renderMLog() : go('manual');
   if (t === 'req') return renderReqs();
+  if (t === 'ask' && can.editManual()) return renderAsk();
   if (t === 'admin' && can.editManual()) return renderMAdmin();
   if (t === 'gloss' && can.editManual()) return renderGloss();
   return renderManualPage('_home');
@@ -4383,6 +4428,7 @@ async function renderManualPage(id) {
   const root = document.getElementById('mdoc');
   const n = bindChecks(root, id);
   if (n) { const pr = document.querySelector('.chkProg'); pr.textContent = ` · 체크 ${root.querySelectorAll('ul.check > li.on').length} / ${n} 완료`; root.classList.add('hasChk'); }
+  levelBar(root);
   wrapTables(root); bindLightbox(root); bindVideos(root);
   hydrateImages(root);
   glossify(root);
