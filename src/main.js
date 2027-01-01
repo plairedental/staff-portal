@@ -801,10 +801,11 @@ async function renderMy() {
 
 // ---------- 인사관리 ----------
 // 보직: 면담 양식을 고르는 기준
+const JOBS = ['치과의사', '치과위생사', '간호사', '간호조무사', '코디네이터', '소독사'];
 const POSTS = ['진료팀 팀장', '진료팀 팀원', '고객지원팀 데스크', '고객지원팀 코디네이터', '진료지원팀', '총괄실장'];
 const monthsSince = (d) => { if (!d) return 0; const h = parseD(d), t = new Date(); let m = (t.getFullYear() - h.getFullYear()) * 12 + t.getMonth() - h.getMonth(); if (t.getDate() < h.getDate()) m--; return Math.max(0, m); };
-// 총 경력(개월) = 입사 전 경력 + 우리 치과 근속
-const careerMonths = (p) => num(p?.careerPrior) + monthsSince(p?.hireDate);
+// 총 경력(개월) = 면허 취득일부터 오늘까지 − 쉰 기간. 면허일이 없으면 입사 전 경력 + 우리 치과 근속
+const careerMonths = (p) => (p?.licenseDate ? Math.max(0, monthsSince(p.licenseDate) - num(p.careerGap)) : num(p?.careerPrior) + monthsSince(p?.hireDate));
 const ymStr = (m) => (m >= 12 ? `${Math.floor(m / 12)}년${m % 12 ? ' ' + (m % 12) + '개월' : ''}` : `${m}개월`);
 // 보직을 안 적었으면 역할·팀으로 짐작
 const postOf = (p) => p?.post || (p?.role === 'chief' ? '총괄실장' : p?.role === 'leader' ? '진료팀 팀장' : /데스크|고객/.test((p?.team || '') + (p?.dept || '')) ? '고객지원팀 데스크' : /지원/.test(p?.team || '') ? '진료지원팀' : '진료팀 팀원');
@@ -885,7 +886,7 @@ async function renderHr() {
         ${shown.map((p) => `<tr>
           <td><a href="#" data-p="${p.uid}"><b>${esc(p.name)}</b></a></td>
           <td>${esc(p.job || '-')}</td><td>${esc(p.team || '-')}</td><td><span class="tag">${ROLES[p.role] || '직원'}</span></td>
-          <td>${p.hireDate || '<span class="muted">-</span>'}</td><td>${tenure(p.hireDate)}</td><td>${p.hireDate || p.careerPrior ? ymStr(careerMonths(p)) : '<span class="muted">-</span>'}</td>${me.role === 'admin' ? `<td class="num nowrap">${salCell(p)}</td>` : ''}
+          <td>${p.hireDate || '<span class="muted">-</span>'}</td><td>${tenure(p.hireDate)}</td><td>${p.hireDate || p.careerPrior || p.licenseDate ? ymStr(careerMonths(p)) : '<span class="muted">-</span>'}</td>${me.role === 'admin' ? `<td class="num nowrap">${salCell(p)}</td>` : ''}
           <td>${p.status === 'roster' ? '<span class="tag gray">미가입</span>' : ''}${(p.work && p.work !== '재직') ? ` <span class="tag gray">${esc(p.work)}</span>` : ''}</td>
           ${can.editHr() ? `<td class="nowrap"><button data-p="${p.uid}" class="ghost sm">✏️ 수정</button>${p.uid !== me.uid ? `<button data-delp="${p.uid}" class="ghost sm danger">🗑️ 삭제</button>` : ''}</td>` : ''}
         </tr>`).join('') || '<tr><td colspan="8" class="muted">아직 직원이 없어요.</td></tr>'}
@@ -947,7 +948,7 @@ async function renderHr() {
 
 // 미리 입력한 명부(r)를 가입한 계정(p)에 연결: 정보·급여·근무표를 옮기고 명부는 지움
 async function linkRoster(r, p) {
-  const keep = ['name', 'job', 'dept', 'team', 'role', 'hireDate', 'work', 'annualAdjust', 'post', 'careerPrior'];
+  const keep = ['name', 'job', 'dept', 'team', 'role', 'hireDate', 'work', 'annualAdjust', 'post', 'careerPrior', 'licenseDate', 'careerGap'];
   const data = { status: 'active', phone: r.phone || p.phone || '' };
   keep.forEach((k) => { if (r[k] !== undefined && r[k] !== '') data[k] = r[k]; });
   data.role ||= 'staff'; data.work ||= '재직';
@@ -1003,7 +1004,11 @@ async function renderPerson(uid) {
   let sal = {};
   let pv = {};
   if (!isNew) { const s = await getDoc(doc(db, 'salaries', uid)); sal = s.exists() ? s.data() : {}; pv = await loadPriv(uid); }
-  const tmP = {}; ((await loadOrg()).groups || []).forEach((g) => (g.members || []).forEach((m) => { tmP[m.name] = m.title || ''; }));
+  const orgP = await loadOrg(), tmP = {}; (orgP.groups || []).forEach((g) => (g.members || []).forEach((m) => { tmP[m.name] = m.title || ''; }));
+  const nmP = (p.name || '').trim(), ogP = (orgP.groups || []).find((g) => (g.members || []).some((m) => (m.name || '').trim() === nmP && nmP));
+  // 묶기만 하는 부서(진료팀)는 고르지 않고, 그 아래 팀(진료팀1·2)을 골라요
+  const ogList = orgTreeList(orgP).map((x) => x.g).filter((g) => (g.members || []).length || !orgP.groups.some((y) => y.parent === g.id));
+  const plStr = (d, t) => `부서 <b>${esc(d || '-')}</b> · 팀 <b>${esc(t || '없음')}</b>`;
   const f = (id, label, v, type = 'text') => `<label>${label}<input id="${id}" type="${type}" value="${esc(v ?? '')}"></label>`;
   shell(`
     ${back}<h1>${isNew ? '직원 추가' : esc(p.name)}</h1>
@@ -1011,9 +1016,11 @@ async function renderPerson(uid) {
     <section class="card form">
       <h2>기본 정보 <span class="muted sm">(본인과 관리자가 볼 수 있어요)</span></h2>
       ${f('name', '이름', p.name)}
-      ${f('job', '직무 (예: 치과위생사)', p.job)}
-      ${f('dept', '부서 (예: 진료실, 데스크)', p.dept)}
-      ${f('team', '팀', p.team)}
+      <label>직무<select id="jobSel"><option value="">선택</option>${JOBS.map((x) => `<option ${p.job === x ? 'selected' : ''}>${x}</option>`).join('')}<option value="__" ${p.job && !JOBS.includes(p.job) ? 'selected' : ''}>직접 입력</option></select>
+        <input id="job" value="${esc(p.job ?? '')}" placeholder="직무를 적어 주세요" ${p.job && !JOBS.includes(p.job) ? '' : 'hidden'}></label>
+      <label>조직도 자리 <small class="muted">(고르면 부서와 팀이 저절로 들어가고, 조직도에도 반영돼요)</small>
+        <select id="ogSel">${ogP ? '' : '<option value="">조직도에 없음</option>'}${ogList.map((g) => `<option value="${g.id}" ${ogP === g ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
+        <span class="muted sm" id="ogView">${ogP ? plStr(...Object.values(orgPlace(orgP.groups, ogP.name))) : plStr(p.dept, p.team)}${tmP[nmP] ? ` · 직책 <b>${esc(tmP[nmP])}</b>` : ''}</span></label>
       <label>역할<select id="role">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${p.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       ${f('rrn', '주민등록번호 (근로계약서·재직증명서에 들어가요)', pv.rrn ?? '')}
       ${f('address', '주소', pv.address ?? '')}
@@ -1027,9 +1034,12 @@ async function renderPerson(uid) {
     <section class="card form adminOnly">
       <h2>🔒 관리자 전용 <span class="muted sm">(관리자만 입력하고 볼 수 있어요)</span></h2>
       <label>보직 <small class="muted">(면담 양식이 보직에 맞게 바뀌어요)</small><select id="post"><option value="">선택</option>${POSTS.map((x) => `<option ${p.post === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-      <label>입사 전 경력 <small class="muted">(다른 치과 등에서 일한 기간. 총 경력은 자동 계산)</small>
-        <div class="row"><input id="cpY" type="number" min="0" style="width:6em" value="${Math.floor(num(p.careerPrior) / 12) || ''}" placeholder="0"> 년 <input id="cpM" type="number" min="0" max="11" style="width:6em" value="${num(p.careerPrior) % 12 || ''}" placeholder="0"> 개월
-        ${p.hireDate || p.careerPrior ? `<span class="muted sm">총 경력 ${ymStr(careerMonths(p))}</span>` : ''}</div></label>
+      <label>면허 취득일 <small class="muted">(넣으면 총 경력이 오늘 날짜로 자동 계산돼요)</small><input id="licenseDate" type="date" value="${esc(p.licenseDate ?? '')}"></label>
+      <label id="gapBox">쉰 기간 <small class="muted">(면허를 딴 뒤 일하지 않은 기간. 없으면 비워 두세요)</small>
+        <div class="row"><input id="cgY" type="number" min="0" style="width:6em" value="${Math.floor(num(p.careerGap) / 12) || ''}" placeholder="0"> 년 <input id="cgM" type="number" min="0" max="11" style="width:6em" value="${num(p.careerGap) % 12 || ''}" placeholder="0"> 개월</div></label>
+      <label id="priorBox">입사 전 경력 <small class="muted">(면허가 없는 직무이거나 취득일을 모를 때만)</small>
+        <div class="row"><input id="cpY" type="number" min="0" style="width:6em" value="${Math.floor(num(p.careerPrior) / 12) || ''}" placeholder="0"> 년 <input id="cpM" type="number" min="0" max="11" style="width:6em" value="${num(p.careerPrior) % 12 || ''}" placeholder="0"> 개월</div></label>
+      <p class="sm" id="carView"></p>
       ${f('annualAdjust', '연차 조정 (일, 예: 2 또는 -1)', p.annualAdjust ?? '', 'number')}
       <label class="row sm"><input type="checkbox" id="partTime" ${isPart(p) ? 'checked' : ''}> 파트타임 (예: 소독사 · 연차·비번·오버타임 없음 → 그 메뉴와 근무표·연차·오버타임 명단에서 빠져요)</label>
       <label class="row sm"><input type="checkbox" id="noLeave" ${p.noLeave === true || (p.noLeave === undefined && noLeave({ ...p, partTime: false }, tmP)) ? 'checked' : ''}> 연차 대상 아님 (연차 현황 목록에서 빼기)</label>
@@ -1050,16 +1060,27 @@ async function renderPerson(uid) {
       ${!isNew && uid !== me.uid ? `<button id="del" class="ghost danger">${isRoster ? '명부에서 삭제' : '계정 정보 삭제'}</button>` : ''}</div>`);
 
   document.getElementById('back').onclick = () => go('hr');
+  const jobSel = document.getElementById('jobSel'), jobIn = document.getElementById('job');
+  jobSel.onchange = () => { const o = jobSel.value === '__'; jobIn.hidden = !o; jobIn.value = o ? '' : jobSel.value; if (o) jobIn.focus(); };
+  const ogSel = document.getElementById('ogSel');
+  ogSel.onchange = () => { const g = orgP.groups.find((x) => x.id === ogSel.value), v = g ? orgPlace(orgP.groups, g.name) : p; document.getElementById('ogView').innerHTML = plStr(v.dept, v.team); };
+  const carNow = () => ({ licenseDate: val('licenseDate'), careerGap: num(val('cgY')) * 12 + num(val('cgM')), careerPrior: num(val('cpY')) * 12 + num(val('cpM')), hireDate: val('hireDate') });
+  const carDraw = () => { const c = carNow(), L = !!c.licenseDate;
+    document.getElementById('gapBox').hidden = !L; document.getElementById('priorBox').hidden = L;
+    document.getElementById('carView').innerHTML = L ? `총 경력 <b>${ymStr(careerMonths(c))}</b> <span class="muted">= 면허 취득 후 ${ymStr(monthsSince(c.licenseDate))}${c.careerGap ? ` − 쉰 기간 ${ymStr(c.careerGap)}` : ''}</span>`
+      : c.hireDate || c.careerPrior ? `총 경력 <b>${ymStr(careerMonths(c))}</b> <span class="muted">= 입사 전 ${ymStr(c.careerPrior)} + 우리 치과 ${ymStr(monthsSince(c.hireDate))}</span>` : ''; };
+  ['licenseDate', 'cgY', 'cgM', 'cpY', 'cpM', 'hireDate'].forEach((id) => document.getElementById(id).addEventListener('input', carDraw)); carDraw();
   const an = document.getElementById('annual');
   an.oninput = () => { const v = num(an.value); document.getElementById('monthlyView').value = v ? comma(Math.round(v / 12)) + '원' : ''; };
   an.onblur = () => { an.value = num(an.value) ? comma(num(an.value)) : ''; };
   document.getElementById('save').onclick = async () => {
     if (!val('name')) return toast('이름을 입력해 주세요');
+    const ogNew = orgP.groups.find((x) => x.id === ogSel.value), place = ogNew ? orgPlace(orgP.groups, ogNew.name) : { dept: p.dept || '', team: p.team || '' };
     const data = {
-      name: val('name'), job: val('job'), dept: val('dept'), team: val('team'),
+      name: val('name'), job: val('job'), ...place,
       role: document.getElementById('role').value, phone: val('phone'),
       hireDate: val('hireDate'), work: document.getElementById('work').value, leaveDate: val('leaveDate'),
-      post: document.getElementById('post').value, careerPrior: num(val('cpY')) * 12 + num(val('cpM')),
+      post: document.getElementById('post').value, careerPrior: carNow().careerPrior, licenseDate: val('licenseDate'), careerGap: carNow().careerGap,
       annualAdjust: val('annualAdjust') === '' ? 0 : Number(val('annualAdjust')),
       noLeave: document.getElementById('noLeave').checked,
       partTime: document.getElementById('partTime').checked,
@@ -1069,6 +1090,17 @@ async function renderPerson(uid) {
     let id = uid;
     if (isNew) { const r = await addDoc(collection(db, 'users'), { ...data, status: 'roster', createdAt: serverTimestamp() }); id = r.id; }
     else await updateDoc(doc(db, 'users', uid), data);
+    // 자리나 이름이 바뀌었으면 조직도에도 반영 (업무 내용 등은 그대로 들고 옮겨요)
+    if (ogNew && (ogNew !== ogP || data.name !== nmP)) {
+      const cur = await loadOrg(), to = cur.groups.find((x) => x.id === ogNew.id);
+      if (to) {
+        const from = cur.groups.find((x) => (x.members || []).some((m) => (m.name || '').trim() === nmP && nmP));
+        const k = from ? from.members.findIndex((m) => (m.name || '').trim() === nmP) : -1;
+        const m = { ...(from ? from.members[k] : { title: '', rr: '', duty: '', backup: '' }), name: data.name };
+        if (from === to) to.members[k] = m; else { if (from) from.members.splice(k, 1); (to.members ||= []).push(m); }
+        await setDoc(doc(db, 'org', 'main'), { groups: cur.groups, updatedAt: serverTimestamp(), updatedBy: me.name });
+      }
+    }
     const annual = num(val('annual'));
     const priv = { rrn: val('rrn'), address: val('address'), contractStart: val('contractStart'), contractEnd: val('contractEnd'), bankName: val('bankName'), bankHolder: val('bankHolder'), bankAccount: val('bankAccount') };
     if (Object.values(priv).some(Boolean) || !isNew) await savePriv(id, priv);
@@ -3230,6 +3262,14 @@ const orgGroupMap = (org) => { const m = {}; (org?.groups || []).forEach((g) => 
 const isClinicTeam = (t) => /^진료\s*\d*\s*팀$|^진료\s*\d+$/.test((t || '').trim());
 // 저장된 진료팀 목록 중 지금 조직도에 있는 팀만. 하나도 없으면(진료팀을 나누거나 합친 경우) 조직도의 진료팀을 자동으로
 const clinicTeamsNow = (saved, teams) => { const keep = (saved || []).filter((t) => teams.includes(t)); return keep.length ? keep : teams.filter(isClinicTeam); };
+
+// 조직도 자리 → 직원 명부의 부서·팀. 팀 위에 묶는 팀이 있으면 그 이름이 부서예요 (진료팀 › 진료팀1 → 부서 진료팀 / 팀 진료팀1)
+// 권한은 '팀'으로 나누니 팀 이름은 조직도 이름 그대로 둬요
+function orgPlace(groups, name) {
+  const g = (groups || []).find((x) => x.name === name); if (!g) return { dept: name || '', team: /팀/.test(name || '') ? name : '' };
+  const up = (groups || []).find((x) => x.id === g.parent), isT = /팀/.test(g.name);
+  return { dept: isT && up && /팀/.test(up.name) ? up.name : g.name, team: isT ? g.name : '' };
+}
 
 // 인건비에 넣을 사람: 저장된 선택(payIn)이 있으면 그대로, 없으면 원장·급여 관리 대상 아님은 빼고 모두
 const payCandidates = (people) => people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
@@ -6908,7 +6948,7 @@ async function importInitFile(file) {
   const missing = orgOrder(init.org).filter((x) => !people.some((p) => p.name === x.name && p.status !== 'rejected'));
   for (const x of missing) {
     const grp = init.org.groups.find((g) => g.name === x.group); const m = grp.members.find((y) => y.name === x.name);
-    await addDoc(collection(db, 'users'), { name: x.name, job: m.title || '', dept: grp.name, team: /팀/.test(grp.name) ? grp.name : '', role: grp.doctor ? 'doctor' : 'staff',
+    await addDoc(collection(db, 'users'), { name: x.name, job: m.title || '', ...orgPlace(init.org.groups, grp.name), role: grp.doctor ? 'doctor' : 'staff',
       phone: '', email: '', hireDate: '', work: '재직', annualAdjust: 0, status: 'roster', createdAt: serverTimestamp() });
   }
   if (missing.length) people = await loadPeople();
@@ -6936,8 +6976,8 @@ async function syncUserTeams(groups) {
   const gmap = orgGroupMap({ groups }); let n = 0;
   for (const p of await loadPeople(true)) {
     const g = gmap[(p.name || '').trim()]; if (!g || !['active', 'roster'].includes(p.status)) continue;
-    const team = /팀/.test(g) ? g : '';
-    if ((p.team || '') !== team || (p.dept || '') !== g) { await updateDoc(doc(db, 'users', p.uid), { team, dept: g }); n++; }
+    const { dept, team } = orgPlace(groups, g);
+    if ((p.team || '') !== team || (p.dept || '') !== dept) { await updateDoc(doc(db, 'users', p.uid), { team, dept }); n++; }
   }
   return n;
 }
@@ -7042,7 +7082,7 @@ async function renderOrg() {
       if (missing.length && me.role === 'admin' && confirm(`회원 명부에 없는 이름이 있어요: ${missing.join(', ')}\n명부(미가입)에 추가할까요? 추가해야 근무표에 나와요.`)) {
         for (const n of missing) {
           const grp = g.find((x) => x.members.some((m) => m.name === n)); const m = grp.members.find((x) => x.name === n);
-          await addDoc(collection(db, 'users'), { name: n, job: m.title || '', dept: grp.name, team: /팀/.test(grp.name) ? grp.name : '', role: !grp.parent ? 'doctor' : 'staff',
+          await addDoc(collection(db, 'users'), { name: n, job: m.title || '', ...orgPlace(g, grp.name), role: !grp.parent ? 'doctor' : 'staff',
             phone: '', email: '', hireDate: '', work: '재직', annualAdjust: 0, status: 'roster', createdAt: serverTimestamp() });
         }
       }
