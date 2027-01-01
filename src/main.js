@@ -1288,7 +1288,7 @@ async function renderEdu() {
   const logs = ls.docs.map((d) => ({ id: d.id, ...d.data() }));
   const done = ss.docs.map((d) => d.data()).filter((x) => x.status === '수강 완료');
   // 원내에서 배운 기록: 매뉴얼 한 쪽을 한 줄로 묶고, 누구에게 어디까지 배웠는지 보여요
-  const learn = {}; ss.docs.map((d) => d.data()).filter((x) => x.learn).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.ms || 0) - (a.ms || 0)).forEach((x) => (learn[x.uid + '|' + x.page] ||= []).push(x));
+  const learn = {}; ss.docs.map((d) => d.data()).filter((x) => x.learn && !x.cfg).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.ms || 0) - (a.ms || 0)).forEach((x) => (learn[x.uid + '|' + x.page] ||= []).push(x));
   const lHtml = (ls2) => ls2 ? `<ul>${ls2.map((l) => `<li>${lLine(l)}</li>`).join('')}</ul>` : '';
   const lH = (l) => Math.round((l || []).reduce((a, x) => a + num(x.min), 0) / 6) / 10;
   const doneKey = new Set(done.map((x) => x.uid + '|' + String(x.progId || '').replace(/^m_/, '')));
@@ -1302,7 +1302,7 @@ async function renderEdu() {
   const staffList = people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사');
   shell(`
     <div class="row between"><div><p class="eyebrow">GROWTH</p><h1>자기계발 기록</h1></div>
-      ${isBoss() ? `<select id="who" style="width:auto"><option value="${me.uid}" ${who === me.uid ? 'selected' : ''}>내 기록</option><option value="all" ${who === 'all' ? 'selected' : ''}>직원 전체</option>${staffList.filter((p) => p.uid !== me.uid).map((p) => `<option value="${p.uid}" ${who === p.uid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}</div>
+      ${isBoss() ? `<select id="who" style="width:11rem;flex:none"><option value="${me.uid}" ${who === me.uid ? 'selected' : ''}>내 기록</option><option value="all" ${who === 'all' ? 'selected' : ''}>직원 전체</option>${staffList.filter((p) => p.uid !== me.uid).map((p) => `<option value="${p.uid}" ${who === p.uid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}</div>
     <p class="muted">원내·원외에서 들은 강의, 교육, 세미나를 기록해요. 매뉴얼에서 남긴 교육 기록은 여기에 저절로 들어와요. 쌓인 기록이 나의 발자취가 돼요. 기록은 본인과 관리자·총괄실장만 볼 수 있어요.</p>
     <div class="kpis"><div class="kpi"><span>전체 기록</span><b>${items.length}건</b></div><div class="kpi"><span>올해</span><b>${(years[String(new Date().getFullYear())] || []).length}건 · ${hrs(years[String(new Date().getFullYear())] || [])}시간</b></div><div class="kpi"><span>원내 교육 수강</span><b>${done.length}건</b></div></div>
     ${mine ? `<details class="card" id="wbox"><summary class="primaryLink">✍️ 새 기록 쓰기</summary><div class="form">
