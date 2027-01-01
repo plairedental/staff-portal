@@ -3961,16 +3961,20 @@ async function loadManual(force = false) {
   // 트리에 없는 그룹도 보이게
   const names = tree.groups.map((g) => g.name);
   Object.values(pages).forEach((p) => { if (p.group && !names.includes(p.group)) { names.push(p.group); tree.groups.push({ name: p.group }); } });
-  mcache = { pages, tree, pending };
+  mcache = { pages, tree, pending, v: stampV };
   return mcache;
 }
 // 한 페이지만 바꿨을 때: 전체를 다시 읽지 않고 이 기기의 매뉴얼만 고친 뒤 '마지막 수정' 표시를 새로 남김
 async function manualLocal(id, data) {
   if (!mcache) return loadManual(true);
+  // 그사이 다른 사람이 고친 게 있으면(표시가 다르면) 내 기기에 남은 예전 매뉴얼을 쓰지 않고 전체를 새로 받아요
+  const st = await getDoc(doc(db, 'manualMeta', 'stamp')).catch(() => null);
+  if (!st?.exists() || num(st.data().v) !== num(mcache.v)) return loadManual(true);
   if (data === null) delete mcache.pages[id];
   else { const p = { ...(mcache.pages[id] || { id }), ...data, id }; if (p.updatedAt && typeof p.updatedAt.toMillis !== 'function') { const t = Date.now(); p.updatedAt = { toDate: () => new Date(t), toMillis: () => t, seconds: Math.floor(t / 1000) }; } mcache.pages[id] = p; }
   const v = Date.now();
   await setDoc(doc(db, 'manualMeta', 'stamp'), { v, updatedAt: serverTimestamp(), by: me.name });
+  mcache.v = v;
   idb.set('manual', { v, rows: tsOut(Object.values(mcache.pages)) });
   return mcache;
 }
