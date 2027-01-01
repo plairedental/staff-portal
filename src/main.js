@@ -837,6 +837,7 @@ async function loadPeople(all = false) {
 }
 
 async function renderHr() {
+  await keepBasis().catch((e) => console.warn(e));
   if (sub?.uid) return renderPerson(sub.uid);
   await migratePriv().catch((e) => console.warn('개인정보 옮기기', e));
   const people = await loadPeople(true);
@@ -955,6 +956,12 @@ async function linkRoster(r, p) {
   await updateDoc(doc(db, 'users', p.uid), data);
   const s = await getDoc(doc(db, 'salaries', r.uid));
   if (s.exists()) { await setDoc(doc(db, 'salaries', p.uid), s.data()); await deleteDoc(doc(db, 'salaries', r.uid)); }
+  // 인센티브 설정·지난달 명단에 적힌 직원 번호도 새 계정 번호로 (안 바꾸면 '인건비에서 빼기' 체크가 풀려요)
+  for (const d of (await getDocs(collection(db, 'incentive'))).docs) {
+    const x = d.data(), up = {};
+    ['payIn', 'workPct', 'crossDays', 'doctorRates', 'doctorRatios', 'rows'].forEach((k) => { if (x[k] && r.uid in x[k]) { const o = { ...x[k] }; o[p.uid] = o[r.uid]; delete o[r.uid]; up[k] = o; } });
+    if (Object.keys(up).length) await updateDoc(doc(db, 'incentive', d.id), up);
+  }
   const pvr = await getDoc(doc(db, 'privInfo', r.uid));
   if (pvr.exists()) { await setDoc(doc(db, 'privInfo', p.uid), pvr.data()); await deleteDoc(doc(db, 'privInfo', r.uid)); }
   const sch = await getDocs(collection(db, 'schedules'));
@@ -1075,6 +1082,7 @@ async function renderPerson(uid) {
   an.onblur = () => { an.value = num(an.value) ? comma(num(an.value)) : ''; };
   document.getElementById('save').onclick = async () => {
     if (!val('name')) return toast('이름을 입력해 주세요');
+    await keepBasis();
     const ogNew = orgP.groups.find((x) => x.id === ogSel.value), place = ogNew ? orgPlace(orgP.groups, ogNew.name) : { dept: p.dept || '', team: p.team || '' };
     const data = {
       name: val('name'), job: val('job'), ...place,
@@ -2938,12 +2946,9 @@ async function dashData(month) {
   let inc = incDoc.exists() ? incDoc.data() : null;
   if (!inc) { const prev = incAll.docs.map((x) => x.id).filter((k) => k < month).sort().pop(); if (prev) inc = incAll.docs.find((x) => x.id === prev).data(); }
   const sal = {}; salSnap.docs.forEach((x) => { sal[x.id] = x.data(); });
-  const monthly = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
-  const tmap = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { tmap[mm.name] = mm.title || ''; }));
-  const cands = payCandidates(people);
+  const { people: mPeople, teamOf, monthly, tmap } = await monthPeople(month, people, org, sal);   // 지난 달은 그때 명단·월급여로
+  const cands = payCandidates(mPeople);
   const staff = cands.filter((p) => inPay(p, inc?.payIn, tmap)), doctors = cands.filter((p) => p.role === 'doctor' && !noPay(p, tmap));
-  const gmap = orgGroupMap(org);
-  const teamOf = (p) => gmap[(p.name || '').trim()] || (p.team || '').trim();
   const ratio = num(inc?.ratio) || 20;
   // 근무 비율(장기 휴가 등): 그 달에 저장한 설정에만 적용
   const workPct = incDoc.exists() ? (inc?.workPct || {}) : {};
@@ -3014,7 +3019,7 @@ async function dashData(month) {
   const zeroInfo = { feeDays: feeDaysList.length, missing: zeroMissing, none: Math.round(zeroNone), out: Math.round(zeroOut) };
   const unitRes = (inc?.units || []).filter((u) => num(u.rate) > 0).map((u) => ({ name: u.name, amt: Math.max(0, totalOver) * num(u.rate) / 100, rate: u.rate }));
   // 비진료부 항목 → 사람별: 항목 이름이 그 사람의 팀(조직도 부서)이나 직함과 같으면 대상, 근무 비율대로 나눠요
-  { const titleOf = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { titleOf[(mm.name || '').trim()] = (mm.title || '').trim(); }));
+  { const titleOf = tmap;
     const wOf = (p) => num(inc?.workPct?.[p.uid] ?? 100);
     unitRes.forEach((u) => { const mem = staff.filter((p) => teamOf(p) === u.name || titleOf[p.name] === u.name || (p.team || '').trim() === u.name);
       const ws = mem.reduce((a2, p) => a2 + wOf(p), 0); u.people = mem.map((p) => ({ uid: p.uid, name: p.name, amt: ws ? Math.round(u.amt * wOf(p) / ws) : 0 })); }); }
@@ -3275,6 +3280,39 @@ function orgPlace(groups, name) {
 const payCandidates = (people) => people.filter((p) => ['active', 'roster'].includes(p.status) && (p.work || '재직') !== '퇴사' && p.role !== 'common');
 const inPay = (p, payIn, tmap) => (payIn && p.uid in payIn ? !!payIn[p.uid] : p.role !== 'doctor' && !noPay(p, tmap));
 
+// ---------- 달마다의 명단 (성과 계산용) ----------
+// 지난 달은 그때의 명단·세전 월급여·팀을 incentive/basis__{월}에 고정해 두고 써요 → 입사·퇴사·연봉 인상·팀 이동이 지난 숫자를 바꾸지 않아요
+// 이번 달부터는 지금 명부로 계산하되, 입사일이 그 달 뒤인 사람은 빼고 그 달에 퇴사한 사람(퇴사일 입력)은 넣어요
+const monthNow = () => ymd(new Date()).slice(0, 7);
+const inMonth = (p, month) => (!p.hireDate || p.hireDate.slice(0, 7) <= month) && ((p.work || '재직') !== '퇴사' || (!!p.leaveDate && p.leaveDate.slice(0, 7) >= month));
+function basisRows(month, people, org, sal) {
+  const gmap = orgGroupMap(org), title = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((m) => { title[(m.name || '').trim()] = (m.title || '').trim(); }));
+  const rows = {};
+  people.filter((p) => ['active', 'roster'].includes(p.status) && p.role !== 'common' && inMonth(p, month)).forEach((p) => { const n = (p.name || '').trim();
+    rows[p.uid] = { name: p.name || '', role: p.role || 'staff', job: p.job || '', team: gmap[n] || (p.team || '').trim(), title: title[n] || '', monthly: sal[p.uid]?.annual ? Math.round(sal[p.uid].annual / 12) : num(sal[p.uid]?.monthly) };
+    if (p.noPay !== undefined) rows[p.uid].noPay = p.noPay; });
+  return rows;
+}
+// 그 달 계산에 쓸 사람들: { people, teamOf, monthly, tmap, frozen }
+async function monthPeople(month, people, org, sal) {
+  let bs = null;
+  if (month < monthNow() && me.role === 'admin') { const ref = doc(db, 'incentive', 'basis__' + month), d = await getDoc(ref); bs = d.exists() ? d.data() : null;
+    if (!bs) { bs = { rows: basisRows(month, people, org, sal), at: today(), by: '자동' }; await setDoc(ref, bs); } }
+  const rows = bs ? bs.rows : basisRows(month, people, org, sal);
+  const list = Object.entries(rows).map(([uid, r]) => ({ uid, ...r, status: 'active', work: '재직' })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  return { people: list, teamOf: (p) => rows[p.uid]?.team || '', monthly: (uid) => num(rows[uid]?.monthly), tmap: Object.fromEntries(list.map((p) => [p.name, p.title])), frozen: bs ? { at: bs.at, by: bs.by } : null };
+}
+// 새 달이 되면 명부·연봉·조직도를 고치기 전에 지난 세 달을 먼저 고정 (이미 고정된 달은 그대로). 관리자만
+let basisDone = '';
+async function keepBasis() {
+  const now = monthNow(); if (me?.role !== 'admin' || basisDone === now) return;
+  const [y, m] = now.split('-').map(Number), ms = [1, 2, 3].map((k) => { const d = new Date(y, m - 1 - k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; });
+  const miss = []; for (const mo of ms) if (!(await getDoc(doc(db, 'incentive', 'basis__' + mo))).exists()) miss.push(mo);
+  if (miss.length) { const [people, ss, org] = await Promise.all([loadPeople(), getDocs(collection(db, 'salaries')), loadOrg()]); const sal = Object.fromEntries(ss.docs.map((d) => [d.id, d.data()]));
+    for (const mo of miss) await monthPeople(mo, people, org, sal); }
+  basisDone = now;
+}
+
 // 성과 목표용 인건비 = 세전 월급여 + 퇴직금(세전 월급여÷12) + 4대보험 회사분
 // 회사분은 급여 관리에 저장된 그 달 값(없으면 그 전 가장 최근 달), 급여 기록이 없는 사람은 세전 월급여 × 10.6%로 어림
 const INS_EST = 0.106;
@@ -3352,20 +3390,18 @@ async function renderIncentive() {
   const locked = saved[month]?.lock;
   if (!st.units) st.units = INC_UNITS.map((name) => ({ name, rate: st.teamRates?.[name] ?? 0 }));
   st.doctorRates ||= {}; st.doctorRatios ||= {};
-  const tmap = {}; (org.groups || []).forEach((g) => (g.members || []).forEach((mm) => { tmap[mm.name] = mm.title || ''; }));
-  const monthly0 = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
+  const { people: mPeople, teamOf: team0, monthly: monthly0, tmap, frozen } = await monthPeople(month, people, org, sal);
   const monthly = (uid) => monthly0(uid) * num(st.workPct[uid] ?? 100) / 100;   // 근무 비율(장기 휴가 등) 반영
   const [supMap, dShare, D] = await Promise.all([loadSupportMap(month), doctorRevShare(month), dashData(month).catch((e) => { console.error(e); return null; })]);
   st.teamDoctor ||= {}; st.teamPct ||= {}; st.teamOffDow ||= {}; st.closedDays ||= {}; if (fromPrev) st.crossDays = {}; st.crossDays ||= {};
   const cost0 = (uid) => laborOf(monthly0(uid), supMap[uid]);
   const cost = (uid) => cost0(uid) * num(st.workPct[uid] ?? 100) / 100;   // 목표용 인건비 (퇴직금·4대보험 회사분 포함)
-  const cands = payCandidates(people);
+  const cands = payCandidates(mPeople);
   // 인건비 = 체크한 사람의 (세전 월급여 + 퇴직금 + 4대보험 회사분) 합 (처음엔 원장·급여 관리 대상 아님을 뺀 재직 직원)
   const staff = cands.filter((p) => inPay(p, st.payIn, tmap));
   const doctors = cands.filter((p) => p.role === 'doctor');
   const working = staff;
-  const gmap = orgGroupMap(org);
-  const teamOf = (p) => gmap[(p.name || '').trim()] || (p.team || '').trim() || '(팀 없음)';
+  const teamOf = (p) => team0(p) || '(팀 없음)';
   const teams = [...new Set(staff.map(teamOf))].sort((a, b) => a.localeCompare(b, 'ko'));
   const savedCT = st.clinicTeams; st.clinicTeams = clinicTeamsNow(savedCT, teams);
   const ctChanged = savedCT && JSON.stringify(savedCT) !== JSON.stringify(st.clinicTeams);
@@ -3389,6 +3425,7 @@ async function renderIncentive() {
     ${locked ? '<p class="reqNow">🔒 이 달은 마감됐어요. 설정을 바꿔 저장해도 대시보드 숫자는 마감 때 그대로예요. (대시보드에서 마감 풀기)</p>' : ''}
     ${fromPrev ? `<p class="reqNow">이 달은 아직 저장 전이에요. ${prevKey.replace('-', '년 ')}월 설정을 불러왔어요. 확인 후 <b>저장</b>해 주세요.</p>` : ''}
 
+    ${frozen ? `<p class="reqNow">📌 지난 달이라 그때의 <b>명단·월급여·팀</b>으로 고정돼 있어요 (${esc(frozen.at || '')}). 직원 명부나 연봉을 바꿔도 이 달 숫자는 그대로예요. <button class="ghost sm" id="reBasis">지금 명부로 다시 맞추기</button></p>` : ''}
     <section class="card">
       <h3>① 인건비 → 목표 매출</h3>
       <div class="incFormula"><div><span>전체 인건비</span><b>${fmtW(totalPay)}</b></div><i>÷</i><div><span>인건비 비율</span><b id="rView"></b></div><i>=</i><div><span>목표 매출</span><b class="accent" id="tView"></b></div></div>
@@ -3528,6 +3565,11 @@ async function renderIncentive() {
   });
   $app.querySelectorAll('[data-pay]').forEach((c) => c.onchange = () => { st.payIn[c.dataset.pay] = c.checked; go('incentive', { month, draft: JSON.parse(JSON.stringify(st)) }); });
   document.getElementById('unitAdd').onclick = () => { const n = val('unitNew'); if (!n) return; st.units.push({ name: n, rate: 0 }); document.getElementById('unitNew').value = ''; drawUnits(); };
+  document.getElementById('reBasis')?.addEventListener('click', async () => {
+    if (!confirm(`${y}년 ${m}월 명단을 지금 직원 명부·연봉·조직도로 다시 맞출까요?\n그 달 뒤에 입사한 사람은 빠져요. 이 달 목표와 인센티브 숫자가 바뀔 수 있어요.`)) return;
+    await setDoc(doc(db, 'incentive', 'basis__' + month), { rows: basisRows(month, people, org, sal), at: today(), by: me.name });
+    toast('다시 맞췄어요'); go('incentive', { month });
+  });
   document.getElementById('mPrev').onclick = () => go('incentive', { month: shift(-1) });
   document.getElementById('mNext').onclick = () => go('incentive', { month: shift(1) });
   if (D) {
@@ -6982,6 +7024,7 @@ async function syncUserTeams(groups) {
   return n;
 }
 async function renderOrg() {
+  await keepBasis().catch((e) => console.warn(e));
   const org = await loadOrg();
   const editing = sub?.edit && can.editManual();
   const total = (org.groups || []).reduce((s, g) => s + (g.members || []).length, 0);
@@ -7086,7 +7129,7 @@ async function renderOrg() {
             phone: '', email: '', hireDate: '', work: '재직', annualAdjust: 0, status: 'roster', createdAt: serverTimestamp() });
         }
       }
-      await setDoc(doc(db, 'org', 'main'), { groups: g, updatedAt: serverTimestamp(), updatedBy: me.name });
+      await keepBasis(); await setDoc(doc(db, 'org', 'main'), { groups: g, updatedAt: serverTimestamp(), updatedBy: me.name });
       const n = await syncUserTeams(g);
       toast(`조직도를 저장했어요${n ? ` · 직원 명부 팀 ${n}명 맞춤` : ''}`); go('org');
     };
@@ -7126,7 +7169,7 @@ function orgDrag(org) {
         (dst.members ||= []).splice(at, 0, m);
         if (src === dst && at === d.mi) return go('org', { move: 1 });
         try {
-          await setDoc(doc(db, 'org', 'main'), { groups, updatedAt: serverTimestamp(), updatedBy: me.name });
+          await keepBasis(); await setDoc(doc(db, 'org', 'main'), { groups, updatedAt: serverTimestamp(), updatedBy: me.name });
           const n = src !== dst ? await syncUserTeams(groups) : 0;
           toast(src !== dst ? `${m.name} → ${dst.name}${n ? ' (직원 명부 팀도 바꿨어요)' : ''}` : '순서를 바꿨어요');
         } catch (er) { alert('저장하지 못했어요: ' + (er.code || er.message)); }
@@ -7913,7 +7956,7 @@ loadTheme().then(() => document.querySelectorAll('.brand').forEach((b) => { if (
 onAuthStateChanged(auth, async (user) => {
   if (signingUp) return;
   if (!user) { me = null; applyTheme(); return renderAuth('login'); }
-  try { await loadMe(user); }
+  try { await loadMe(user); keepBasis().catch((e) => console.warn('지난달 명단 고정', e)); }
   catch (e) { console.error(e); renderAuth('login', '정보를 불러오지 못했어요: ' + (e.code || e.message)); }
 });
 
