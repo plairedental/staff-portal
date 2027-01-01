@@ -4397,6 +4397,16 @@ async function renderManualPage(id) {
     const logs = await getMLogs();
     const mine = logs.filter((l) => l.pageId === id && l.status === 'applied');
     document.getElementById('plog').innerHTML = mine.map((l) => `<div class="logRow"><b>${dstr(l.at)}</b> ${esc(l.summary)}${l.basis ? ` <span class="cite2">(근거: ${esc(l.basis)})</span>` : ''} <span class="muted">· ${esc(l.by || '')}</span></div>`).join('') || '아직 기록이 없어요.';
+    // 이전 내용(개정 이력) — 관리자만. 누를 때만 불러와요
+    const ob = document.createElement('button'); ob.className = 'ghost sm'; ob.textContent = '📁 이전 내용 보기';
+    document.getElementById('plog').after(ob);
+    ob.onclick = async () => {
+      ob.disabled = true;
+      const o = await getDoc(doc(db, 'manualMeta', 'old-' + id)).catch(() => null);
+      const box = document.createElement('div');
+      box.innerHTML = (o?.exists() ? o.data().items || [] : []).slice().reverse().map((x) => `<details class="mtog"><summary>${esc(x.at || '')} · ${esc(x.note || '')}</summary><div class="mdoc">${cleanHtml(x.html || '')}</div></details>`).join('') || '<p class="muted sm">보관된 이전 내용이 없어요.</p>';
+      ob.replaceWith(box); hydrateImages(box);
+    };
   }
 }
 
