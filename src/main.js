@@ -6560,7 +6560,10 @@ async function renderPayroll() {
   const conf = (await getDoc(doc(db, 'settings', 'payrollConf'))).data() || {};
   let accRate = conf.accRate === undefined || conf.accRate === null || conf.accRate === '' ? ACC_DEFAULT : Number(conf.accRate);
   const monthlyOf = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
-  const retireOf = (uid) => { const m = monthlyOf(uid); return m ? Math.round(m / 12) : 0; };   // 퇴직연금: 세전 월급여의 1/12
+  // 입사 전(입사 달보다 이전 달, 또는 이 달 입사 예정인데 아직 급여가 없는 사람)은 퇴직연금을 계산하지 않아요
+  const notYet = (uid) => { const h = all.find((p) => p.uid === uid)?.hireDate || ''; if (!h) return false;
+    return h.slice(0, 7) > month || (h.slice(0, 7) === month && h > ymd(now) && !payOf(rows[uid] || {})); };
+  const retireOf = (uid) => { if (notYet(uid)) return 0; const m = monthlyOf(uid); return m ? Math.round(m / 12) : 0; };   // 퇴직연금: 세전 월급여의 1/12
   const orgData = await loadOrg();
   const tmap = {}; (orgData.groups || []).forEach((g) => (g.members || []).forEach((m) => { tmap[m.name] = m.title || ''; }));
   const skip = new Set(all.filter((p) => noPay(p, tmap)).map((p) => p.uid));
@@ -6610,7 +6613,7 @@ async function renderPayroll() {
       </thead>
       <tbody>
         ${people.map((p, i) => `<tr data-row="${p.uid}">
-          <td>${i + 1}</td><td class="nm"><a href="#" data-slip="${p.uid}" title="명세서 미리보기"><b>${esc(p.name)}</b></a>${p.status === 'roster' ? ' <span class="tag gray">미가입</span>' : ''}${(p.work === '퇴사' || rows[p.uid].quitDate) ? ' <span class="tag gray">퇴사</span>' : ''}</td>
+          <td>${i + 1}</td><td class="nm"><a href="#" data-slip="${p.uid}" title="명세서 미리보기"><b>${esc(p.name)}</b></a>${p.status === 'roster' ? ' <span class="tag gray">미가입</span>' : ''}${(p.work === '퇴사' || rows[p.uid].quitDate) ? ' <span class="tag gray">퇴사</span>' : ''}${notYet(p.uid) ? ` <span class="tag gray" title="입사일 ${esc(p.hireDate)}">입사 전</span>` : ''}</td>
           <td>${p.team ? `<span class="tag">${esc(p.team)}</span>` : '-'}</td><td>${esc(rows[p.uid].job || p.job || ROLES[p.role] || '')}</td>
           <td class="hl" data-t="cost"></td><td data-t="net"></td>
           ${payCols.map((k) => inp(p.uid, 'pay', k)).join('')}${detail && anyHidden ? `<td>${hiddenPay(rows[p.uid]) ? comma(hiddenPay(rows[p.uid])) : ''}</td>` : ''}<td class="ga" data-t="pay"></td>
@@ -6633,7 +6636,7 @@ async function renderPayroll() {
     <div class="card sm" id="insSum"></div>
     <div class="row"><button id="savePay" class="primary">저장</button><span class="muted sm" id="dirty">${dirty ? '엑셀 내용을 불러왔어요. 확인 후 저장을 눌러 주세요.' : ''}</span></div>
     <p class="muted sm">· 상태가 <b>확정</b> 또는 <b>지급완료</b>인 직원은 저장하면 본인 계정의 <b>급여명세서</b>에 바로 보여요.<br>
-      · 총 인건비 = 지급 계 + <b>퇴직연금(세전 월급여÷12, 자동 — 칸에 직접 숫자를 넣으면 그 달만 바뀌고, 비우면 다시 자동)</b> + <b>4대보험 회사 부담분(자동)</b>. 퇴직연금은 직원 명부에 연봉(세전 월급여)이 있어야 계산돼요.<br>
+      · 총 인건비 = 지급 계 + <b>퇴직연금(세전 월급여÷12, 자동 — 칸에 직접 숫자를 넣으면 그 달만 바뀌고, 비우면 다시 자동)</b> + <b>4대보험 회사 부담분(자동)</b>. 퇴직연금은 직원 명부에 연봉(세전 월급여)이 있어야 계산되고, <b>입사 전</b>인 직원은 0원이에요.<br>
       · 4대보험 회사분 = 국민연금·건강보험·장기요양은 직원 공제액과 같은 금액, 고용보험은 직원분 + 과세 급여×0.25%, 산재보험은 과세 급여×산재 요율(과세 급여 = 지급 계 − 식대·자가운전보조금 비과세분). 숫자에 마우스를 올리면 항목별 금액이 보여요.<br>
       · 직원 이름을 누르면 명세서를 미리 볼 수 있어요.</p>`);
 
