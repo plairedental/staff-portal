@@ -462,7 +462,7 @@ function shell(content) {
         <button id="out" class="ghost sm">로그아웃</button>
       </div>
     </header>
-    <div class="body">
+    <div class="body ${view === 'home' ? 'isHome' : ''}">
       <aside class="side ${isM ? 'mcat' : ''}" data-c="${cat.key}" data-key="${esc(key)}">
         <div class="sideTop">${isM ? group(cat.groups[0]) + manualSide(key) + cat.groups.slice(1).map(group).join('') : cat.groups.map(group).join('')}</div>
       </aside>

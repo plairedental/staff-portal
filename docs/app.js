@@ -43,7 +43,7 @@ import{A as Sa,B as ds,C as lo,F as Ta,G as Aa,H as Be,I as Bn,J as nm,K as co,L
         <button id="out" class="ghost sm">\uB85C\uADF8\uC544\uC6C3</button>
       </div>
     </header>
-    <div class="body">
+    <div class="body ${St==="home"?"isHome":""}">
       <aside class="side ${m?"mcat":""}" data-c="${a.key}" data-key="${p(n)}">
         <div class="sideTop">${m?o(a.groups[0])+Jw(n)+a.groups.slice(1).map(o).join(""):a.groups.map(o).join("")}</div>
       </aside>

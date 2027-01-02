@@ -1441,3 +1441,12 @@ details.eqNext > summary em { font-style: normal; background: var(--c); color: #
 /* 업무일지: 진행 중 · 완료 업무 탭 */
 .logTabs { align-items: center; gap: .6rem; flex-wrap: wrap; } .logTabs .seg { margin: 0; display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
 .logTabs .seg button { border: none; border-radius: 0; background: none; padding: .6rem 1rem; color: var(--muted); } .logTabs .seg button.on { background: var(--c2); color: var(--c); font-weight: 700; }
+/* PC 홈: 왼쪽 메뉴 없이 본문을 넓게, 카드는 두 줄로 (휴대폰·세로 태블릿은 그대로) */
+@media (min-width: 901px) {
+  .body.isHome > aside.side { display: none; }
+  .body.isHome > main { max-width: 1320px; }
+  .body.isHome #today { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .body.isHome #today > * { margin: 0; order: 3; grid-column: auto; }
+  .body.isHome #today > .todo, .body.isHome #today > .eqHome, .body.isHome #today > :only-child { grid-column: 1 / -1; order: 1; }
+  .body.isHome #today > .todayGrid { grid-column: 1 / -1; order: 2; }
+}
