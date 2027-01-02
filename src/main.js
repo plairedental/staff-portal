@@ -107,7 +107,7 @@ function writerName() {
   if (!v) { alert('작성자 이름을 골라 주세요.'); return null; }
   commonWriter = v; sessionStorage.setItem('commonWriter', v); return v;
 }
-const PERSONAL = ['work:offreq', 'work:leave', 'work:ot', 'slips', 'docreq', 'mymeet', 'my', 'edu', 'm:notes'];
+const PERSONAL = ['work:offreq', 'work:leave', 'work:ot', 'slips', 'docreq', 'mymeet', 'my', 'edu'];
 const WORK = ['재직', '휴직', '퇴사'];
 
 // ---------- 화면 설정 (글씨체·크기·색·이름·로고) ----------
@@ -314,8 +314,7 @@ function categories() {
     { key: 'manual', label: '매뉴얼', icon: '📘', show: canManual, groups: [   // 누구까지 볼지는 '교육 담당'에서 관리자가 정해요
       ['함께 만들기', [
         ['manual', '매뉴얼 홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
-        ['m:notes', '직원 성찰노트', '📝', '실수와 개선 계획을 함께 나눠요.'],
-        ['m:req', '개선 요청', '💬', '매뉴얼에 대한 의견을 남겨요.']
+        ['m:notes', '현장노트', '📝', '어려웠던 것, 꿀팁, 매뉴얼에 빠진 것을 나눠요.']
       ]],
       ['교육', [
         ['train:course', '교육 과정', '🗺️', '신규·경력·데스크 과정을 봐요.', canTrain],
@@ -616,6 +615,11 @@ async function loadToday() {
     const n = pendEdu.docs.map((x) => x.data()).filter((x) => !x.learn && x.uid !== me.uid && (!team || team.has(x.uid) || mineT(x))).length;
     if (n && canTrain()) todo.push(['train:mentor', '🎓', '교육 · 이수 확인 요청', n]);
   }
+  // 현장노트: 내 글의 답글·반영 소식, 관리자·총괄실장은 새 글
+  if (canTrain()) { const q = (c, f, v) => safe(getDocs(query(collection(db, c), where(f, '==', v)))), L = (...a) => a.flatMap((s) => (s?.docs || []).map((x) => ({ id: x.id, ...x.data() }))).filter((x) => x.kind !== 'me2');
+    const [a, b, c, e] = await Promise.all([q('notes', 'uid', me.uid), q('manualReqs', 'uid', me.uid), isBiz() ? q('notes', 'status', '접수') : null, isBiz() ? q('manualReqs', 'status', '접수') : null]);
+    const nw = fnNews(L(a, b), nt?.reads), up = nw.filter((x) => x.status === '반영').length; if (nw.length) todo.push(['m:notes', '🙌', up ? '내 글이 매뉴얼에 반영됐어요' : '내 현장노트에 답글이 있어요', nw.length]);
+    const fresh = L(c, e).filter((x) => x.uid !== me.uid).length; if (fresh) todo.push(['m:notes', '📝', '현장노트 · 새 글', fresh]); }
   if (isBiz() && can.editManual() && mcache?.pending) todo.push(['m:log', '🔄', '매뉴얼 수정 제안', mcache.pending]);
   // 식사 주문: 금요일 마감 전까지 내 다음 주 주문을 확인하지 않았으면 알려 줘요
   if (!isCommon()) {
@@ -739,7 +743,7 @@ async function render() {
   else if (!hrUnlockedAt || Date.now() - hrUnlockedAt > HR_IDLE || document.getElementById('pinCover')) { document.getElementById('pinCover')?.remove(); hrUnlockedAt = 0; return renderPinGate(); }
   else hrUnlockedAt = Date.now();
   shell('<p class="muted">불러오는 중…</p>');
-  if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || (view === 'manual' && sub?.tab === 'notes') || view === 'prac' || view === 'train')) { view = 'home'; sub = null; }
+  if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || view === 'prac' || view === 'train')) { view = 'home'; sub = null; }
   if (!canManual() && ['manual', 'train', 'prac'].includes(view)) { view = 'home'; sub = null; }   // 매뉴얼을 아직 안 연 직원
   try {
     if (view === 'menu') return await renderMenu();
@@ -4161,10 +4165,10 @@ async function applyRosterRows(rows) {
 // ---------- 원내매뉴얼 ----------
 // manuals/{id}: 페이지 {title, group, sub, code, order, body(HTML), updatedAt, updatedBy}  (_home, _check 은 특별 페이지)
 // manualMeta/tree: {groups:[{name}]} · manualImages/{id}: {data} · manualLog: 업데이트 기록/AI 제안
-// notes: 직원 성찰노트 · manualReqs: 개선 요청
+// notes · manualReqs: 현장노트
 let mcache = null;            // { pages:{id:page}, tree, pending }
 const mimg = {};              // 이미지 캐시 id → dataURL
-const MTABS = { check: '진료 준비 체크리스트', notes: '직원 성찰노트', log: '매뉴얼 업데이트', ask: '원장님 확인 목록', req: '개선 요청', admin: '목차·가져오기' };
+const MTABS = { check: '진료 준비 체크리스트', notes: '현장노트', log: '매뉴얼 업데이트', ask: '원장님 확인 목록', admin: '목차·가져오기' };
 const REQ_ST = ['접수', '검토 중', '반영', '보류'];
 const today = () => ymd(new Date());
 const dstr = (t) => (t?.toDate ? ymd(t.toDate()) : t?.__ts ? ymd(new Date(t.__ts)) : typeof t === 'string' ? t : '');
@@ -4625,7 +4629,7 @@ async function renderManual() {
   const t = sub?.tab;
   if (t === 'notes') return renderNotes();
   if (t === 'log') return can.editManual() ? renderMLog() : go('manual');
-  if (t === 'req') return renderReqs();
+  if (t === 'req') return renderNotes();   // 예전 주소
   if (t === 'ask' && can.editManual()) return renderAsk();
   if (t === 'admin' && can.editManual()) return renderMAdmin();
   if (t === 'gloss' && can.editManual()) return renderGloss();
@@ -4657,7 +4661,7 @@ async function renderManualPage(id) {
     <article class="mdoc" id="mdoc">${cleanHtml(p.body)}</article>
     ${special || isCommon() || id === COURSE ? '' : '<div class="eduFoot" id="eduFoot"></div>'}
     ${special ? '' : pagerHtml(id, nb)}
-    ${special ? '' : `<div class="row mfoot">${isCommon() ? '' : '<button id="note">📝 이 매뉴얼로 성찰노트 쓰기</button>'}<button id="req" class="ghost">💬 개선 요청하기</button></div>
+    ${special ? '' : `<div id="fnFoot"></div>
     ${can.editManual() ? '<section class="card"><h3>🔄 이 페이지 업데이트 기록 <small class="muted">(관리자만 보여요)</small></h3><div id="plog" class="muted sm">불러오는 중…</div></section>' : ''}`}
     ${mBar(nb)}`);
   bindPager(id, nb);
@@ -4675,8 +4679,7 @@ async function renderManualPage(id) {
   bindSpots(root);
   if (id !== COURSE && !special && !isCommon()) eduFoot(id, p.title);
   document.getElementById('edit')?.addEventListener('click', () => go('manual', { edit: id }));
-  document.getElementById('note')?.addEventListener('click', () => go('manual', { tab: 'notes', write: id }));
-  document.getElementById('req')?.addEventListener('click', () => go('manual', { tab: 'req', write: id }));
+  fnFoot(id).catch((e) => console.warn(e));
   if (!special && document.getElementById('plog')) {
     const logs = await getMLogs();
     const mine = logs.filter((l) => l.pageId === id && l.status === 'applied');
@@ -4991,7 +4994,7 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
         const tb = node && topBlock(node);
         if (tb?.classList?.contains('box')) tb.replaceWith(...tb.childNodes);
       } else if (x === 'cite') {
-        const b = prompt('근거를 적어 주세요 (예: 성찰노트 11/20, 원장님 지시, 제품 설명서)', '');
+        const b = prompt('근거를 적어 주세요 (예: 현장노트 11/20, 원장님 지시, 제품 설명서)', '');
         if (b === null) return;
         insertHTML(` <span class="cite2">(${today()} 추가${b ? ' · 근거: ' + esc(b) : ''})</span>&nbsp;`);
       } else if (x === 'table') {
@@ -5107,7 +5110,7 @@ async function renderManualEdit(id) {
     <div class="mdoc editor" id="ed" contenteditable="true">${cleanHtml(p.body)}</div>
     <section class="card form">
       <label>무엇이 바뀌었나요? <small class="muted">(매뉴얼 업데이트에 기록돼요)</small><input id="msum" placeholder="${isNew ? '새 페이지 추가' : '예: 러버댐 클램프 선택 기준 추가'}"></label>
-      <label>근거 (선택)<input id="mbasis" placeholder="예: 성찰노트 11/20, 원장님 지시, 제품 설명서"></label>
+      <label>근거 (선택)<input id="mbasis" placeholder="예: 현장노트 11/20, 원장님 지시, 제품 설명서"></label>
     </section>
     <div class="row"><button class="primary" id="save">저장</button><button class="ghost" id="cancel">취소</button>${!isNew && !special ? '<button class="ghost danger" id="del">🗑️ 페이지 삭제</button>' : ''}</div>`);
   const ed = document.getElementById('ed');
@@ -5240,7 +5243,7 @@ async function renderMLog() {
     await setDoc(doc(db, 'manuals', l.pageId), { body, updatedAt: serverTimestamp(), updatedBy: me.name + ' (AI 제안 승인)' }, { merge: true });
     p.body = body;
     await updateDoc(doc(db, 'manualLog', l.id), { status: 'applied', at: serverTimestamp(), approvedBy: me.name });
-    for (const s of l.sources || []) { try { await updateDoc(doc(db, s.col, s.id), s.col === 'notes' ? { reflected: true } : { status: '반영' }); } catch (e) { /* 무시 */ } }
+    for (const s of l.sources || []) { try { await updateDoc(doc(db, s.col, s.id), s.col === 'notes' ? { reflected: true, status: '반영', ansAt: Date.now() } : { status: '반영', ansAt: Date.now() }); } catch (e) { /* 무시 */ } }
     return true;
   };
   $app.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => {
@@ -5258,19 +5261,19 @@ async function renderMLog() {
   });
 }
 
-// AI로 내용 추가: 성찰노트·개선요청 → Claude에게 보낼 글 복사 → 답 붙여넣기 → 승인 대기
+// AI로 내용 추가: 현장노트 → Claude에게 보낼 글 복사 → 답 붙여넣기 → 승인 대기
 async function aiBridge() {
   const [ns, rs] = await Promise.all([getDocs(collection(db, 'notes')), getDocs(collection(db, 'manualReqs'))]);
-  const notes = ns.docs.map((d) => ({ id: d.id, ...d.data() })).filter((n) => !n.reflected);
+  const notes = ns.docs.map((d) => ({ id: d.id, ...d.data() })).filter((n) => !n.reflected && n.kind !== 'me2' && n.status !== '보류');
   const reqs = rs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => !['반영', '보류'].includes(r.status));
   const w = document.createElement('div'); w.className = 'modal';
   const item = (col, x, label) => `<label class="aiItem"><input type="checkbox" data-col="${col}" data-id="${x.id}" checked> <span><b>${label}</b> ${esc(x.name || '')} · ${esc(x.date || '')}${x.pageTitle ? ' · ' + esc(x.pageTitle) : ''}<br><small>${esc(((x.mistake || x.text || '') + (x.plan ? ' / 개선: ' + x.plan : '') + (x.feedback ? ' / 피드백: ' + x.feedback : '')).slice(0, 140))}</small></span></label>`;
   w.innerHTML = `<div class="modalBox">
     <h2>🤖 AI로 내용 추가</h2>
-    <p class="muted sm">선택한 성찰노트·개선 요청을 바탕으로 AI가 매뉴얼의 알맞은 위치에 넣을 내용을 제안해요. 제안은 <b>승인해야</b> 반영돼요.</p>
+    <p class="muted sm">선택한 현장노트를 바탕으로 AI가 매뉴얼의 알맞은 위치에 넣을 내용을 제안해요. 제안은 <b>승인해야</b> 반영돼요.</p>
     <h3>1. 반영할 내용 고르기</h3>
-    <div class="aiList">${notes.map((n) => item('notes', n, '📝 성찰노트')).join('')}${reqs.map((r) => item('manualReqs', r, '💬 개선 요청')).join('') || ''}
-      ${!notes.length && !reqs.length ? '<p class="muted">아직 반영하지 않은 성찰노트·개선 요청이 없어요.</p>' : ''}</div>
+    <div class="aiList">${notes.map((n) => item('notes', n, n.kind === 'tip' ? '💡 꿀팁' : '🤔 어려웠어요')).join('')}${reqs.map((r) => item('manualReqs', r, '🔧 고쳐 주세요')).join('') || ''}
+      ${!notes.length && !reqs.length ? '<p class="muted">아직 반영하지 않은 현장노트가 없어요.</p>' : ''}</div>
     <label>원장님 추가 지시 (선택)<textarea id="aiMore" rows="3" placeholder="예: 러버댐 페이지에 클램프 보관 위치는 2번 서랍이라고 추가해 줘"></textarea></label>
     <h3>2. 복사해서 Claude에게 보내기</h3>
     <p class="muted sm">아래 버튼을 누르면 내용이 복사돼요. Claude 대화창에 붙여넣고 보내세요.</p>
@@ -5294,19 +5297,19 @@ async function aiBridge() {
     }).join('\n');
     const related = [...new Set(items.map((i) => i.pageId).filter(Boolean))].map((id) => mcache.pages[id]).filter(Boolean)
       .map((p) => `### ${p.title} (id=${p.id})\n${plainText(p.body).slice(0, 3500)}`).join('\n\n');
-    const fb = items.map((i, k) => `[${k + 1}] ${i.col === 'notes' ? '성찰노트' : '개선요청'} · ${i.name || ''} · ${i.date || ''}${i.pageTitle ? ' · 관련: ' + i.pageTitle : ''}\n${i.mistake ? '실수·지적: ' + i.mistake + '\n' : ''}${i.plan ? '개선 계획: ' + i.plan + '\n' : ''}${i.text ? '내용: ' + i.text + '\n' : ''}${i.feedback ? '원장님 피드백: ' + i.feedback + '\n' : ''}`).join('\n');
+    const fb = items.map((i, k) => `[${k + 1}] ${i.col === 'notes' ? (i.kind === 'tip' ? '꿀팁' : '어려웠던 점') : '고쳐 주세요'} · ${i.name || ''} · ${i.date || ''}${i.pageTitle ? ' · 관련: ' + i.pageTitle : ''}\n${i.mistake ? '내용: ' + i.mistake + '\n' : ''}${i.plan ? '개선 계획: ' + i.plan + '\n' : ''}${i.text ? '내용: ' + i.text + '\n' : ''}${i.feedback ? '원장님 피드백: ' + i.feedback + '\n' : ''}`).join('\n');
     const prompt = `너는 치과 원내 매뉴얼 편집자야. 아래 직원 피드백을 매뉴얼의 알맞은 페이지·소제목 아래에 넣을 내용으로 정리해 줘.
 
 규칙
 - 이미 매뉴얼에 있는 내용과 겹치면 넣지 마.
-- 직원 실명은 본문에 쓰지 말고, basis(근거)에만 "성찰노트 11/20"처럼 짧게 써.
+- 직원 실명은 본문에 쓰지 말고, basis(근거)에만 "현장노트 11/20"처럼 짧게 써.
 - 문장은 짧고 쉽게, "~해요"체. 필요하면 <p>, <ul><li>, <ul class="check"><li> (체크리스트), <b> 만 써.
 - 원장님 확인이 필요한 임상 판단·수치는 needsCheck: true 로 표시해.
 - afterHeading 에는 아래 목차의 소제목 글자를 그대로 써. 맞는 소제목이 없으면 null(페이지 끝).
 
 답은 아래 형식의 JSON 코드 블록 하나로만 줘.
 \`\`\`json
-{"changes":[{"pageId":"03-00","afterHeading":"Part 3. 진료 흐름과 어시스트","html":"<p>…</p>","summary":"무엇을 추가했는지 한 줄","basis":"성찰노트 11/20","needsCheck":false,"items":[1]}]}
+{"changes":[{"pageId":"03-00","afterHeading":"Part 3. 진료 흐름과 어시스트","html":"<p>…</p>","summary":"무엇을 추가했는지 한 줄","basis":"현장노트 11/20","needsCheck":false,"items":[1]}]}
 \`\`\`
 (items 는 아래 피드백 번호)
 
@@ -5343,101 +5346,103 @@ ${related ? '\n## 관련 페이지 본문\n' + related : ''}`;
   };
 }
 
-// ---------- 직원 성찰노트 ----------
-async function renderNotes() {
-  const s = await getDocs(query(collection(db, 'notes'), orderBy('at', 'desc')));
-  const all = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const boss = canApprove();
-  const f = sub?.who || '전체';
-  const counts = {}; all.forEach((n) => counts[n.name] = (counts[n.name] || 0) + 1);
-  const list = all.filter((n) => f === '전체' || n.name === f);
-  const pageOpts = (sel) => `<option value="">(선택 안 함)</option>` + mcache.tree.groups.map((g) => `<optgroup label="${esc(g.name)}">${mPages().filter((p) => p.group === g.name).sort(mSort).map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</optgroup>`).join('');
-  shell(`
-    <div class="crumb">원내매뉴얼</div>
-    <h1>📝 직원 성찰노트</h1>
-    <p class="muted">실수하거나 지적받은 내용, 앞으로의 개선 계획을 적어요. 평가가 아니라 <b>매뉴얼을 함께 키우는 재료</b>예요.</p>
-    <details class="card" id="wbox" ${sub?.write ? 'open' : ''}><summary class="primaryLink">✍️ 성찰노트 쓰기</summary>
-      <div class="form">
-        <label>관련 매뉴얼 (선택)<select id="np">${pageOpts(sub?.write || '')}</select></label>
-        <label>실수·지적 내용<textarea id="nm" rows="4"></textarea></label>
-        <label>개선 계획<textarea id="npl" rows="3"></textarea></label>
-        <button class="primary" id="nsave">저장</button>
-      </div></details>
-    <div class="chips noteChips"><button data-w="전체" class="${f === '전체' ? 'on' : ''}">전체 (${all.length})</button>${Object.entries(counts).map(([n, c]) => `<button data-w="${esc(n)}" class="${f === n ? 'on' : ''}">${esc(n)} (${c})</button>`).join('')}</div>
-    ${list.map((n) => `
-      <section class="card note" data-id="${n.id}">
-        <div class="row between"><b class="nname">${esc(n.name)}</b><span class="muted sm">${esc(n.date || dstr(n.at))}${n.reflected ? ' · <span class="tag">매뉴얼 반영됨</span>' : ''}</span></div>
-        ${n.pageId && mcache.pages[n.pageId] ? `<a href="#" class="sm" data-pg="${n.pageId}">📘 ${esc(mcache.pages[n.pageId].title)}</a>` : ''}
-        <div class="nlab">실수·지적 내용</div><div class="ntext">${esc(n.mistake)}</div>
-        ${n.plan ? `<div class="nlab">개선 계획</div><div class="ntext">${esc(n.plan)}</div>` : ''}
-        ${n.feedback && !boss ? `<div class="box tip"><p><b>💬 피드백</b> <span class="muted sm">${esc(n.feedbackBy || '')}</span></p><div class="ntext">${esc(n.feedback)}</div></div>` : ''}
-        ${boss ? `<textarea class="fb" rows="2" placeholder="피드백 남기기 (저장 전까지 직원에게 안 보여요)">${esc(n.feedback || '')}</textarea>
-          <div class="row"><button class="primary sm" data-fb="${n.id}">피드백 저장</button><label class="chk sm"><input type="checkbox" data-rf="${n.id}" ${n.reflected ? 'checked' : ''}> 매뉴얼 반영됨</label>
-          ${n.uid === me.uid ? `<button class="ghost sm" data-del="${n.id}">삭제</button>` : `<button class="ghost sm danger" data-del="${n.id}">삭제</button>`}</div>`
-        : n.uid === me.uid ? `<div class="row"><button class="ghost sm" data-del="${n.id}">삭제</button></div>` : ''}
-      </section>`).join('') || '<section class="card muted">아직 작성된 성찰노트가 없어요.</section>'}`);
-  $app.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => go('manual', { tab: 'notes', who: b.dataset.w }));
-  $app.querySelectorAll('[data-pg]').forEach((a) => a.onclick = (e) => { e.preventDefault(); go('manual', { id: a.dataset.pg }); });
-  document.getElementById('nsave').onclick = async () => {
-    const mistake = document.getElementById('nm').value.trim(), plan = document.getElementById('npl').value.trim();
-    if (!mistake) { alert('실수·지적 내용을 적어 주세요.'); return; }
-    const pid = document.getElementById('np').value;
-    await addDoc(collection(db, 'notes'), { uid: me.uid, name: me.name, pageId: pid, pageTitle: pid ? mcache.pages[pid]?.title || '' : '', mistake, plan, date: today(), at: serverTimestamp(), reflected: false });
-    toast('저장했어요'); go('manual', { tab: 'notes' });
-  };
-  $app.querySelectorAll('[data-fb]').forEach((b) => b.onclick = async () => {
-    const t = b.closest('.note').querySelector('.fb').value.trim();
-    await updateDoc(doc(db, 'notes', b.dataset.fb), { feedback: t, feedbackBy: me.name, feedbackAt: serverTimestamp() });
-    toast('피드백을 저장했어요');
-  });
-  $app.querySelectorAll('[data-rf]').forEach((c) => c.onchange = () => updateDoc(doc(db, 'notes', c.dataset.rf), { reflected: c.checked }));
-  $app.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
-    if (!confirm('이 성찰노트를 삭제할까요?')) return;
-    await deleteDoc(doc(db, 'notes', b.dataset.del)); toast('삭제했어요'); renderNotes();
-  });
+// ---------- 현장노트 (예전 성찰노트 + 개선 요청) ----------
+// 어려웠어요·꿀팁: notes/{id} = {kind:'hard'|'tip', mistake:내용, anon, status, ...}  (예전 글은 kind가 없고 '어려웠어요'로 봐요)
+// 매뉴얼을 고쳐 주세요: manualReqs/{id} = {text, status, ...}
+// 나도 그래요: notes/me2_{글}__{uid} = {kind:'me2', ref:글, uid}
+const FN = { hard: { i: '🤔', t: '이게 어려웠어요', q: '어떤 상황에서, 무엇이 헷갈렸나요?', ph: '예: 러버댐 클램프를 고를 때 어느 것을 써야 하는지 매번 헷갈려요' },
+  tip: { i: '💡', t: '이렇게 하니 좋았어요', q: '어떤 방법이 도움이 됐나요?', ph: '예: 인상재를 섞기 전에 트레이를 먼저 맞춰 두니 훨씬 여유 있었어요' },
+  fix: { i: '🔧', t: '매뉴얼을 고쳐 주세요', q: '빠졌거나 틀린 내용이 있나요?', ph: '예: 근관치료 페이지에 파일 순서 사진이 있으면 좋겠어요' } };
+const FN_ST = { '접수': ['', '모으는 중'], '검토 중': ['st-ing', '검토 중'], '반영': ['st-ok', '✅ 매뉴얼에 반영'], '보류': ['st-hold', '다음에'] };
+const fnKinds = () => (isCommon() ? ['fix'] : ['hard', 'tip', 'fix']);
+// 글을 모두 같은 모양으로 읽어요. pageId를 주면 그 매뉴얼의 글만
+async function loadFN(pageId) {
+  const q = (c) => (pageId ? query(collection(db, c), where('pageId', '==', pageId)) : collection(db, c));
+  const [a, b] = await Promise.all([isCommon() ? { docs: [] } : getDocs(q('notes')), getDocs(q('manualReqs'))]);
+  const n = a.docs.map((d) => ({ id: d.id, ...d.data() })), me2 = {}; n.filter((x) => x.kind === 'me2').forEach((x) => (me2[x.ref] ||= []).push(x.uid));
+  return [...n.filter((x) => x.kind !== 'me2').map((x) => ({ ...x, col: 'notes', k: FN[x.kind] ? x.kind : 'hard', text: x.mistake || '', st: x.reflected ? '반영' : x.status || '접수', ans: x.feedback, ansBy: x.feedbackBy })),
+    ...b.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, col: 'manualReqs', k: 'fix', st: x.status || '접수', ans: x.reply, ansBy: x.replyBy }; })]
+    .map((x) => ({ ...x, me2: me2[x.id] || [] })).sort((x, y) => (y.at?.seconds || y.at?._seconds || 0) - (x.at?.seconds || x.at?._seconds || 0) || (y.date || '').localeCompare(x.date || ''));
 }
-
-// ---------- 개선 요청 ----------
-async function renderReqs() {
-  const s = await getDocs(query(collection(db, 'manualReqs'), orderBy('at', 'desc')));
-  const all = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const boss = canApprove();
-  const stCls = { '접수': '', '검토 중': 'st-ing', '반영': 'st-ok', '보류': 'st-hold' };
-  shell(`
-    <div class="crumb">원내매뉴얼</div>
-    <h1>💬 개선 요청</h1>
-    <p class="muted">매뉴얼 형식, 빠진 내용, 틀린 내용 등 무엇이든 남겨 주세요.</p>
-    <section class="card form">
-      <label>관련 매뉴얼 (선택)<select id="rp"><option value="">(선택 안 함)</option>${mPages().sort(mSort).map((p) => `<option value="${p.id}" ${p.id === sub?.write ? 'selected' : ''}>${esc(p.group)} · ${esc(p.title)}</option>`).join('')}</select></label>
-      <label>요청 내용<textarea id="rt" rows="3" placeholder="예: 근관치료 페이지에 파일 순서 사진이 있으면 좋겠어요"></textarea></label>
-      <button class="primary" id="rsave">요청 남기기</button>
-    </section>
-    ${all.map((r) => `
-      <section class="card note" data-id="${r.id}">
-        <div class="row between"><div><b>${esc(r.name)}</b> <span class="stTag ${stCls[r.status || '접수']}">${esc(r.status || '접수')}</span></div><span class="muted sm">${esc(r.date || dstr(r.at))}</span></div>
-        ${r.pageId && mcache.pages[r.pageId] ? `<a href="#" class="sm" data-pg="${r.pageId}">📘 ${esc(mcache.pages[r.pageId].title)}</a>` : ''}
-        <div class="ntext">${esc(r.text)}</div>
-        ${r.reply && !boss ? `<div class="box tip"><p><b>답변</b> <span class="muted sm">${esc(r.replyBy || '')}</span></p><div class="ntext">${esc(r.reply)}</div></div>` : ''}
-        ${boss ? `<textarea class="fb" rows="2" placeholder="답변 남기기">${esc(r.reply || '')}</textarea>
-          <div class="row"><select class="rst">${REQ_ST.map((x) => `<option ${x === (r.status || '접수') ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="primary sm" data-rp="${r.id}">저장</button><button class="ghost sm danger" data-del="${r.id}">삭제</button></div>`
-        : r.uid === me.uid ? `<div class="row"><button class="ghost sm" data-del="${r.id}">삭제</button></div>` : ''}
-      </section>`).join('') || '<section class="card muted">아직 요청이 없어요.</section>'}`);
-  $app.querySelectorAll('[data-pg]').forEach((a) => a.onclick = (e) => { e.preventDefault(); go('manual', { id: a.dataset.pg }); });
-  document.getElementById('rsave').onclick = async () => {
-    const text = document.getElementById('rt').value.trim(); if (!text) { alert('요청 내용을 적어 주세요.'); return; }
-    const pid = document.getElementById('rp').value;
-    await addDoc(collection(db, 'manualReqs'), { uid: me.uid, name: me.name, pageId: pid, pageTitle: pid ? mcache.pages[pid]?.title || '' : '', text, status: '접수', date: today(), at: serverTimestamp() });
-    toast('요청을 남겼어요'); go('manual', { tab: 'req' });
+const fnWho = (x) => (x.anon ? (isBoss() ? `${esc(x.realName || '')} <small class="muted">(이름 숨김)</small>` : x.uid === me.uid ? '나 <small class="muted">(이름 숨김)</small>' : '동료') : esc(x.name || ''));
+const safePage = () => mPages().find((p) => /환자안전사고|안전사고/.test(p.title));
+const safeNote = () => { const p = safePage(); return `<p class="sm fnSafe">🚨 환자분께 영향이 있었거나 그럴 뻔한 일은 여기에 쓰지 말고, <b>바로 원장님께 알린 뒤 종이 보고서</b>에 적어 주세요.${p ? ` <a href="#" data-pg="${esc(p.id)}">방법 보기</a>` : ''}</p>`; };
+// 쓰기 칸: 종류를 누르면 한 칸만 나와요. fixed가 있으면 그 매뉴얼에 바로 붙어요
+function fnForm(el, fixed, done, k0) {
+  let k = k0 || '';
+  const draw = async () => {
+    const wr = k ? await writerField() : '';
+    el.innerHTML = `<div class="fnK">${fnKinds().map((x) => `<button type="button" data-fk="${x}" class="${k === x ? 'on' : ''}"><i>${FN[x].i}</i>${FN[x].t}</button>`).join('')}</div>
+      ${!k ? '' : `<div class="form fnF"><label>${FN[k].q}<textarea rows="3" id="fnT" maxlength="1500" placeholder="${FN[k].ph}"></textarea></label>
+        ${fixed ? '' : `<label>어느 매뉴얼인가요? (선택)<select id="fnP"><option value="">잘 모르겠어요</option>${rGroupsAll().map(({ g, ps }) => `<optgroup label="${esc(g)}">${ps.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</optgroup>`).join('')}</select></label>`}
+        ${wr}${k === 'hard' ? `<label class="chk"><input type="checkbox" id="fnA"> 이름 숨기고 올리기 <small class="muted">동료에게는 이름이 안 보이고, 원장님·총괄실장님은 볼 수 있어요</small></label>${safeNote()}` : ''}
+        <div class="row"><button type="button" class="primary" id="fnS">올리기</button><button type="button" class="ghost" id="fnX">취소</button></div></div>`}`;
+    el.querySelectorAll('[data-fk]').forEach((b) => b.onclick = () => { const v = el.querySelector('#fnT')?.value || '', pg = el.querySelector('#fnP')?.value || ''; k = b.dataset.fk; draw().then(() => { const t = el.querySelector('#fnT'); t.value = v; if (pg) el.querySelector('#fnP').value = pg; t.focus(); }); });
+    bindPgLinks(el); el.querySelector('#fnX')?.addEventListener('click', () => { k = ''; draw(); });
+    el.querySelector('#fnS')?.addEventListener('click', async (e) => {
+      const text = el.querySelector('#fnT').value.trim(); if (!text) return toast('한 줄이라도 적어 주세요');
+      const by = writerName(); if (by === null) return; const pid = fixed || el.querySelector('#fnP').value, anon = !!el.querySelector('#fnA')?.checked;
+      const base = { uid: me.uid, pageId: pid, pageTitle: pid ? mcache.pages[pid]?.title || '' : '', status: '접수', date: today(), at: serverTimestamp() };
+      e.target.disabled = true;
+      try { if (k === 'fix') await addDoc(collection(db, 'manualReqs'), { ...base, name: by, text }); else await addDoc(collection(db, 'notes'), { ...base, name: anon ? '' : by, anon, kind: k, mistake: text, plan: '', reflected: false }); }
+      catch (x) { console.warn(x); e.target.disabled = false; return toast('올리지 못했어요. 다시 눌러 주세요'); }
+      toast('올렸어요. 고마워요 🙌'); k = ''; await draw(); done?.();
+    });
   };
-  $app.querySelectorAll('[data-rp]').forEach((b) => b.onclick = async () => {
-    const c = b.closest('.note');
-    await updateDoc(doc(db, 'manualReqs', b.dataset.rp), { reply: c.querySelector('.fb').value.trim(), replyBy: me.name, status: c.querySelector('.rst').value });
-    toast('저장했어요'); renderReqs();
-  });
-  $app.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
-    if (!confirm('이 요청을 삭제할까요?')) return;
-    await deleteDoc(doc(db, 'manualReqs', b.dataset.del)); toast('삭제했어요'); renderReqs();
-  });
+  return draw();
+}
+const rGroupsAll = () => (mcache.tree.groups || []).map((g) => ({ g: g.name, ps: mPages().filter((p) => p.group === g.name).sort(mSort) })).filter((x) => x.ps.length);
+const bindPgLinks = (root) => root.querySelectorAll('[data-pg]').forEach((a) => a.onclick = (e) => { e.preventDefault(); go('manual', { id: a.dataset.pg }); });
+function fnCard(x, small) {
+  const boss = canApprove(), mineN = x.uid === me.uid && !isCommon(), on = x.me2.includes(me.uid), [c, t] = FN_ST[x.st] || FN_ST['접수'];
+  return `<section class="${small ? 'fnI' : 'card note'} fn-${x.k}" data-id="${x.id}"><div class="row between"><div><span class="fnTag">${FN[x.k].i} ${FN[x.k].t}</span> <b class="sm">${fnWho(x)}</b> <span class="muted sm">${md2(x.date)}</span></div><span class="stTag ${c}">${t}</span></div>
+    ${!small && x.pageId && mcache.pages[x.pageId] ? `<a href="#" class="sm" data-pg="${esc(x.pageId)}">📘 ${esc(mcache.pages[x.pageId].title)}</a>` : ''}
+    <div class="ntext">${esc(x.text)}</div>${x.plan ? `<div class="ntext muted">다음에는: ${esc(x.plan)}</div>` : ''}
+    ${x.ans && !(boss && !small) ? `<div class="box tip"><p><b>💬 ${esc(x.ansBy || '')}</b></p><div class="ntext">${esc(x.ans)}</div></div>` : ''}
+    <div class="row fnB">${x.col === 'notes' && !isCommon() ? (mineN ? (x.me2.length ? `<span class="sm muted">🙋 ${x.me2.length}명이 공감했어요</span>` : '') : `<button class="sm ${on ? 'on' : 'ghost'}" data-m2="${x.id}" aria-pressed="${on}">🙋 ${x.k === 'tip' ? '나도 해 볼게요' : '나도 그래요'}${x.me2.length ? ` ${x.me2.length}` : ''}</button>`) : ''}
+      ${!boss && mineN ? `<button class="ghost sm" data-fd="${x.id}">지우기</button>` : ''}</div>
+    ${boss && !small ? `<details class="fnBoss"><summary class="sm">💬 ${x.ans ? '답글 고치기 · ' : '답글 · '}처리하기</summary><textarea class="fb" rows="2" placeholder="답글 남기기 (올린 사람 홈에 알려 줘요)">${esc(x.ans || '')}</textarea>
+      <div class="row"><select class="rst" style="width:auto">${Object.entries(FN_ST).map(([v, [, l]]) => `<option value="${v}" ${v === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="primary sm" data-fs="${x.id}">저장</button><button class="ghost sm danger" data-fd="${x.id}">지우기</button></div></details>` : ''}</section>`;
+}
+function bindFN(root, list, again) {
+  const f = (id) => list.find((x) => x.id === id); bindPgLinks(root);
+  root.querySelectorAll('[data-m2]').forEach((b) => b.onclick = async () => { const x = f(b.dataset.m2), ref = doc(db, 'notes', `me2_${x.id}__${me.uid}`), on = x.me2.includes(me.uid); b.disabled = true;
+    try { if (on) await deleteDoc(ref); else await setDoc(ref, { kind: 'me2', ref: x.id, uid: me.uid, pageId: x.pageId || '', at: serverTimestamp() }); again(); } catch (e) { console.warn(e); b.disabled = false; toast('저장하지 못했어요'); } });
+  root.querySelectorAll('[data-fd]').forEach((b) => b.onclick = async () => { if (!confirm('이 글을 지울까요?')) return; const x = f(b.dataset.fd); try { await deleteDoc(doc(db, x.col, x.id)); toast('지웠어요'); again(); } catch (e) { console.warn(e); toast('지우지 못했어요'); } });
+  root.querySelectorAll('[data-fs]').forEach((b) => b.onclick = async () => { const x = f(b.dataset.fs), c = b.closest('[data-id]'), t = c.querySelector('.fb').value.trim(), st = c.querySelector('.rst').value; b.disabled = true;
+    try { await updateDoc(doc(db, x.col, x.id), x.col === 'notes' ? { feedback: t, feedbackBy: me.name, status: st, reflected: st === '반영', ansAt: Date.now() } : { reply: t, replyBy: me.name, status: st, ansAt: Date.now() }); toast('저장했어요'); hcache = null; again(); } catch (e) { console.warn(e); b.disabled = false; toast('저장하지 못했어요'); } });
+}
+async function renderNotes() {
+  const [all, ppl] = await Promise.all([loadFN(), isBoss() ? loadPeople().catch(() => []) : []]); all.forEach((x) => { if (x.anon) x.realName = ppl.find((p) => p.uid === x.uid)?.name || (x.uid === me.uid ? me.name : ''); });
+  const k = sub?.k || '', g = sub?.g || '', hot = !!sub?.hot, mine = !!sub?.mine;
+  const gOf = (x) => mcache.pages[x.pageId]?.group || '', gl = [...new Set(all.map(gOf).filter(Boolean))];
+  const list = all.filter((x) => (!k || x.k === k) && (!g || gOf(x) === g) && (!mine || x.uid === me.uid)); if (hot) list.sort((a, b) => b.me2.length - a.me2.length);
+  const open = list.filter((x) => !['반영', '보류'].includes(x.st)), fin = list.filter((x) => ['반영', '보류'].includes(x.st));
+  shell(`<h1>📝 현장노트</h1><p class="muted">일하다 어려웠던 것, 알아낸 꿀팁, 매뉴얼에 빠진 것을 나눠요. 여기 쓴 글은 <b>평가나 면담에 쓰지 않아요.</b> 모인 글로 매뉴얼을 함께 키워요.</p>
+    <section class="card" id="fnNew"></section>
+    <div class="row between fnBar"><div class="chips">${[['', '전체'], ...(isCommon() ? [] : Object.entries(FN).map(([v, x]) => [v, `${x.i} ${x.t}`]))].map(([v, t]) => `<button class="chip ${k === v ? 'on' : ''}" data-kk="${v}">${t}</button>`).join('')}</div>
+      <div class="row">${gl.length > 1 ? `<select id="fnG" style="width:auto" aria-label="파트"><option value="">모든 파트</option>${gl.map((x) => `<option ${x === g ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}${isCommon() ? '' : `<label class="chk sm"><input type="checkbox" id="fnH" ${hot ? 'checked' : ''}> 공감 많은 순</label><label class="chk sm"><input type="checkbox" id="fnM" ${mine ? 'checked' : ''}> 내 글만</label>`}</div></div>
+    <div id="fnL">${open.map((x) => fnCard(x)).join('') || '<section class="card muted">아직 글이 없어요. 한 줄만 적어도 좋아요.</section>'}
+    ${fin.length ? `<details class="card tMore" ${open.length ? '' : 'open'}><summary>✅ 반영했거나 다음으로 미룬 글 ${fin.length}개</summary>${fin.map((x) => fnCard(x)).join('')}</details>` : ''}</div>`);
+  const nav = (o) => go('manual', { tab: 'notes', k, g, hot, mine, ...o }), again = () => nav({});
+  fnForm(document.getElementById('fnNew'), '', again); bindFN(document.getElementById('fnL'), all, again);
+  $app.querySelectorAll('[data-kk]').forEach((b) => b.onclick = () => nav({ k: b.dataset.kk }));
+  document.getElementById('fnG')?.addEventListener('change', (e) => nav({ g: e.target.value })); document.getElementById('fnH')?.addEventListener('change', (e) => nav({ hot: e.target.checked })); document.getElementById('fnM')?.addEventListener('change', (e) => nav({ mine: e.target.checked }));
+  markFnSeen(all.filter((x) => x.uid === me.uid));
+}
+// 내 글에 답글이 달리거나 반영되면 홈에 알려요. 본 것은 noticeReads/{나}에 적어 둬요
+const fnNews = (l, reads) => l.filter((x) => x.ansAt && num(reads?.['f_' + x.id]) < num(x.ansAt));
+async function markFnSeen(l) { if (isCommon()) return; const nt = await loadNotices().catch(() => null), n = fnNews(l, nt?.reads); if (!n.length) return;
+  const o = Object.fromEntries(n.map((x) => ['f_' + x.id, x.ansAt])); try { await setDoc(doc(db, 'noticeReads', me.uid), o, { merge: true }); if (ncache) Object.assign(ncache.reads, o); hcache = null; } catch (e) { console.warn(e); } }
+// 매뉴얼 아래: 그 쪽에 달린 글과 바로 쓰기
+async function fnFoot(id) {
+  const el = document.getElementById('fnFoot'); if (!el) return;
+  let l = []; try { l = await loadFN(id); } catch (e) { console.warn(e); } if (!el.isConnected) return;
+  if (isBoss() && l.some((x) => x.anon)) { const ppl = await loadPeople().catch(() => []); l.forEach((x) => { if (x.anon) x.realName = ppl.find((p) => p.uid === x.uid)?.name || ''; }); }
+  const ok = l.filter((x) => x.st === '반영'), open = l.filter((x) => !['반영', '보류'].includes(x.st)), names = [...new Set(ok.map((x) => (x.anon || !x.name ? '동료' : x.name)))];
+  el.innerHTML = `<section class="card"><h3>📝 현장노트</h3>${ok.length ? `<p class="fnThx">🙌 <b>${names.map(esc).join(', ')}</b>님 의견으로 이 매뉴얼을 보완했어요.</p>` : ''}<p class="muted sm">읽다가 떠오른 것이 있으면 한 줄만 적어 주세요.</p><div id="fnNew"></div>
+    ${open.length ? `<div class="fnS">${open.slice(0, 3).map((x) => fnCard(x, 1)).join('')}</div>${open.length > 3 ? `<details class="tMore"><summary>${open.length - 3}개 더 보기</summary>${open.slice(3).map((x) => fnCard(x, 1)).join('')}</details>` : ''}` : ''}</section>`;
+  fnForm(el.querySelector('#fnNew'), id, () => fnFoot(id)); bindFN(el, l, () => fnFoot(id));
 }
 
 // ---------- 목차·가져오기 (관리자) ----------

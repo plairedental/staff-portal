@@ -1469,3 +1469,9 @@ details.eqNext > summary em { font-style: normal; background: var(--c); color: #
 @media (max-width: 760px) { .tcG summary, .tcI { grid-template-columns: minmax(0, 1fr) 8.5rem; } .hwP summary { grid-template-columns: 4.5rem minmax(0, 1fr) 5rem; } .meSeg { display: flex; } .meSeg button { flex: 1; padding: .5rem .4rem; } }
 .hwI + .hwI { border-top: 1px solid var(--line); } .tSelfC + .tCols { margin-top: 0; } :is(.hwMy, .rTop) h3, .card > .row > h3 { margin-top: 0; margin-bottom: 0; } .rT a { color: var(--text); }
 .eduOther { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; } .eduOther span { flex: 1 1 240px; }
+/* 현장노트 */
+.fnK { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .6rem; } .fnK button { min-height: 52px; font-weight: 700; background: #fff; } .fnK button i { font-style: normal; margin-right: .4rem; } .fnK .on { background: var(--c); color: #fff; border-color: var(--c); }
+.fnF { margin-top: .9rem; } .fnSafe { background: #fdf0ee; border: 1px solid #e9b9b3; border-radius: 10px; padding: .6rem .8rem; } .fnTag { font-size: .85rem; font-weight: 700; padding: .15rem .55rem; border-radius: 99px; background: #fff0cc; } .fn-tip .fnTag { background: #dcf0e7; } .fn-fix .fnTag { background: #e3edfb; }
+.fnBar { flex-wrap: wrap; gap: .6rem; margin: 1rem 0; } .note .ntext { margin-top: .5rem; } .fnB { margin-top: .6rem; gap: .5rem; } .fnB .on { background: #fff0cc; border-color: #f6d488; font-weight: 700; } .fnBoss { margin-top: .6rem; } .fnBoss summary { cursor: pointer; color: var(--muted); } .fnBoss textarea { margin: .5rem 0; }
+.fnI { border-top: 1px solid var(--line); padding: .8rem 0; } .fnS { margin-top: 1rem; } .fnThx { background: #e7f5ec; border-radius: 10px; padding: .6rem .9rem; } #fnFoot { margin-top: 1rem; }
+@media (max-width: 760px) { .fnK { grid-template-columns: minmax(0, 1fr); } .fnK button { text-align: left; } }
