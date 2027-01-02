@@ -1438,3 +1438,6 @@ details.eqNext > summary em { font-style: normal; background: var(--c); color: #
 .eqLog { list-style: none; margin: .4rem 0; padding: 0; } .eqLog li { display: grid; grid-template-columns: 6.2rem 1fr; gap: .6rem; padding: .4rem 0; border-top: 1px solid var(--line); font-size: .9rem; }
 .eqPh { display: block; max-width: min(100%, 320px); border-radius: 10px; margin: .6rem 0; } .eqInfo { grid-template-columns: 7.5rem 1fr; }
 .eqHome { border-color: #e9b9b3; cursor: pointer; } .eqHome h4 { margin: 0 0 .6rem; color: #b02a1e; } .eqHome .offList span { background: #fbeae8; }
+/* 업무일지: 진행 중 · 완료 업무 탭 */
+.logTabs { align-items: center; gap: .6rem; flex-wrap: wrap; } .logTabs .seg { margin: 0; display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.logTabs .seg button { border: none; border-radius: 0; background: none; padding: .6rem 1rem; color: var(--muted); } .logTabs .seg button.on { background: var(--c2); color: var(--c); font-weight: 700; }

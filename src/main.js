@@ -294,21 +294,21 @@ function categories() {
   const isAdmin = () => me.role === 'admin';
   const ok = (i) => (!i[4] || i[4]()) && (!isCommon() || !PERSONAL.includes(i[0])) && !(isPart(me) && PART_HIDE.includes(i[0]));
   return [
-    { key: 'hosp', label: '병원', icon: '🏥', groups: [
+    { key: 'hosp', label: '업무', icon: '💼', groups: [
       ['함께 보는 것', [
         ['notice', '공지사항', '📢', '원내 공지를 보고 확인 버튼을 눌러요.'],
         ['log', '업무일지', '📋', '업무 요청·지시를 올리고 확인·완료를 눌러요.'],
-        ['logdone', '완료 업무', '🗂️', '끝난 업무 기록을 봐요.'],
         ['routine', '반복 업무', '🔁', '매일·매주·매월 하는 일을 정하고 체크해요.'],
         ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
+        ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.', canPerf],   // 역할마다 보이는 내용이 달라요 (관리자·총괄실장 전체, 진료팀 자기 팀, 지원팀 전체+내 몫, 원장 전체+원장별)
         ['org', '조직도', '👥', '부서·팀 구성과 담당 업무를 확인해요.'],
         ['meet', '회의 자료', '📊', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isCommon]   // 공용 PC는 회의 때 여기서 열어요
       ]],
       ['병원 살림', [
-        ['equip', '고장·수리', '🔧', '고장을 신고하고 수리가 어디까지 됐는지 봐요.'],
-        ['equiplist', '장비 대장', '🧰', '장비별 상태, A/S 연락처, 수리 기록을 봐요.'],
         ['lab', '원내 기공', '🦷', '원내 기공 작업을 올리고 완료를 표시해요.'],
-        ['meal', '식사 주문', '🍱', '다음 주 점심 도시락(밥·샐러드)을 고르고 모두의 주문을 봐요.']
+        ['meal', '식사 주문', '🍱', '다음 주 점심 도시락(밥·샐러드)을 고르고 모두의 주문을 봐요.'],
+        ['equip', '고장·수리', '🔧', '고장을 신고하고 수리가 어디까지 됐는지 봐요.'],
+        ['equiplist', '장비 대장', '🧰', '장비별 상태, A/S 연락처, 수리 기록을 봐요.']
       ]]
     ] },
     { key: 'manual', label: '매뉴얼', icon: '📘', show: isBiz, groups: [   // 준비 중: 관리자·총괄실장만
@@ -349,7 +349,6 @@ function categories() {
         ['meet', '회의 자료', '🗓️', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isBiz],
         ['daily', '일계표', '🧮', '날짜별 수입·지출·구강용품 판매와 마감을 기록해요.', isBiz],
         ['goods', '구강용품', '🪥', '구강용품 품목·가격·재고·매입·판매를 관리해요.', isBiz],
-        ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.', isBiz],   // 준비 중: 관리자·총괄실장만
         ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', isAdmin]
       ]]
     ] },
@@ -385,6 +384,7 @@ const isSmall = () => window.matchMedia('(max-width: 900px)').matches;
 // 경영·통계: 관리자 + 총괄실장 (목표매출·인센티브는 관리자만)
 const isBiz = () => ['admin', 'chief'].includes(me?.role);
 // 회의 자료: 관리자·총괄실장 + 공용 PC(회의 때 회의실 PC로 띄워 보려고). 공용 PC는 경영·통계 중 회의 자료만 보여요
+const canPerf = () => !isCommon() && !isPart(me);   // 성과 대시보드: 공용 PC·파트타임만 빼고 모두 (보이는 내용은 역할마다 달라요)
 const canMeetView = () => isBiz() || isCommon();
 // 진료팀 소속(진료팀1·2 등, 진료지원팀 제외) — 성과 탭에서 자기 팀만 봐요
 const isClinicStaff = () => !!me && me.role !== 'common' && /진료/.test(me.team || '') && !/지원/.test(me.team || '');   // 화면 설정은 오른쪽 위 ⚙️ 버튼으로 옮김 (관리자만)
@@ -740,7 +740,7 @@ async function render() {
     if (view === 'incentive' && me.role === 'admin') return await renderIncentive();
     if (view === 'dash' && isBiz()) return await renderDash();
     if (view === 'meet' && canMeetView()) return await renderMeet();
-    if (view === 'perf' && isBiz()) return await renderPerfDash();
+    if (view === 'perf' && canPerf()) return await renderPerfDash();
     if (view === 'edu') return await renderEdu();
     if (view === 'train') return await renderTrain();
     if (view === 'prac') return await renderPractice();
@@ -754,7 +754,7 @@ async function render() {
     if (view === 'mymeet') return await renderMyMeet();
     if (view === 'notice') return await renderNotice();
     if (view === 'log') return await renderLog();
-    if (view === 'logdone') return await renderLogDone();
+    if (view === 'logdone') { view = 'log'; sub = { done: 1 }; return await renderLog(); }   // 예전 주소
     if (view === 'routine') return await renderRoutine();
     if (view === 'equip') return await renderEquip();
     if (view === 'equiplist') return await renderEquipList();
@@ -7569,7 +7569,14 @@ function bindTasks(list, after) {
   $app.querySelectorAll('[data-ted]').forEach((b) => b.onclick = () => go('log', { edit: b.dataset.ted }));
   $app.querySelectorAll('[data-tdel]').forEach((b) => b.onclick = async () => { if (!confirm('이 업무를 지울까요? 되돌릴 수 없어요.')) return; await deleteDoc(doc(db, 'tasks', b.dataset.tdel)); toast('지웠어요'); tcache = null; hcache = null; after(); });
 }
+// 업무일지 위쪽: 진행 중 · 완료 업무 탭과 업무 올리기
+const logTabs = (done) => `<div class="row logTabs"><div class="seg"><button data-ld="0" class="${done ? '' : 'on'}">진행 중</button><button data-ld="1" class="${done ? 'on' : ''}">완료 업무</button></div><button class="primary" id="tNew">+ 업무 올리기</button></div>`;
+const bindLogTabs = () => {
+  $app.querySelectorAll('[data-ld]').forEach((b) => b.onclick = () => go('log', b.dataset.ld === '1' ? { done: 1 } : null));
+  document.getElementById('tNew')?.addEventListener('click', () => go('log', { edit: null }));
+};
 async function renderLog() {
+  if (sub?.done) return renderLogDone();
   const { list, staff } = await loadTasks(!!sub?.fresh);
   const f = sub?.f || 'all';
   const editing = sub?.edit !== undefined ? (list.find((x) => x.id === sub.edit) || { to: 'all' }) : null;
@@ -7577,7 +7584,7 @@ async function renderLog() {
   const shown = list.filter((t) => f === 'mine' ? needMe(t) || tgOf(t).includes(me.uid) && t.to !== 'all' : f === 'by' ? t.by === me.uid : true);
   const sel = new Set(editing && editing.to !== 'all' ? editing.to : []);
   shell(`
-    <div class="row between"><div><p class="eyebrow">WORK LOG</p><h1>📋 업무일지</h1></div>${!editing ? '<button class="primary" id="tNew">+ 업무 올리기</button>' : ''}</div>
+    <div class="row between"><div><p class="eyebrow">WORK LOG</p><h1>📋 업무일지</h1></div>${!editing ? logTabs(false) : ''}</div>
     <p class="muted sm">전직원 업무는 모두 "확인"하면, 담당자를 정한 업무는 담당자가 "완료"하면 자동으로 완료 업무로 옮겨져요.</p>
     ${editing ? `<section class="card"><h3>${editing.id ? '업무 수정' : '새 업무'}</h3>
       <label>구분<select id="tC">${[...TASK_CATS, ...(editing.cat && !TASK_CATS.includes(editing.cat) ? [editing.cat] : [])].map((c) => `<option ${c === (editing.cat || '업무관련') ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
@@ -7591,7 +7598,7 @@ async function renderLog() {
     ${shown.length ? shown.map((t) => taskCard(t, staff)).join('') : '<section class="card"><p class="muted">진행 중인 업무가 없어요 👍</p></section>'}
     ${me.role === 'admin' ? `<details class="mtog"><summary>구글 시트 업무일지 가져오기</summary><p class="sm muted">Claude가 만들어 준 가져오기 파일(.json)을 고르세요. 같은 내용은 두 번 들어가지 않아요.</p><input type="file" id="tImp" accept=".json"></details>` : ''}`);
   $app.querySelectorAll('[data-tf]').forEach((b) => b.onclick = () => go('log', { f: b.dataset.tf }));
-  document.getElementById('tNew')?.addEventListener('click', () => go('log', { edit: null }));
+  bindLogTabs();
   document.getElementById('tCancel')?.addEventListener('click', () => go('log'));
   $app.querySelectorAll('#tTo .chip').forEach((b) => b.onclick = () => {
     if (b.dataset.to === 'all') { $app.querySelectorAll('#tTo .chip').forEach((x) => x.classList.toggle('on', x === b)); return; }
@@ -7616,9 +7623,10 @@ async function renderLog() {
 async function renderLogDone() {
   const [ts, staff] = await Promise.all([getDocs(query(collection(db, 'tasks'), orderBy('doneAt', 'desc'), limit(60))), loadStaffList()]);
   const list = ts.docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => t.status === '완료');
-  shell(`<p class="eyebrow">DONE</p><h1>🗂️ 완료 업무</h1><p class="muted sm">최근에 끝난 업무 60건까지 보여요. 지난 기록은 구글 시트 '완료 업무'에 그대로 있어요.</p>
+  shell(`<div class="row between"><div><p class="eyebrow">WORK LOG</p><h1>📋 업무일지</h1></div>${logTabs(true)}</div><p class="muted sm">최근에 끝난 업무 60건까지 보여요. 지난 기록은 구글 시트 '완료 업무'에 그대로 있어요.</p>
     ${list.length ? list.map((t) => taskCard(t, staff, true)).join('') : '<section class="card"><p class="muted">아직 완료된 업무가 없어요.</p></section>'}`);
-  bindTasks(list, () => go('logdone'));
+  bindLogTabs();
+  bindTasks(list, () => go('log', { done: 1 }));
 }
 // 구글 시트 업무일지 가져오기 (한 번만 쓰는 기능): 이름을 직원 명부와 맞춰 uid로 바꿔요
 async function importBoard(d) {
