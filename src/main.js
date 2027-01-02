@@ -1501,9 +1501,13 @@ const TRACKS = ['신규 12주', '경력 4주', '데스크 4단계'];
 const SELF_TXT = ['안 해 봤어요', '해 봤어요', '혼자 할 수 있어요'];
 const P_STAGES = ['보기', '도움받아 하기', '혼자 하기'];
 let progCache = null;
-async function loadProgs(force) {
+async function loadProgs(force, all) {
   if (!progCache || force) progCache = (await getDocs(collection(db, 'eduPrograms'))).docs.map((d) => ({ id: d.id, type: '이론', ...d.data() })).filter((p) => p.type === '실습').sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  return progCache;
+  // 검토 중인 묶음의 실습은 매뉴얼을 열 때까지 직원에게 안 보여요. 관리자는 실습 목록(all)에서만 모두 보고 고쳐요
+  if (all) return progCache;
+  if (mHide.g.length && !mcache) await loadManual();
+  const off = !mHide.g.length || mOpen === 'boss' ? () => false : (p) => p.manualId && (!mcache.pages[p.manualId] || isHid(mcache.pages[p.manualId]));
+  return progCache.filter((p) => !off(p));
 }
 function courseRows() {
   const b = mcache.pages[COURSE]?.body; if (!b) return [];
@@ -1647,7 +1651,7 @@ async function trainCourse() {
   document.getElementById('tEdit')?.addEventListener('click', () => go('manual', { edit: COURSE }));
 }
 async function trainPrac() {
-  const w = eduMe(), mine = w.uid === me.uid, [d, progs, people] = await Promise.all([eduData(w.uid), loadProgs(true), trainPeople(), loadTeach()]);
+  const w = eduMe(), mine = w.uid === me.uid, [d, progs, people] = await Promise.all([eduData(w.uid), loadProgs(true, isBiz()), trainPeople(), loadTeach()]);
   const grps = [...new Set(progs.map((p) => p.grp || p.category || '기타'))], ok = progs.filter((p) => pState(d, p).lv === 4).length;
   shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>실습</h1><p class="muted">${progs.length}가지 중 ${ok}가지를 통과했어요. 이름을 누르면 방법과 기록이 나와요.</p></div><div class="row">${whoSel(people, w)}${isBoss() ? '<button class="primary" id="pAdd">+ 실습 추가</button>' : ''}</div></div>
     <div class="tGrid">${grps.map((g) => { const l = progs.filter((p) => (p.grp || p.category || '기타') === g); return `<section class="card"><div class="row between"><h3>${esc(g)}</h3><small class="muted">${l.length}가지</small></div><ul class="tList">${l.map((p) => { const s = pState(d, p);
