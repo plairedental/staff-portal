@@ -4256,7 +4256,7 @@ function manualGroups(key) {
     // 작은 제목(sub)별로 한 번 더 열고 닫기
     const runs = [];
     ps.forEach((p) => { const sname = p.sub || ''; const last = runs[runs.length - 1]; if (last && last.sub === sname) last.ps.push(p); else runs.push({ sub: sname, ps: [p] }); });
-    const pbtn = (p, cls = '') => `<button data-k="mp:${p.id}" class="mi ${cls} ${curId === p.id ? 'on' : ''}">${esc(p.title)}</button>`;
+    const pbtn = (p, cls = '') => `<button data-k="mp:${p.id}" class="mi ${cls} ${curId === p.id ? 'on' : ''}"><span>${esc(p.title)}${can.editManual() && (p.body || '').includes('class="fnew"') ? ' <em class="nDot" title="확인하지 않은 바뀐 곳">🆕</em>' : ''}</span></button>`;
     const items = runs.map((r) => {
       if (!r.sub) return r.ps.map((p) => pbtn(p)).join('');
       const k = g.name + '/' + r.sub;
@@ -4668,6 +4668,7 @@ async function renderManualPage(id) {
   $app.querySelectorAll('[data-rec]').forEach((b) => b.onclick = () => go('manual', { id: b.dataset.rec }));
   document.getElementById('backBtn')?.addEventListener('click', () => sub?.back === '교육 과정' ? go('train', { tab: 'me' }) : navDepth > 0 ? history.back() : go('train', { tab: 'prac' }));
   const root = document.getElementById('mdoc');
+  bindNew(root, id);
   const n = bindChecks(root, id);
   if (n) { const pr = document.querySelector('.chkProg'); pr.textContent = ` · 체크 ${root.querySelectorAll('ul.check > li.on').length} / ${n} 완료`; root.classList.add('hasChk'); }
   levelBar(root);
@@ -5191,8 +5192,33 @@ function proposalHtml(c) {
   h = h.replace(/(<\/(p|li|div)>)(?![\s\S]*<\/(p|li|div)>)/, tag + '$1');
   if (!h.includes('cite2')) h += `<p>${tag}</p>`;
   if (c.needsCheck) h = `<div class="box warn"><p><b>⚠️ 원장님 확인 전이에요. 확정된 기준으로 쓰지 마세요.</b></p>${h}</div>`;
-  return h;
+  return `<section class="fnew" data-k="${'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)}" data-at="${today()}" data-t="${esc(c.summary || '내용 추가')}">${h}</section>`;
 }
+
+// ---------- 새로 넣은 곳 표시 ----------
+// 본문의 <section class="fnew" data-k="열쇠" data-at="날짜" data-t="제목" data-n="현장노트 글쓴이">…</section> 를 노란 줄로 보여 줘요
+// 관리자·총괄실장이 [확인했어요]를 누르면 표시만 없어지고, [빼기]를 누르면 그 내용이 빠져요
+const NEW_RE = (k) => new RegExp(`<section class="fnew"[^>]*data-k="${k}"[^>]*>([\\s\\S]*?)</section>`);
+const newsOf = (p) => [...(p?.body || '').matchAll(/<section class="fnew"([^>]*)>/g)].map((m) => { const a = (n) => (m[1].match(new RegExp(`data-${n}="([^"]*)"`)) || [])[1] || ''; return { k: a('k'), at: a('at'), t: a('t'), n: a('n') }; });
+async function newDone(id, k, drop) {
+  const ref = doc(db, 'manuals', id), s = await getDoc(ref), b = s.data()?.body || '', re = NEW_RE(k), m = b.match(re); if (!m) return;
+  await updateDoc(ref, { body: b.replace(re, () => (drop ? '' : m[1])) });
+  if (drop) await addMLog({ pageId: id, title: mcache.pages[id]?.title || '', summary: '새로 넣은 내용 빼기', basis: '원장님 · 총괄실장님 확인' });
+  await loadManual(true);
+}
+function bindNew(root, id) {
+  const l = [...root.querySelectorAll('section.fnew')]; if (!l.length) return; const boss = can.editManual(); let i = -1;
+  const bar = document.createElement('div'); bar.className = 'fnewBar'; bar.innerHTML = `<span>🆕 이 쪽에 새로 넣은 곳이 <b>${l.length}군데</b> 있어요. 노란 줄로 표시했어요.</span><button class="sm">바뀐 곳으로 ↓</button>`; root.before(bar);
+  const jump = (x) => { x.scrollIntoView({ block: 'center', behavior: 'smooth' }); x.classList.add('flash'); setTimeout(() => x.classList.remove('flash'), 1600); };
+  bar.querySelector('button').onclick = () => { i = (i + 1) % l.length; jump(l[i]); bar.querySelector('button').textContent = l.length > 1 ? `다음 바뀐 곳 ↓ (${i + 1}/${l.length})` : '바뀐 곳으로 ↓'; };
+  l.forEach((x) => { const h = document.createElement('div'); h.className = 'fnewH'; h.innerHTML = `<span>🆕 ${esc(md2(x.dataset.at))} 새로 넣음${x.dataset.n ? ` · ${esc(x.dataset.n)}님 글` : ''}</span>${boss ? '<span class="row"><button class="sm" data-nk="ok">확인했어요</button><button class="ghost sm danger" data-nk="no">빼기</button></span>' : ''}`; x.prepend(h);
+    h.querySelectorAll('[data-nk]').forEach((b) => b.onclick = async () => { const no = b.dataset.nk === 'no'; if (no && !confirm('이 내용을 매뉴얼에서 뺄까요?')) return; h.querySelectorAll('button').forEach((y) => { y.disabled = true; });
+      try { await newDone(id, x.dataset.k, no); toast(no ? '뺐어요' : '확인했어요. 표시를 지웠어요'); const y = window.scrollY; await renderManualPage(id); window.scrollTo(0, y); } catch (e) { console.warn(e); toast('저장하지 못했어요'); h.querySelectorAll('button').forEach((z) => { z.disabled = false; }); } }); });
+  if (sub?.at) { const x = l.find((y) => y.dataset.k === sub.at); if (x) setTimeout(() => jump(x), 400); }
+}
+const newList = () => { const l = mPages().sort(mSort).map((p) => ({ p, n: newsOf(p) })).filter((x) => x.n.length), c = l.reduce((a, x) => a + x.n.length, 0);
+  return c ? `<section class="card fnewL"><h3>🆕 아직 확인하지 않은 바뀐 곳 ${c}군데</h3><p class="muted sm">누르면 그 자리로 가요. 거기서 <b>확인했어요</b>를 누르면 여기서 사라져요.</p>${l.map(({ p, n }) => `<div class="fnewP"><b>${esc(p.title)}</b><small class="muted">${esc(p.group || '')}</small>${n.map((x) => `<button class="tRow" data-np="${esc(p.id)}" data-nk="${esc(x.k)}"><span>${esc(x.t || '새로 넣은 내용')}</span><small>${md2(x.at)}</small></button>`).join('')}</div>`).join('')}</section>` : ''; };
+const bindNewList = (root) => root.querySelectorAll('[data-np]').forEach((b) => b.onclick = () => go('manual', { id: b.dataset.np, at: b.dataset.nk }));
 
 async function renderMLog() {
   const logs = await getMLogs();
@@ -5205,6 +5231,7 @@ async function renderMLog() {
     <div class="row between"><div><h1>🔄 매뉴얼 업데이트</h1>
       <p class="muted">언제, 어떤 내용이, 왜 바뀌었는지 기록돼요.${admin ? ' AI가 제안한 내용은 승인해야 매뉴얼에 반영돼요.' : ''}</p></div>
       ${admin ? '<button class="primary" id="ai">🤖 AI로 내용 추가</button>' : ''}</div>
+    ${admin ? newList() : ''}
     ${admin ? `<section class="card"><div class="row between"><h3>승인 대기 ${pend.length}건</h3>${pend.length > 1 ? '<button class="primary sm" id="allOk">전체 승인</button>' : ''}</div>
       ${pend.length ? pend.map((l) => `
         <div class="prop" data-id="${l.id}">
@@ -5220,6 +5247,7 @@ async function renderMLog() {
       </tbody></table></section>`);
   $app.querySelectorAll('[data-pg]').forEach((a) => a.onclick = (e) => { e.preventDefault(); go('manual', { id: a.dataset.pg }); });
   if (!admin) return;
+  bindNewList($app);
   document.getElementById('ai').onclick = () => aiBridge();
   const newBody = (l) => { const p = mcache.pages[l.pageId]; return insertAfterHeading(p?.body || '', l.after, l.html); };
   for (const l of pend) {
@@ -5392,13 +5420,14 @@ function fnForm(el, fixed, done, k0) {
   return draw();
 }
 const rGroupsAll = () => (mcache.tree.groups || []).map((g) => ({ g: g.name, ps: mPages().filter((p) => p.group === g.name).sort(mSort) })).filter((x) => x.ps.length);
-const bindPgLinks = (root) => root.querySelectorAll('[data-pg]').forEach((a) => a.onclick = (e) => { e.preventDefault(); go('manual', { id: a.dataset.pg }); });
+const bindPgLinks = (root) => root.querySelectorAll('[data-pg]').forEach((a) => a.onclick = (e) => { e.preventDefault(); go('manual', { id: a.dataset.pg, ...(a.dataset.at ? { at: a.dataset.at } : {}) }); });
 function fnCard(x, small) {
   const boss = canApprove(), mineN = x.uid === me.uid && !isCommon(), on = x.me2.includes(me.uid), [c, t] = FN_ST[x.st] || FN_ST['접수'];
   return `<section class="${small ? 'fnI' : 'card note'} fn-${x.k}" data-id="${x.id}"><div class="row between"><div><span class="fnTag">${FN[x.k].i} ${FN[x.k].t}</span> <b class="sm">${fnWho(x)}</b> <span class="muted sm">${md2(x.date)}</span></div><span class="stTag ${c}">${t}</span></div>
     ${!small && x.pageId && mcache.pages[x.pageId] ? `<a href="#" class="sm" data-pg="${esc(x.pageId)}">📘 ${esc(mcache.pages[x.pageId].title)}</a>` : ''}
     <div class="ntext">${esc(x.text)}</div>${x.plan ? `<div class="ntext muted">다음에는: ${esc(x.plan)}</div>` : ''}
     ${x.ans && !(boss && !small) ? `<div class="box tip"><p><b>💬 ${esc(x.ansBy || '')}</b></p><div class="ntext">${esc(x.ans)}</div></div>` : ''}
+    ${(x.into || []).length || x.how ? `<p class="sm fnInto">${x.how ? esc(x.how) : '넣은 곳'}${(x.into || []).map((y) => { const [pg, k] = String(y).split('#'); return mcache.pages[pg] ? ` <a href="#" data-pg="${esc(pg)}" data-at="${esc(k || '')}">📘 ${esc(mcache.pages[pg].title)}</a>` : ''; }).join('')}</p>` : ''}
     <div class="row fnB">${x.col === 'notes' && !isCommon() ? (mineN ? (x.me2.length ? `<span class="sm muted">🙋 ${x.me2.length}명이 공감했어요</span>` : '') : `<button class="sm ${on ? 'on' : 'ghost'}" data-m2="${x.id}" aria-pressed="${on}">🙋 ${x.k === 'tip' ? '나도 해 볼게요' : '나도 그래요'}${x.me2.length ? ` ${x.me2.length}` : ''}</button>`) : ''}
       ${!boss && mineN ? `<button class="ghost sm" data-fd="${x.id}">지우기</button>` : ''}</div>
     ${boss && !small ? `<details class="fnBoss"><summary class="sm">💬 ${x.ans ? '답글 고치기 · ' : '답글 · '}처리하기</summary><textarea class="fb" rows="2" placeholder="답글 남기기 (올린 사람 홈에 알려 줘요)">${esc(x.ans || '')}</textarea>
