@@ -1468,3 +1468,4 @@ details.eqNext > summary em { font-style: normal; background: var(--c); color: #
 .eduQ { align-items: center; margin: .6rem 0; gap: .8rem; flex-wrap: wrap; }
 @media (max-width: 760px) { .tcG summary, .tcI { grid-template-columns: minmax(0, 1fr) 8.5rem; } .hwP summary { grid-template-columns: 4.5rem minmax(0, 1fr) 5rem; } .meSeg { display: flex; } .meSeg button { flex: 1; padding: .5rem .4rem; } }
 .hwI + .hwI { border-top: 1px solid var(--line); } .tSelfC + .tCols { margin-top: 0; } :is(.hwMy, .rTop) h3, .card > .row > h3 { margin-top: 0; margin-bottom: 0; } .rT a { color: var(--text); }
+.eduOther { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; } .eduOther span { flex: 1 1 240px; }

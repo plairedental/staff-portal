@@ -413,6 +413,7 @@ const catOf = (key) => {
   return cs.find((c) => c.key === lastCat && has(c)) || cs.find(has);
 };
 function goKey(key) {
+  eduWho = null;   // 메뉴·목차를 직접 누르면 다른 직원이 아니라 내 기록으로 돌아와요
   if (key === 'equip:new') return go('equip', { new: 1 });
   if (key === 'work:schedule') return go('work', { tab: 'schedule' });
   if (key === 'work:leave') return go('work', { tab: 'leave' });
@@ -4493,6 +4494,7 @@ async function eduFoot(id, title) {
   // 과제로 받은 쪽이면 몇 쪽 남았는지, 다음은 무엇인지
   const hw = d.hw.map((h) => ({ h, s: hwSt(d, h) })).find((y) => (y.h.pages || []).includes(id) && y.s.left.length), nx = hw?.s.left.find((y) => y !== id), lv = pLv(d, id);
   el.innerHTML = `<section class="card"><h3>🎓 ${other ? esc(w.name) + '님' : '내'} 교육 기록 ${x === 'done' ? `<small>✅ 이수 ${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>` : x === 'ask' ? '<small>⏳ 이수 확인 기다리는 중</small>' : x === 'ing' && !mustPage(id, d.cfg) ? '<small>✅ 읽었어요</small>' : ''}</h3>
+    ${other ? `<div class="box warn eduOther"><span><b>${esc(w.name)}</b>님의 교육을 확인하는 중이에요. 여기서 남기면 ${esc(w.name)}님 기록에 들어가요.</span><button class="sm" id="lMine">내 기록으로 보기</button></div>` : ''}
     ${tc ? `<p class="sm">👩‍🏫 교육 담당 · <b>${esc(tc)}</b>님</p>` : ''}
     ${other ? '' : `<div class="row eduQ">${lv ? '' : '<button class="primary" id="lQuick">📖 다 읽었어요</button>'}${hw && lv ? (nx ? `<button class="primary" id="lNx">과제 다음 쪽 읽기 →</button>` : '') : ''}${hw ? `<span class="sm muted">과제 ${hw.s.ok} / ${hw.s.n}쪽 · ${md2(hw.h.due)}까지 · 목표: ${GOALS[num(hw.h.goal)]}${nx ? ` · 다음은 ${esc(mcache.pages[nx].title)}` : ''}</span>` : lv ? '' : '<span class="sm muted">읽기만 했다면 이 버튼 하나면 돼요.</span>'}</div>`}
     ${mine.length ? `<ul>${mine.map((l) => `<li>${lLine(l)} <button class="ghost sm" data-lx="${esc(l.id)}" title="이 기록 지우기">✕</button></li>`).join('')}</ul>` : ''}
@@ -4510,6 +4512,7 @@ async function eduFoot(id, title) {
     el.querySelector('#lHelp').textContent = !must && i === 0 ? '이 매뉴얼은 읽으면 끝나요. 이수 확인을 받지 않아도 돼요.' : i === 2 && heard && d.cfg?.track !== 1 ? '오늘 설명을 들었네요. 하루 이틀 뒤에 안 보고 말해 보면 더 오래 기억나요. 저장하면 팀장님께 이수 확인을 요청해요.' : L_HELP[i]; el.querySelector('#lTBox').hidden = i === 0; }; lS.onchange = help; help();
   tSel.onchange = () => { tX.hidden = tSel.value !== '*'; if (!tX.hidden) tX.focus(); };
   const again = () => eduFoot(id, title);
+  el.querySelector('#lMine')?.addEventListener('click', () => { eduWho = null; again(); });
   el.querySelector('#lNx')?.addEventListener('click', () => go('manual', { id: nx, back: '교육 과정' }));
   el.querySelector('#lQuick')?.addEventListener('click', async (e) => { e.target.disabled = true; const ms = Date.now();
     try { await setDoc(doc(db, 'eduStatus', `L_${id}__${me.uid}__${ms}`), { learn: true, progId: 'L_' + id, page: id, uid: me.uid, name: me.name, title, status: '신청', date: today(), teacher: '', teacherUid: '', stage: L_STAGES[0], min: 0, next: '', by: me.name, ms }); hcache = null; toast('읽은 것으로 기록했어요'); again(); } catch (x) { console.warn(x); e.target.disabled = false; toast('저장하지 못했어요. 다시 눌러 주세요'); } });
