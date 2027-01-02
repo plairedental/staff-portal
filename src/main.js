@@ -386,6 +386,9 @@ const isBiz = () => ['admin', 'chief'].includes(me?.role);
 const canPerf = () => !isCommon() && !isPart(me);   // 성과 대시보드: 공용 PC·파트타임만 빼고 모두 (보이는 내용은 역할마다 달라요)
 // 매뉴얼·교육을 볼 수 있는 사람: settings/manualOpen {lv: boss 관리자·총괄실장만 | lead 팀장까지(기본) | all 전 직원}
 let mOpen = 'lead';
+// 아직 검토 중인 매뉴얼: 관리자·총괄실장만 보여요. settings/manualOpen {hide:[묶음 이름], hidePages:[페이지 id]}
+let mHide = { g: [], p: [] };
+const isHid = (p) => mHide.g.includes(p?.group) || mHide.p.includes(p?.id);
 const canManual = () => isBiz() || (mOpen !== 'boss' && me?.role === 'leader') || mOpen === 'all';
 const canTrain = () => canManual() && !isCommon();
 const canMeetView = () => isBiz() || isCommon();
@@ -1718,7 +1721,7 @@ async function trainMentor() {
 // 교육 담당자: eduPrograms/_teach = {type:'설정', g:{파트:uid}, p:{매뉴얼:uid}, rg:{실습 묶음:uid}, r:{실습:uid}, n:{uid:이름}}  (쪽마다 정한 사람이 먼저, 없으면 파트 담당자)
 const LV_TXT = ['읽기 전', '읽었어요', '설명을 들었어요', '설명할 수 있어요', '이수'];
 const GOALS = ['읽기', '설명 듣기', '설명할 수 있게'];
-const rPages = () => mPages().filter((p) => p.id !== COURSE && p.group !== '부록');
+const rPages = () => mPages().filter((p) => p.id !== COURSE && p.group !== '부록' && !isHid(p));   // 직원에게 안 보이는 묶음은 과제·읽은 현황에서도 빼요
 const rGroups = () => { const l = rPages(); return [...new Set([...(mcache.tree.groups || []).map((g) => g.name), ...l.map((p) => p.group)])].map((g) => ({ g, ps: l.filter((p) => p.group === g).sort(mSort) })).filter((x) => x.ps.length); };
 const pLv = (d, id) => { const s = d.st['m_' + id]?.status; if (s === '수강 완료') return 4; if (s === '확인 요청') return 3; return d.logs.reduce((a, l) => (l.page === id ? Math.max(a, L_STAGES.indexOf(l.stage) + 1 || 1) : a), 0); };
 const hwSt = (d, h) => { const ps = (h.pages || []).filter((x) => !mcache || mcache.pages[x]), left = ps.filter((x) => pLv(d, x) < num(h.goal) + 1); return { n: ps.length, left, ok: ps.length - left.length }; };
@@ -1766,11 +1769,17 @@ const learners = (people) => people.filter((p) => !['admin', 'doctor'].includes(
 const OPENS = [['boss', '관리자·총괄실장만'], ['lead', '팀장까지'], ['all', '전 직원']];
 function openBar() {
   if (me.role !== 'admin') return mOpen === 'all' ? '' : '<p class="box warn sm">매뉴얼이 아직 일반 직원에게 열려 있지 않아요. 직원이 과제를 읽으려면 원장님이 열어 주셔야 해요.</p>';
-  return `<section class="card opBar ${mOpen === 'all' ? '' : 'need'}"><div><b>매뉴얼을 볼 수 있는 사람</b><br><small class="muted">${mOpen === 'all' ? '직원 모두 매뉴얼을 읽고 기록을 남길 수 있어요.' : '직원에게 과제를 주려면 ‘전 직원’으로 바꿔 주세요. 언제든 되돌릴 수 있어요.'}</small></div><div class="tSeg" role="group">${OPENS.map(([k, t]) => `<button data-op="${k}" class="${mOpen === k ? 'on' : ''}">${t}</button>`).join('')}</div></section>`;
+  return `<section class="card opBar ${mOpen === 'all' ? '' : 'need'}"><div><b>매뉴얼을 볼 수 있는 사람</b><br><small class="muted">${mOpen === 'all' ? '직원 모두 매뉴얼을 읽고 기록을 남길 수 있어요.' : '직원에게 과제를 주려면 ‘전 직원’으로 바꿔 주세요. 언제든 되돌릴 수 있어요.'}</small></div><div class="tSeg" role="group">${OPENS.map(([k, t]) => `<button data-op="${k}" class="${mOpen === k ? 'on' : ''}">${t}</button>`).join('')}</div>${mOpen === 'boss' || !mcache ? '' : `<details class="hidBox"><summary>🔒 검토 중이라 직원에게 안 보이는 묶음 <b>${mHide.g.length}개</b>${mHide.p.length ? ` · 페이지 ${mHide.p.length}개` : ''}</summary><p class="muted sm">누르면 바로 바뀌어요. 🔒는 관리자·총괄실장만 보여요.</p><div class="tChips">${mcache.tree.groups.map((g) => `<button class="tChip ${mHide.g.includes(g.name) ? 'hid' : ''}" data-hg="${esc(g.name)}">${mHide.g.includes(g.name) ? '🔒' : '👁️'} ${esc(g.name)}</button>`).join('')}${mHide.p.filter((x) => mcache.pages[x] && !mHide.g.includes(mcache.pages[x].group)).map((x) => `<button class="tChip hid" data-hp="${esc(x)}">🔒 ${esc(mcache.pages[x].title)}</button>`).join('')}</div></details>`}</section>`;
 }
-const bindOpen = () => $app.querySelectorAll('[data-op]').forEach((b) => b.onclick = async () => {
+const bindOpen = () => {
+  const save = async (d, msg) => { try { await setDoc(doc(db, 'settings', 'manualOpen'), { ...d, at: serverTimestamp(), by: me.name }, { merge: true }); if (d.hide) mHide.g = d.hide; if (d.hidePages) mHide.p = d.hidePages; toast(msg); await go('train', { ...(sub || {}) }); const b = document.querySelector('.hidBox'); if (b) b.open = true; } catch (e) { console.warn(e); toast('저장하지 못했어요'); } };
+  $app.querySelectorAll('[data-hg]').forEach((b) => b.onclick = () => { const g = b.dataset.hg, on = mHide.g.includes(g); if (on && !confirm(`‘${g}’ 매뉴얼을 직원에게 열까요?`)) return; save({ hide: on ? mHide.g.filter((x) => x !== g) : [...mHide.g, g] }, on ? '직원에게 열었어요' : '직원에게 안 보이게 했어요'); });
+  $app.querySelectorAll('[data-hp]').forEach((b) => b.onclick = () => { if (confirm('이 페이지를 직원에게 열까요?')) save({ hidePages: mHide.p.filter((x) => x !== b.dataset.hp) }, '직원에게 열었어요'); });
+  bindOpenLv();
+};
+const bindOpenLv = () => $app.querySelectorAll('[data-op]').forEach((b) => b.onclick = async () => {
   const k = b.dataset.op; if (k === mOpen) return; if (k === 'all' && !confirm('전 직원이 매뉴얼과 교육 메뉴를 볼 수 있게 할까요?')) return;
-  try { await setDoc(doc(db, 'settings', 'manualOpen'), { lv: k, at: serverTimestamp(), by: me.name }); mOpen = k; toast('바꿨어요. 직원은 새로고침하면 적용돼요'); go('train', { ...(sub || {}) }); } catch (e) { console.warn(e); toast('저장하지 못했어요'); } });
+  try { await setDoc(doc(db, 'settings', 'manualOpen'), { lv: k, at: serverTimestamp(), by: me.name }, { merge: true }); mOpen = k; toast('바꿨어요. 직원은 새로고침하면 적용돼요'); go('train', { ...(sub || {}) }); } catch (e) { console.warn(e); toast('저장하지 못했어요'); } });
 // 과제 목록 (교육 담당): 한 번에 준 것끼리 묶어서 사람별 진행을 봐요
 function hwList(data, people) {
   const nm = Object.fromEntries(people.map((p) => [p.uid, p.name])), by = {};
@@ -4191,6 +4200,8 @@ const idb = (() => {
 // Firestore 시각 값은 기기에 저장할 수 있게 숫자로 바꿨다가 되돌림
 const tsOut = (o) => JSON.parse(JSON.stringify(o, function (k, v) { const raw = this[k]; return raw && typeof raw.toMillis === 'function' ? { __ts: raw.toMillis() } : v; }));
 const tsIn = (o) => JSON.parse(JSON.stringify(o), (k, v) => (v && typeof v === 'object' && '__ts' in v ? { toDate: () => new Date(v.__ts), toMillis: () => v.__ts, seconds: Math.floor(v.__ts / 1000) } : v));
+// 기기에 저장해 둔 매뉴얼이 누구에게 보이는 것인지 표시 (공용 PC에서 관리자가 본 내용이 직원에게 남지 않게)
+const hTag = () => isBiz() || !(mHide.g.length || mHide.p.length) ? '' : JSON.stringify([mHide.g, mHide.p]);
 async function loadManual(force = false) {
   if (mcache && !force) return mcache;
   // 편집한 직후(force)에는 '마지막 수정' 표시를 새로 남겨서 다른 기기가 새 내용을 받아 가게 함
@@ -4200,12 +4211,17 @@ async function loadManual(force = false) {
   glossItems = gl?.exists() ? (gl.data().items || []) : GLOSS_DEFAULT;
   if (!stampV) stampV = st?.exists() ? num(st.data().v) : 0;
   let rows = null;
-  if (stampV && !force) { const c = await idb.get('manual'); if (c && c.v === stampV && Array.isArray(c.rows)) rows = tsIn(c.rows); }
+  if (stampV && !force) { const c = await idb.get('manual'); if (c && c.v === stampV && (c.h || '') === hTag() && Array.isArray(c.rows)) rows = tsIn(c.rows); }
   if (!rows) {
-    const ps = await getDocs(collection(db, 'manuals'));
-    rows = ps.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (!hTag()) rows = (await getDocs(collection(db, 'manuals'))).docs.map((d) => ({ id: d.id, ...d.data() }));
+    else {   // 직원: 검토 중인 묶음은 아예 내려받지 않아요
+      const gs = (tr.exists() ? tr.data().groups || [] : []).map((g) => g.name).filter((n) => !mHide.g.includes(n)), qs = [];
+      for (let i = 0; i < gs.length; i += 30) qs.push(getDocs(query(collection(db, 'manuals'), where('group', 'in', gs.slice(i, i + 30)))));
+      const [sp, ...ps] = await Promise.all([Promise.all(['_home', '_check'].map((i) => getDoc(doc(db, 'manuals', i)))), ...qs]);
+      rows = [...sp.filter((d) => d.exists()), ...ps.flatMap((s) => s.docs)].map((d) => ({ id: d.id, ...d.data() }));
+    }
     if (!stampV && can.editManual()) { stampV = Date.now(); await setDoc(doc(db, 'manualMeta', 'stamp'), { v: stampV, updatedAt: serverTimestamp(), by: me.name }).catch(() => {}); }
-    if (stampV) idb.set('manual', { v: stampV, rows: tsOut(rows) });
+    if (stampV) idb.set('manual', { v: stampV, h: hTag(), rows: tsOut(rows) });
   }
   const pages = {};
   rows.forEach((r) => {
@@ -4213,7 +4229,7 @@ async function loadManual(force = false) {
     if (p.body === undefined) p.body = '';
     if (!p.html && !/<[a-z][\s\S]*>/i.test(p.body)) p.body = `<p>${esc(p.body).replace(/\n/g, '<br>')}</p>`;   // 예전 글
     if (!p.group && !p.id.startsWith('_')) p.group = '기타';
-    pages[p.id] = p;
+    if (isBiz() || !isHid(p)) pages[p.id] = p;
   });
   let pending = 0;
   if (can.editManual()) {
@@ -4237,7 +4253,7 @@ async function manualLocal(id, data) {
   const v = Date.now();
   await setDoc(doc(db, 'manualMeta', 'stamp'), { v, updatedAt: serverTimestamp(), by: me.name });
   mcache.v = v;
-  idb.set('manual', { v, rows: tsOut(Object.values(mcache.pages)) });
+  idb.set('manual', { v, h: hTag(), rows: tsOut(Object.values(mcache.pages)) });
   return mcache;
 }
 const mPages = () => Object.values(mcache?.pages || {}).filter((p) => !p.id.startsWith('_'));
@@ -4272,7 +4288,7 @@ function manualGroups(key) {
       return `<details class="msubg" data-g="${esc(k)}" ${sOpen ? 'open' : ''}><summary>${esc(r.sub)} <small>${r.ps.length}</small></summary>${r.ps.map((p) => pbtn(p, 'deep')).join('')}</details>`;
     }).join('');
     const isOpen = open[g.name] || curG === g.name;
-    return `<details class="mgrp" data-g="${esc(g.name)}" ${isOpen ? 'open' : ''}><summary>${esc(g.name)} <small>${ps.length}</small></summary>${items || '<p class="muted sm">페이지 없음</p>'}</details>`;
+    return `<details class="mgrp" data-g="${esc(g.name)}" ${isOpen ? 'open' : ''}><summary>${esc(g.name)}${isBiz() && mHide.g.includes(g.name) ? ' <span class="hidT" title="검토 중 · 직원에게는 안 보여요">🔒</span>' : ''} <small>${ps.length}</small></summary>${items || '<p class="muted sm">페이지 없음</p>'}</details>`;
   }).join('');
   return groups;
 }
@@ -4578,7 +4594,7 @@ function trackOf(a) {
   const t = a.closest('table'); return t ? [...document.querySelectorAll('#mdoc table')].filter((x) => !x.closest('details') && x.querySelector('a.mlink[data-pg]')).indexOf(t) : 0;
 }
 function bindMlinks(root, from) {
-  root.querySelectorAll('a.mlink[data-pg]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (mcache.pages[a.dataset.pg]) go('manual', { id: a.dataset.pg, ...(from === COURSE ? { back: '교육 과정', c: trackOf(a) } : {}) }); else toast('아직 없는 페이지예요'); }));
+  root.querySelectorAll('a.mlink[data-pg]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (mcache.pages[a.dataset.pg]) go('manual', { id: a.dataset.pg, ...(from === COURSE ? { back: '교육 과정', c: trackOf(a) } : {}) }); else toast(isBiz() ? '아직 없는 페이지예요' : '아직 준비 중인 매뉴얼이에요'); }));
 }
 function bindChecks(root, pid) {
   const key = `chk:${pid}:${today()}`;
@@ -4663,6 +4679,7 @@ async function renderManualPage(id) {
   const p = mcache.pages[id];
   if (id === COURSE && !sub?.raw && canTrain()) { view = 'train'; sub = { tab: 'course' }; return renderTrain(); }
   const special = id.startsWith('_');
+  if (!p && !special && !can.editManual()) return shell('<h1>아직 준비 중인 매뉴얼이에요</h1><section class="card"><p>원장님이 내용을 확인하고 있어요. 확인이 끝나면 여기에서 볼 수 있어요.</p></section>');
   if (!p) {
     shell(`<h1>${id === '_home' ? '원내매뉴얼' : MTABS.check}</h1>
       <section class="card"><p>아직 내용이 없어요.</p>
@@ -4679,7 +4696,7 @@ async function renderManualPage(id) {
     <div class="crumb">${crumb}</div>
     <div class="row between mhead"><h1>${esc(p.title)}${p.code ? ` <small class="code">${esc(p.code)}</small>` : ''}</h1>
       ${can.editManual() ? '<button id="edit">✏️ 편집</button>' : ''}</div>
-    <p class="muted sm">${p.updatedAt ? '최종 수정 ' + dstr(p.updatedAt) : ''}${p.updatedBy ? ' · ' + esc(p.updatedBy) : ''}<span class="chkProg"></span></p>
+    ${!special && isBiz() && isHid(p) && mOpen !== 'boss' ? '<p class="box warn sm">🔒 검토 중이라 직원에게는 안 보여요. 교육 담당에서 열 수 있어요.</p>' : ''}<p class="muted sm">${p.updatedAt ? '최종 수정 ' + dstr(p.updatedAt) : ''}${p.updatedBy ? ' · ' + esc(p.updatedBy) : ''}<span class="chkProg"></span></p>
     ${rec.length ? `<div class="recRow"><span class="muted sm">🕘 최근 본 것</span>${rec.map((i) => `<button class="sm" data-rec="${esc(i)}">${esc(mcache.pages[i].title)}</button>`).join('')}</div>` : ''}
     <article class="mdoc" id="mdoc">${cleanHtml(p.body)}</article>
     ${special || isCommon() || id === COURSE ? '' : '<div class="eduFoot" id="eduFoot"></div>'}
@@ -8636,7 +8653,7 @@ async function loadMe(user, rerender = true) {
   applyTheme();
   if (!rerender) return;
   if (me.status !== 'active' || me.work === '퇴사') return renderWaiting();
-  await Promise.all([getDoc(doc(db, 'settings', 'manualOpen')).then((x) => { mOpen = x.exists() ? x.data().lv || 'lead' : 'lead'; }).catch(() => null), countDocPending(), countMeetPending(), loadNotices().catch(() => null), loadTasks().catch(() => null), syncStaffList().catch(() => null)]);
+  await Promise.all([getDoc(doc(db, 'settings', 'manualOpen')).then((x) => { const o = x.exists() ? x.data() : {}; mOpen = o.lv || 'lead'; mHide = { g: o.hide || [], p: o.hidePages || [] }; }).catch(() => { mOpen = 'boss'; }), countDocPending(), countMeetPending(), loadNotices().catch(() => null), loadTasks().catch(() => null), syncStaffList().catch(() => null)]);
   const hk = HASH_KEY[location.hash.slice(1)];
   if (hk) history.replaceState(null, '', location.pathname);
   render();

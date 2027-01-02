@@ -1490,3 +1490,5 @@ section.fnew { border-left: 6px solid #f0b429; background: #fffaeb; border-radiu
 .etb .sh-learn { background: #e4effa; } .etb .sh-must { background: #f3effc; border-left: 5px solid #7c5cc4; } .etb .sh-say { background: #e7f5ec; } .etb .sh-stop { background: #fff; border: 2px solid #e5484d; } .etb .sh-dont { background: #fdf6e3; border: 2px solid #f0a33a; } .etb .sh-chart { background: #f6f7f5; border: 1.5px dashed #9aa6a6; } .etb .sh-lv2 { border-left: 4px solid #3b82c4; } .etb .sh-lv3 { border-left: 4px solid #8b5cc4; }
 @media (max-width: 640px) { .shpG { flex-direction: column; gap: .25rem; } .shpT { flex-basis: auto; } .shp { max-height: 45vh; } }
 @media (max-width: 640px) { #ms { width: 100%; min-width: 0; } label:has(> #ms) { min-width: 0; } *:has(> #ms) { min-width: 0; } }
+
+.hidBox { flex: 1 1 100%; } .hidBox summary { cursor: pointer; } .hidBox .tChip.hid { background: #f6eedd; border-color: #d9a441; } .hidT { font-size: .8em; }
