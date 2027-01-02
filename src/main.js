@@ -5442,7 +5442,8 @@ function leavePeriod(hireDate, today = new Date()) {
   let years = today.getFullYear() - h.getFullYear();
   const anniv = new Date(today.getFullYear(), h.getMonth(), h.getDate());
   if (today < anniv) years--;
-  if (years < 0) return { start: hireDate, end: hireDate, days: 0, label: '입사 전', next: null };
+  // 입사일이 아직 안 된 직원: 연차는 0일, 사용기한은 입사 1년이 되는 날 하루 전
+  if (years < 0) { const e1 = new Date(h); e1.setFullYear(e1.getFullYear() + 1); return { start: hireDate, end: ymd(e1), last: dayBefore(e1), days: 0, label: '입사 전', next: null }; }
   if (years < 1) {
     let months = (today.getFullYear() - h.getFullYear()) * 12 + today.getMonth() - h.getMonth();
     if (today.getDate() < h.getDate()) months--;
