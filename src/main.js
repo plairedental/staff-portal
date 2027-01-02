@@ -311,16 +311,16 @@ function categories() {
         ['equiplist', '장비 대장', '🧰', '장비별 상태, A/S 연락처, 수리 기록을 봐요.']
       ]]
     ] },
-    { key: 'manual', label: '매뉴얼', icon: '📘', show: isBiz, groups: [   // 준비 중: 관리자·총괄실장만
+    { key: 'manual', label: '매뉴얼', icon: '📘', show: canManual, groups: [   // 누구까지 볼지는 '교육 담당'에서 관리자가 정해요
       ['함께 만들기', [
         ['manual', '매뉴얼 홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
         ['m:notes', '직원 성찰노트', '📝', '실수와 개선 계획을 함께 나눠요.'],
         ['m:req', '개선 요청', '💬', '매뉴얼에 대한 의견을 남겨요.']
       ]],
       ['교육', [
-        ['train:course', '교육 과정', '🗺️', '신규·경력·데스크 과정을 봐요.', isBiz],
-        ['train:prac', '실습', '🧤', '실습 방법을 보고 기록을 남겨요.', isBiz],
-        ['train:mentor', '교육 담당', '👩‍🏫', '직원의 교육을 확인하고 이수를 인정해요.', isBiz]
+        ['train:course', '교육 과정', '🗺️', '신규·경력·데스크 과정을 봐요.', canTrain],
+        ['train:prac', '실습', '🧤', '실습 방법을 보고 기록을 남겨요.', canTrain],
+        ['train:mentor', '교육 담당', '👩‍🏫', '과제를 주고, 누가 어디까지 읽었는지 확인해요.', () => canTrain() && isMentor()]
       ]],
       ['매뉴얼 편집', [
         ['m:new', '새 매뉴얼 페이지', '✏️', '새 페이지를 직접 써요.', can.editManual],
@@ -362,7 +362,7 @@ function categories() {
       ['내 기록', [
         ['slips', '내 급여명세서', '🧾', '매달 내 급여명세서를 확인하고 인쇄해요.'],
         ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.'],
-        ['train:me', '내 교육', '🎓', '지금 배울 매뉴얼과 실습을 봐요.', isBiz],   // 준비 중: 관리자·총괄실장만
+        ['train:me', '내 교육', '🎓', '과제와 과정, 매뉴얼을 어디까지 읽었는지 봐요.', canTrain],
         ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.']
       ]],
       ['내 계정', [
@@ -385,6 +385,10 @@ const isSmall = () => window.matchMedia('(max-width: 900px)').matches;
 const isBiz = () => ['admin', 'chief'].includes(me?.role);
 // 회의 자료: 관리자·총괄실장 + 공용 PC(회의 때 회의실 PC로 띄워 보려고). 공용 PC는 경영·통계 중 회의 자료만 보여요
 const canPerf = () => !isCommon() && !isPart(me);   // 성과 대시보드: 공용 PC·파트타임만 빼고 모두 (보이는 내용은 역할마다 달라요)
+// 매뉴얼·교육을 볼 수 있는 사람: settings/manualOpen {lv: boss 관리자·총괄실장만 | lead 팀장까지(기본) | all 전 직원}
+let mOpen = 'lead';
+const canManual = () => isBiz() || (mOpen !== 'boss' && me?.role === 'leader') || mOpen === 'all';
+const canTrain = () => canManual() && !isCommon();
 const canMeetView = () => isBiz() || isCommon();
 // 진료팀 소속(진료팀1·2 등, 진료지원팀 제외) — 성과 탭에서 자기 팀만 봐요
 const isClinicStaff = () => !!me && me.role !== 'common' && /진료/.test(me.team || '') && !/지원/.test(me.team || '');   // 화면 설정은 오른쪽 위 ⚙️ 버튼으로 옮김 (관리자만)
@@ -567,13 +571,13 @@ async function loadToday() {
   const ds = ymd(d), month = ds.slice(0, 7), day = d.getDate();
   const safe = (p) => p.catch(() => null);
   const mentor = isMentor(), lvMine = !['admin', 'common'].includes(me.role) && !noLeave(me);
-  const [sch, nt, tk, rt, lb, myLv, pendLv, pendEdu, pendUsers, ppl] = await Promise.all([
+  const [sch, nt, tk, rt, lb, myLv, pendLv, pendEdu, pendUsers, ppl, myEdu] = await Promise.all([
     safe(getDoc(doc(db, 'schedules', month))), safe(loadNotices()), safe(loadTasks()), safe(loadRoutines()), safe(loadLabs()),
     lvMine ? safe(getDocs(query(collection(db, 'leaves'), where('uid', '==', me.uid)))) : null,
     canApprove() ? safe(Promise.all([getDocs(query(collection(db, 'leaves'), where('status', '==', '대기'))), getDocs(query(collection(db, 'offReqs'), where('pending', '>', 0))), getDocs(query(collection(db, 'overtime'), where('status', '==', '대기'))).catch(() => ({ size: 0 }))]).then(([a, b, c]) => { a.offPending = b.docs.reduce((s2, x) => s2 + num(x.data().pending), 0); a.otPending = c.size; return a; })) : null,
     mentor ? safe(getDocs(query(collection(db, 'eduStatus'), where('status', 'in', ['신청', '일정 확정', '확인 요청'])))) : null,
     me.role === 'admin' ? safe(getDocs(query(collection(db, 'users'), where('status', '==', 'pending')))) : null,
-    me.role === 'leader' ? safe(loadPeople()) : null]);
+    me.role === 'leader' ? safe(loadPeople()) : null, canTrain() ? safe(getDocs(query(collection(db, 'eduStatus'), where('uid', '==', me.uid)))) : null]);
   // 오늘 쉬는 사람
   const off = [];
   if (sch?.exists()) { const sd = sch.data(); (sd.people || []).forEach((p) => { const c = codeOf(sd.cells?.[p.uid]?.[day]); if (c) off.push({ name: p.name, code: c }); }); }
@@ -601,10 +605,15 @@ async function loadToday() {
   if (canMeetAny()) { try { const [tg, ms] = await Promise.all([loadMeetTargets(), getDocs(meetQuery())]); const q0 = quarterStart();
     const done = new Set(ms.docs.map((d) => d.data()).filter((x) => (x.date || '') >= q0).map((x) => x.pid)); const left = tg.filter((p) => p.status === 'active' && !done.has(p.uid)).length;
     if (left) todo.push(['meet1', '📌', `이번 분기(${quarterLabel()}) 면담 남은 ${isMeetLead() ? '팀원' : '직원'}`, left]); } catch (e) { console.warn(e); } }
+  // 아직 안 읽은 매뉴얼 과제
+  if (myEdu) { const d = eduSplit(myEdu.docs.map((x) => ({ id: x.id, ...x.data() })), []), l = d.hw.map((h) => ({ h, n: hwSt(d, h).left.length })).filter((x) => x.n), due = l.map((x) => x.h.due || '').filter(Boolean).sort()[0];
+    if (l.length) todo.push(['train:me', '📖', `매뉴얼 과제${due ? ` · ${due < today() ? '마감이 지났어요' : md2(due) + '까지'}` : ''}`, l.reduce((a, x) => a + x.n, 0)]); }
   if (pendEdu) {
+    if (me.role === 'leader') await loadTeach();
+    const mineT = (x) => me.role === 'leader' && (teachC?.p[String(x.progId).replace(/^m_/, '')] === me.uid || teachC?.r[x.progId] === me.uid);
     const team = me.role === 'leader' && me.team ? new Set((ppl || []).filter((p) => p.team === me.team).map((p) => p.uid)) : null;
-    const n = pendEdu.docs.map((x) => x.data()).filter((x) => !x.learn && x.uid !== me.uid && (!team || team.has(x.uid))).length;
-    if (n && isBiz()) todo.push(['train:mentor', '🎓', '교육 · 이수 확인 요청', n]);
+    const n = pendEdu.docs.map((x) => x.data()).filter((x) => !x.learn && x.uid !== me.uid && (!team || team.has(x.uid) || mineT(x))).length;
+    if (n && canTrain()) todo.push(['train:mentor', '🎓', '교육 · 이수 확인 요청', n]);
   }
   if (isBiz() && can.editManual() && mcache?.pending) todo.push(['m:log', '🔄', '매뉴얼 수정 제안', mcache.pending]);
   // 식사 주문: 금요일 마감 전까지 내 다음 주 주문을 확인하지 않았으면 알려 줘요
@@ -730,7 +739,7 @@ async function render() {
   else hrUnlockedAt = Date.now();
   shell('<p class="muted">불러오는 중…</p>');
   if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || (view === 'manual' && sub?.tab === 'notes') || view === 'prac' || view === 'train')) { view = 'home'; sub = null; }
-  if (!isBiz() && ['manual', 'train', 'prac'].includes(view)) { view = 'home'; sub = null; }   // 원내매뉴얼 준비 중
+  if (!canManual() && ['manual', 'train', 'prac'].includes(view)) { view = 'home'; sub = null; }   // 매뉴얼을 아직 안 연 직원
   try {
     if (view === 'menu') return await renderMenu();
     if (view === 'hr' && can.hr()) return await renderHr();
@@ -1461,7 +1470,7 @@ function teachSum(el, list, all) {
     const rows = Object.values(by).map((l) => ({ l, name: l[0].teacher, min: l.reduce((a, x) => a + num(x.min), 0) })).sort((a, b) => b.min - a.min);
     el.innerHTML = `<div class="row between"><h3>👩‍🏫 ${all ? '교육 담당 집계' : '내가 가르친 기록'}</h3><select style="width:auto" title="기간">${months.map((m) => `<option value="${m}" ${m === mon ? 'selected' : ''}>${m.replace('-', '년 ')}월</option>`).join('')}<option value="" ${mon ? '' : 'selected'}>전체 기간</option></select></div>
       ${rows.length ? `<div class="tbl"><table class="mt"><tr><th>가르친 사람</th><th>시간</th><th>횟수</th><th>배운 사람</th><th>내용</th></tr>${rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td class="nowrap"><b>${hm(r.min)}</b></td><td class="nowrap">${r.l.length}회</td><td>${esc([...new Set(r.l.map((x) => x.name))].join(', '))}</td>
-        <td><details><summary>자세히</summary>${[...r.l].sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((x) => `<div class="sm">${esc(x.date)} · ${esc(x.name)} · ${esc(x.title)} · ${num(x.min)}분</div>`).join('')}</details></td></tr>`).join('')}</table></div>` : '<p class="muted sm">이 기간에는 기록이 없어요. 매뉴얼 아래 ‘오늘 배운 것 기록’에 남기면 여기에 모여요.</p>'}`;
+        <td><details><summary>자세히</summary>${[...r.l].sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((x) => `<div class="sm">${esc(x.date)} · ${esc(x.name)} · ${esc(x.title)} · ${num(x.min)}분</div>`).join('')}</details></td></tr>`).join('')}</table></div>` : '<p class="muted sm">이 기간에는 기록이 없어요. 매뉴얼 아래 ‘기록하기’에 남기면 여기에 모여요.</p>'}`;
     el.querySelector('select').onchange = (e) => { mon = e.target.value; draw(); };
   };
   draw();
@@ -1542,15 +1551,22 @@ async function renderTrain() {
 }
 async function trainMe() {
   const w = eduMe(), mine = w.uid === me.uid;
-  const [d, progs, people] = await Promise.all([eduData(w.uid), loadProgs(true), trainPeople()]);
-  const cs = courseRows(), cfg = d.cfg;
+  const [d, progs, people] = await Promise.all([eduData(w.uid), loadProgs(true), trainPeople(), loadTeach()]);
+  const cs = courseRows(), cfg = d.cfg, p = people.find((x) => x.uid === w.uid) || (mine ? me : {});
+  const head = (v) => `<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>${mine ? '내 교육' : esc(w.name) + '님의 교육'}</h1></div>${whoSel(people, w)}</div>${meSeg(v)}`;
+  if (sub?.v === 'read') { shell(head('read') + readBoard(d)); bindWho(people); bindMeSeg(); bindBoard(); return bindTrainLinks($app); }
+  // 기존 직원(과정이 없고 입사 100일이 지남): 과제와 읽은 현황만 봐요
+  if (!cfg && !sub?.pick && !(p.hireDate && parseD(today()) - parseD(p.hireDate) < 100 * 864e5)) {
+    shell(`${head('')}${hwCards(d, mine) || `<section class="card"><h3>📖 ${mine ? '읽어 올 과제' : '받은 과제'}</h3><p class="muted">지금은 받은 과제가 없어요.${mine ? ' 아래에서 아직 안 읽은 매뉴얼을 골라 읽어도 좋아요.' : ''}</p></section>`}${mine ? myTeach(progs) : ''}${readBoard(d)}
+      <p class="muted sm">신규·경력·데스크 과정으로 처음부터 배우려면 <button class="ghost sm" id="tPickC">과정 고르기</button></p>`);
+    bindWho(people); bindMeSeg(); bindBoard(); bindTrainLinks($app); document.getElementById('tPickC').onclick = () => go('train', { tab: 'me', pick: 1 }); return;
+  }
   if (!cfg || sub?.pick) {
-    const p = people.find((x) => x.uid === w.uid) || (mine ? me : {});
-    shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>${mine ? '어떤 과정으로 배우나요?' : `${esc(w.name)}님의 과정을 골라 주세요`}</h1></div>${whoSel(people, w)}</div>
+    shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>${mine ? '어떤 과정으로 배우나요?' : `${esc(w.name)}님의 과정을 골라 주세요`}</h1></div>${whoSel(people, w)}</div>${cfg ? '' : hwCards(d, mine)}
       <section class="card form tPick"><div class="tOpts">${TRACKS.map((t, i) => `<label class="tOpt"><input type="radio" name="trk" value="${i}" ${(cfg?.track ?? 0) === i ? 'checked' : ''}><b>${t}</b><span>${['처음 진료실에서 일해요', '다른 치과에서 일해 봤어요', '데스크를 맡아요'][i]}</span></label>`).join('')}</div>
       <label>교육 시작일<input type="date" id="tStart" value="${esc(cfg?.start || (p.hireDate && parseD(today()) - parseD(p.hireDate) < 100 * 864e5 ? p.hireDate : today()))}"></label>
       <div class="row"><button class="primary" id="tGo">이 과정으로 시작하기</button>${cfg ? '<button class="ghost" id="tNo">취소</button>' : ''}</div></section>`);
-    bindWho(people);
+    bindWho(people); bindTrainLinks($app);
     document.getElementById('tGo').onclick = async (e) => { e.target.disabled = true; try { await saveTrack(w, Number($app.querySelector('[name=trk]:checked').value), val('tStart') || today()); go('train', { tab: 'me' }); } catch (x) { console.warn(x); e.target.disabled = false; toast('저장하지 못했어요. 다시 눌러 주세요'); } };
     document.getElementById('tNo')?.addEventListener('click', () => go('train', { tab: 'me' }));
     return;
@@ -1564,19 +1580,19 @@ async function trainMe() {
   const nextP = ps.find((p) => { const s = pState(d, p).lv; return s > 0 && s < 4; }) || ps.find((p) => !pState(d, p).lv), nextR = r.must.find((x) => !lState(d, x));
   const next = hand ? { t: mcache.pages[hand.page].title, s: `${hand.next} <span class="muted">(${esc((hand.date || '').slice(5).replace('-', '/'))}에 남긴 메모)</span>`, a: `data-rd="${esc(hand.page)}"`, raw: 1 }
     : nextR ? { t: mcache.pages[nextR].title, s: '아직 읽지 않은 매뉴얼이에요', a: `data-rd="${esc(nextR)}"` } : nextP ? { t: nextP.title, s: '이번에 할 실습이에요', a: `data-pr="${nextP.id}"` } : null;
-  const rd = (x) => { const [c, s] = R_TXT[(r.must.includes(x) ? lState : restState)(d, x)]; return `<li><button class="tRow" data-rd="${esc(x)}"><i class="tDot ${c}"></i><span>${esc(mcache.pages[x].title)}</span><small class="${c}">${s}</small></button></li>`; };
-  shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>${mine ? '내 교육' : esc(w.name) + '님의 교육'}</h1></div>${whoSel(people, w)}</div>
+  const rd = (x) => { const [c, s] = R_TXT[(r.must.includes(x) ? lState : restState)(d, x)]; return `<li><button class="tRow" data-rd="${esc(x)}"><i class="tDot ${c}"></i><span>${esc(mcache.pages[x].title)}</span>${tchTag(tchPage(x))}<small class="${c}">${s}</small></button></li>`; };
+  shell(`${head('')}${hwCards(d, mine)}
     <section class="card tHero"><div class="row between"><div><p class="tTrk">${TRACKS[t]} · ${esc(cfg.start)} 시작 <button class="ghost sm" id="tPickB">바꾸기</button></p><h2>${rowName(t, r)}${t === 0 ? '차' : ''}, ${esc(r.title)}</h2></div>${cur !== now ? '<button class="sm" id="tNow">지금 배우는 곳으로</button>' : ''}</div>
       <ol class="tWeeks" style="--n:${rows.length}">${rows.map((x, i) => `<li><button data-wk="${i}" class="${rowOk(x, i) ? 'ok' : ''} ${i === now ? 'now' : ''} ${i === cur ? 'cur' : ''}" title="${esc(x.title)}"><i></i>${rowName(t, x)}</button></li>`).join('')}</ol>
       ${next ? `<div class="tNext"><div><b>이어서 할 것</b><br>${esc(next.t)} — ${next.raw ? next.s : esc(next.s)}</div><button class="primary" ${next.a}>이어서 하기</button></div>` : '<div class="tNext"><b>여기까지 모두 했어요. 다음 칸을 미리 봐도 좋아요.</b></div>'}</section>
     ${t < 2 && (t === 1 || d.self) ? `<section class="card tSelfC ${d.self ? '' : 'need'}"><div><b>${d.self ? '술기 자가 체크' : '먼저 술기 자가 체크를 해 주세요'}</b><br><span class="muted">${d.self ? [2, 1, 0].map((k) => `${SELF_TXT[k]} ${progs.filter((p) => d.self.skills?.[p.id] === k).length}`).join(' · ') : '할 수 있는 것은 확인만 하고, 안 해 본 것에 시간을 쓸 수 있어요. 5분이면 돼요.'}</span></div><button class="${d.self ? '' : 'primary'}" id="tSelfB">${d.self ? '보기 · 고치기' : mine ? '체크하기' : '보기'}</button></section>` : ''}
     <div class="tCols"><section class="card"><h3>읽을 매뉴얼</h3><p class="muted sm">꼭 볼 ${r.must.length}쪽 중 ${nRead}쪽을 배웠어요</p><ul class="tList">${r.must.map(rd).join('')}</ul>
         ${r.rest.length ? `<details class="tMore"><summary>시간 날 때 이어서 볼 것 ${r.rest.length}쪽 <small>읽으면 끝나요</small></summary><ul class="tList">${r.rest.map(rd).join('')}</ul></details>` : ''}</section>
-      <section class="card"><h3>실습</h3>${ps.length ? `<p class="muted sm">보기 → 도움받아 → 혼자 → 통과</p><ul class="tList">${ps.map((p) => { const s = pState(d, p); return `<li><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${pTarget(p, d.cfg) && s.lv < 4 ? ` · 통과 ${s.pass}/${pTarget(p, d.cfg)}번` : ''}${s.lv < 4 && selfOf(d, p) ? ` · 스스로: ${selfOf(d, p)}` : ''}</small></span>${stepBar(s.lv)}</button></li>`; }).join('')}</ul>` : '<p class="muted">이 칸에는 따로 기록할 실습이 없어요.</p>'}
-        ${r.own ? `<p class="tOwn"><b>선배와 직접 볼 것</b><br>${esc(r.own)}</p>` : ''}${r.ev ? `<p class="tEv"><b>${t === 1 ? '전과 다른지 확인할 것' : '평가'}</b><br>${esc(r.ev)}</p>` : ''}${r.meet ? `<div class="tMeet"><b>면담</b><p>${esc(r.meet)}</p><div class="row">${mcache.pages['edu-meet'] ? '<button class="sm" data-rd="edu-meet">무엇을 이야기하나요</button>' : ''}${mine ? '<button class="sm" id="tMeetB">면담 전 셀프체크 쓰기</button>' : ''}</div></div>` : ''}</section></div>`);
+      <section class="card"><h3>실습</h3>${ps.length ? `<p class="muted sm">보기 → 도움받아 → 혼자 → 통과</p><ul class="tList">${ps.map((p) => { const s = pState(d, p); return `<li><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${pTarget(p, d.cfg) && s.lv < 4 ? ` · 통과 ${s.pass}/${pTarget(p, d.cfg)}번` : ''}${s.lv < 4 && selfOf(d, p) ? ` · 스스로: ${selfOf(d, p)}` : ''}</small></span>${tchTag(tchProg(p))}${stepBar(s.lv)}</button></li>`; }).join('')}</ul>` : '<p class="muted">이 칸에는 따로 기록할 실습이 없어요.</p>'}
+        ${r.own ? `<p class="tOwn"><b>선배와 직접 볼 것</b><br>${esc(r.own)}</p>` : ''}${r.ev ? `<p class="tEv"><b>${t === 1 ? '전과 다른지 확인할 것' : '평가'}</b><br>${esc(r.ev)}</p>` : ''}${r.meet ? `<div class="tMeet"><b>면담</b><p>${esc(r.meet)}</p><div class="row">${mcache.pages['edu-meet'] ? '<button class="sm" data-rd="edu-meet">무엇을 이야기하나요</button>' : ''}${mine ? '<button class="sm" id="tMeetB">면담 전 셀프체크 쓰기</button>' : ''}</div></div>` : ''}</section></div>${mine ? myTeach(progs) : ''}`);
   document.getElementById('tSelfB')?.addEventListener('click', () => go('train', { tab: 'self' }));
   document.getElementById('tMeetB')?.addEventListener('click', () => go('mymeet'));
-  bindWho(people); bindTrainLinks($app, { c: t });
+  bindWho(people); bindMeSeg(); bindTrainLinks($app, { c: t });
   $app.querySelectorAll('[data-wk]').forEach((b) => b.onclick = () => go('train', { tab: 'me', row: +b.dataset.wk }));
   document.getElementById('tNow')?.addEventListener('click', () => go('train', { tab: 'me' }));
   document.getElementById('tPickB').onclick = () => go('train', { tab: 'me', pick: 1 });
@@ -1597,17 +1613,17 @@ async function trainSelf() {
     e.target.disabled = true; try { await setDoc(doc(db, 'practice', `S_${me.uid}`), { skillSelf: true, uid: me.uid, name: me.name, skills: v, date: today() }); toast('저장했어요'); go('train', { tab: 'me' }); } catch (x) { console.warn(x); e.target.disabled = false; toast('저장하지 못했어요. 다시 눌러 주세요'); } });
 }
 async function trainCourse() {
-  const w = eduMe(), [d, progs] = await Promise.all([eduData(w.uid), loadProgs()]);
+  const w = eduMe(), [d, progs] = await Promise.all([eduData(w.uid), loadProgs(), loadTeach()]);
   const cs = courseRows(), t = sub?.t ?? d.cfg?.track ?? 0, rows = cs[t] || [];
   const inC = new Set(cs.flat().flatMap((r) => [...r.must, ...r.rest])), page = mcache.pages[COURSE]; const tmp = document.createElement('div'); tmp.innerHTML = page?.body || '';
   tmp.querySelectorAll('table a[data-pg]').forEach((a) => inC.add(a.dataset.pg));
   const miss = can.editManual() ? mPages().filter((p) => p.id !== COURSE && p.group !== '부록' && !inC.has(p.id)).sort(mSort) : [];
-  const chip = (x, k) => { const s = R_TXT[(k === 'rest' ? restState : lState)(d, x)][0]; return `<button class="tChip ${s}" data-rd="${esc(x)}">${esc(mcache.pages[x].title)}</button>`; };
+  const chip = (x, k) => { const s = R_TXT[(k === 'rest' ? restState : lState)(d, x)][0]; return `<button class="tChip ${s}" data-rd="${esc(x)}">${esc(mcache.pages[x].title)}${tchTag(tchPage(x))}</button>`; };
   shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>교육 과정</h1><p class="muted">${['매뉴얼을 읽은 그 주에 바로 손으로 해 봐요.', '첫 주에는 안전과 우리 병원만의 방식, 2~4주차에는 진료별로 배워요. 실습은 한 번 해 보고 통과하면 끝이에요.', '신규도 경력도 같은 순서로 배워요.'][t]}</p></div>
       <div class="tSeg" role="group" aria-label="과정 고르기">${TRACKS.map((x, i) => `<button data-t="${i}" aria-pressed="${i === t}" class="${i === t ? 'on' : ''}">${x}</button>`).join('')}</div></div>
     ${miss.length ? `<div class="box warn"><p><b>과정표에 아직 없는 매뉴얼 ${miss.length}쪽</b> <small>(관리자만 보여요)</small></p><p>${miss.map((p) => `<button class="tChip" data-rd="${esc(p.id)}">${esc(p.title)}</button>`).join(' ')}</p></div>` : ''}
     <section class="card tCourse">${rows.map((r, i) => { const ps = rowProgs(progs, t, r, i); return `<div class="tC"><b class="tW">${rowName(t, r)}</b><div class="tCm"><h3>${esc(r.title)}</h3><div class="tChips">${r.must.map((x) => chip(x)).join('')}</div>${r.rest.length ? `<details class="tMore"><summary>이어서 볼 것 ${r.rest.length}쪽</summary><div class="tChips">${r.rest.map((x) => chip(x, 'rest')).join('')}</div></details>` : ''}${r.own ? `<p class="sm muted">선배와 직접: ${esc(r.own)}</p>` : ''}</div>
-        <div class="tCp">${ps.length ? `<small class="muted">실습</small><div class="tChips">${ps.map((p) => `<button class="tChip pr ${pState(d, p).lv === 4 ? 'ok' : ''}" data-pr="${p.id}">${esc(p.title)}</button>`).join('')}</div>` : ''}${r.ev ? `<small class="muted">${t === 1 ? '전과 다른지 확인할 것' : '평가'}</small><p>${esc(r.ev)}</p>` : ''}${r.meet ? `<small class="muted">면담</small><p>${esc(r.meet)}</p>` : ''}</div></div>`; }).join('')}</section>
+        <div class="tCp">${ps.length ? `<small class="muted">실습</small><div class="tChips">${ps.map((p) => `<button class="tChip pr ${pState(d, p).lv === 4 ? 'ok' : ''}" data-pr="${p.id}">${esc(p.title)}${tchTag(tchProg(p))}</button>`).join('')}</div>` : ''}${r.ev ? `<small class="muted">${t === 1 ? '전과 다른지 확인할 것' : '평가'}</small><p>${esc(r.ev)}</p>` : ''}${r.meet ? `<small class="muted">면담</small><p>${esc(r.meet)}</p>` : ''}</div></div>`; }).join('')}</section>
     <div class="row"><button class="ghost" id="tDoc">교육 안내와 기록 서식 보기</button>${can.editManual() ? '<button class="ghost" id="tEdit">과정표 고치기</button>' : ''}</div>`);
   $app.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => go('train', { tab: 'course', t: +b.dataset.t }));
   bindTrainLinks($app, { c: t });
@@ -1615,11 +1631,11 @@ async function trainCourse() {
   document.getElementById('tEdit')?.addEventListener('click', () => go('manual', { edit: COURSE }));
 }
 async function trainPrac() {
-  const w = eduMe(), mine = w.uid === me.uid, [d, progs, people] = await Promise.all([eduData(w.uid), loadProgs(true), trainPeople()]);
+  const w = eduMe(), mine = w.uid === me.uid, [d, progs, people] = await Promise.all([eduData(w.uid), loadProgs(true), trainPeople(), loadTeach()]);
   const grps = [...new Set(progs.map((p) => p.grp || p.category || '기타'))], ok = progs.filter((p) => pState(d, p).lv === 4).length;
   shell(`<div class="row between tHead"><div><p class="eyebrow">교육</p><h1>실습</h1><p class="muted">${progs.length}가지 중 ${ok}가지를 통과했어요. 이름을 누르면 방법과 기록이 나와요.</p></div><div class="row">${whoSel(people, w)}${isBoss() ? '<button class="primary" id="pAdd">+ 실습 추가</button>' : ''}</div></div>
     <div class="tGrid">${grps.map((g) => { const l = progs.filter((p) => (p.grp || p.category || '기타') === g); return `<section class="card"><div class="row between"><h3>${esc(g)}</h3><small class="muted">${l.length}가지</small></div><ul class="tList">${l.map((p) => { const s = pState(d, p);
-      return `<li class="tPl"><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${pTarget(p, d.cfg) && s.lv < 4 ? ` · 통과 ${s.pass}/${pTarget(p, d.cfg)}번` : ''}${p.wks?.length ? ` · 신규 ${p.wks[0]}주` : ''}</small></span>${stepBar(s.lv)}</button>${isBoss() ? `<button class="ghost sm" data-pe="${p.id}" aria-label="${esc(p.title)} 고치기">✏️</button>` : ''}</li>`; }).join('')}</ul></section>`; }).join('')}</div>`);
+      return `<li class="tPl"><button class="tRow tP" data-pr="${p.id}"><span><b>${esc(p.title)}</b><small>${P_TXT[s.lv]}${pTarget(p, d.cfg) && s.lv < 4 ? ` · 통과 ${s.pass}/${pTarget(p, d.cfg)}번` : ''}${p.wks?.length ? ` · 신규 ${p.wks[0]}주` : ''}</small></span>${tchTag(tchProg(p))}${stepBar(s.lv)}</button>${isBoss() ? `<button class="ghost sm" data-pe="${p.id}" aria-label="${esc(p.title)} 고치기">✏️</button>` : ''}</li>`; }).join('')}</ul></section>`; }).join('')}</div>`);
   bindWho(people); bindTrainLinks($app);
   document.getElementById('pAdd')?.addEventListener('click', () => progEdit(null, progs));
   $app.querySelectorAll('[data-pe]').forEach((b) => b.onclick = () => progEdit(progs.find((p) => p.id === b.dataset.pe), progs));
@@ -1647,31 +1663,190 @@ function progEdit(p, progs) {
   document.getElementById('qDel')?.addEventListener('click', async () => { if (!confirm('이 실습을 지울까요? 직원이 남긴 기록은 지워지지 않아요.')) return; await deleteDoc(doc(db, 'eduPrograms', p.id)); w.remove(); go('train', { tab: 'prac' }); });
 }
 async function trainMentor() {
-  const [people, progs, ss, rs] = await Promise.all([trainPeople(), loadProgs(true), getDocs(collection(db, 'eduStatus')), getDocs(collection(db, 'practice'))]);
+  const [people, progs, ss, rs] = await Promise.all([trainPeople(), loadProgs(true), getDocs(collection(db, 'eduStatus')), getDocs(collection(db, 'practice')), loadTeach(true)]);
   const st = ss.docs.map((x) => ({ id: x.id, ...x.data() })), pr = rs.docs.map((x) => ({ id: x.id, ...x.data() })), cs = courseRows(), ids = new Set(people.map((p) => p.uid));
-  const asks = st.filter((x) => !x.learn && ['신청', '일정 확정', '확인 요청'].includes(x.status) && ids.has(x.uid));
-  const recs = pr.filter((r) => r.progId && !r.mentor?.result && ids.has(r.uid) && r.stage !== P_STAGES[0]).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const data = Object.fromEntries(people.map((p) => [p.uid, eduSplit(st.filter((x) => x.uid === p.uid), pr.filter((x) => x.uid === p.uid))]));
+  if (sub?.m === 'teach' && isBoss()) return mentorTeach(progs);
+  if (sub?.m === 'read') return mentorRead(people, data);
+  // 팀장은 자기 팀원 것과, 담당자로 정해진 내용의 확인 요청을 받아요
+  const mineT = (id) => me.role === 'leader' && (tchPage(String(id).replace(/^m_/, '')) === me.uid || tchProg(progs.find((p) => p.id === id) || { id }) === me.uid);
+  const asks = st.filter((x) => !x.learn && ['신청', '일정 확정', '확인 요청'].includes(x.status) && x.uid !== me.uid && (ids.has(x.uid) || mineT(x.progId)));
+  const recs = pr.filter((r) => r.progId && !r.mentor?.result && r.uid !== me.uid && (ids.has(r.uid) || mineT(r.progId)) && r.stage !== P_STAGES[0]).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   const plan = st.find((x) => x.id === 'WEEK__plan')?.plan || {}, DAYS = ['월', '화', '수', '목', '금'];
-  const line = people.map((p) => { const cfg = st.find((x) => x.id === `T__${p.uid}`); const d = eduSplit(st.filter((x) => x.uid === p.uid), pr.filter((x) => x.uid === p.uid));
+  const line = people.map((p) => { const cfg = st.find((x) => x.id === `T__${p.uid}`); const d = data[p.uid];
     if (!cfg) return { p, d }; const rows = cs[cfg.track] || [], must = [...new Set(rows.flatMap((r) => r.must))], isDone = (x) => lState(d, x) === 'done', i = nowRow(cfg.track, rows, cfg.start, isDone);
     const mp = progs.filter((x) => cfg.track === 0 ? x.wks?.length : cfg.track === 1 ? x.cars?.length : false), hand = d.logs.find((l) => l.next);
     return { p, d, cfg, where: `${TRACKS[cfg.track].split(' ')[0]} ${rows[i] ? rowName(cfg.track, rows[i]) : ''}${cfg.track === 0 ? '차' : ''}`, a: must.filter(isDone).length, an: must.length, b: mp.filter((x) => pState(d, x).lv === 4).length, bn: mp.length, next: hand?.next || '' }; });
   const bar = (a, n, c) => `<span class="tProg"><i class="${c}" style="width:${n ? Math.round(a / n * 100) : 0}%"></i></span>`;
-  shell(`<div class="tHead"><p class="eyebrow">교육</p><h1>교육 담당</h1><p class="muted">${me.role === 'leader' ? '우리 팀 직원의' : '전체 직원의'} 교육을 확인해요. 다른 직원에게는 이 메뉴가 보이지 않아요.</p></div>
+  const noC = learners(line.filter((x) => !x.cfg).map((x) => x.p)), onC = line.filter((x) => x.cfg);
+  shell(`${mtHead('')}
     <div class="tCols wide1"><section class="card"><h3>확인을 기다리는 것 ${asks.length + recs.length}건</h3>
       ${asks.map((x) => `<div class="tAsk"><div><b>${esc(x.name)}</b> · ${esc(x.title)}<br><small class="muted">${x.status === '신청' ? '교육 신청' : '설명할 수 있어요'} · ${esc(x.reqDate || '')}${x.teacher ? ` · ${esc(x.teacher)}님에게 배움` : ''}</small></div><button class="sm" data-no="${x.id}">한 번 더</button><button class="primary sm" data-ok="${x.id}">이수</button></div>`).join('')}
       ${recs.map((r) => `<div class="tAsk"><div><b>${esc(r.name)}</b> · ${esc(r.title)} 실습<br><small class="muted">${esc(r.date)}${r.unit ? ` · ${esc(r.unit)}` : ''} · ${esc(r.stage || '')} · 사진 ${Object.keys(r.photos || {}).length}장</small></div><button class="primary sm" data-see="${r.progId}" data-u="${r.uid}" data-n="${esc(r.name)}">보고 확인하기</button></div>`).join('')}
       ${asks.length + recs.length ? '' : '<p class="muted">지금은 기다리는 것이 없어요.</p>'}</section>
       <section class="card"><h3>이번 주 20분 교육</h3><p class="muted sm">13:40 ~ 14:00</p>${DAYS.map((x) => `<label class="tDay"><b>${x}</b><input data-day="${x}" value="${esc(plan[x] || '')}" maxlength="80" placeholder="예: 알지네이트 트레이 고르기"></label>`).join('')}<button class="sm" id="plSave">저장</button></section></div>
-    <section class="card"><h3>누가 어디까지 배웠나</h3>${line.length ? line.map((x) => `<button class="tPer" data-open="${x.p.uid}" data-n="${esc(x.p.name)}"><span><b>${esc(x.p.name)}</b><small>${x.cfg ? esc(x.where) + (x.cfg.track === 1 && !x.d.self ? ' · 자가 체크 전' : '') : '과정을 아직 안 골랐어요'}</small></span>${x.cfg ? `<span><small>꼭 볼 매뉴얼 ${x.a} / ${x.an}쪽</small>${bar(x.a, x.an, 'm')}</span><span><small>실습 ${x.b} / ${x.bn}가지</small>${bar(x.b, x.bn, 'p')}</span><span><small>다음에 이어서</small>${esc(x.next) || '-'}</span>` : '<span class="tSet">과정 정해 주기</span>'}</button>`).join('') : '<p class="muted">직원이 없어요.</p>'}</section>
+    ${hwList(data, learners(people))}
+    <section class="card"><h3>과정으로 배우는 직원 <small class="muted">신규·경력·데스크</small></h3>${onC.map((x) => `<button class="tPer" data-open="${x.p.uid}" data-n="${esc(x.p.name)}"><span><b>${esc(x.p.name)}</b><small>${esc(x.where) + (x.cfg.track === 1 && !x.d.self ? ' · 자가 체크 전' : '')}</small></span><span><small>꼭 볼 매뉴얼 ${x.a} / ${x.an}쪽</small>${bar(x.a, x.an, 'm')}</span><span><small>실습 ${x.b} / ${x.bn}가지</small>${bar(x.b, x.bn, 'p')}</span><span><small>다음에 이어서</small>${esc(x.next) || '-'}</span></button>`).join('') || '<p class="muted">지금은 과정으로 배우는 직원이 없어요.</p>'}
+      ${noC.length ? `<details class="tMore"><summary>과정이 없는 직원 ${noC.length}명 — 새로 온 직원은 여기서 과정을 정해 주세요</summary><div class="tChips">${noC.map((p) => `<button class="tChip" data-set="${esc(p.uid)}" data-n="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></details>` : ''}</section>
     <section class="card" id="tSum"></section>`);
   teachSum(document.getElementById('tSum'), st.filter((x) => x.learn && !x.cfg && x.teacher && (isBoss() || x.teacherUid === me.uid || x.teacher === me.name)), isBoss());
   const as = (uid, name) => { eduWho = { uid, name, by: me.uid }; }, again = () => go('train', { tab: 'mentor' });
+  bindMtSeg(); bindOpen(); bindHwList(data, learners(people));
+  $app.querySelectorAll('[data-set]').forEach((b) => b.onclick = () => { as(b.dataset.set, b.dataset.n); go('train', { tab: 'me', pick: 1 }); });
   $app.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { as(b.dataset.open, b.dataset.n); go('train', { tab: 'me' }); });
   $app.querySelectorAll('[data-see]').forEach((b) => b.onclick = () => { as(b.dataset.u, b.dataset.n); go('prac', { pid: b.dataset.see, uid: b.dataset.u, from: 'mentor' }); });
   $app.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { b.disabled = true; try { await updateDoc(doc(db, 'eduStatus', b.dataset.ok), { status: '수강 완료', doneDate: today(), doneBy: me.name }); toast('이수로 인정했어요'); again(); } catch (e) { console.warn(e); b.disabled = false; toast('저장하지 못했어요'); } });
   $app.querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { if (!confirm('한 번 더 배우도록 돌려보낼까요? 배운 기록은 남아요.')) return; try { await deleteDoc(doc(db, 'eduStatus', b.dataset.no)); again(); } catch (e) { console.warn(e); toast('저장하지 못했어요'); } });
   document.getElementById('plSave').onclick = async () => { const o = {}; $app.querySelectorAll('[data-day]').forEach((i) => { o[i.dataset.day] = i.value.trim(); }); try { await setDoc(doc(db, 'eduStatus', 'WEEK__plan'), { learn: true, cfg: true, uid: '-', status: '계획', title: '이번 주 20분 교육', plan: o, by: me.name, date: today() }); toast('저장했어요'); } catch (e) { console.warn(e); toast('저장하지 못했어요'); } };
+}
+
+// ---------- 읽은 현황 · 과제 · 교육 담당자 ----------
+// 과제: eduStatus/A_{묶음}__{uid} = {learn:true, cfg:true, hw:true, b:묶음, pages:[], goal:0|1|2, due, memo, by, byUid, date, status:'과제'}  (읽은 만큼은 배운 기록으로 저절로 계산해요)
+// 교육 담당자: eduPrograms/_teach = {type:'설정', g:{파트:uid}, p:{매뉴얼:uid}, rg:{실습 묶음:uid}, r:{실습:uid}, n:{uid:이름}}  (쪽마다 정한 사람이 먼저, 없으면 파트 담당자)
+const LV_TXT = ['읽기 전', '읽었어요', '설명을 들었어요', '설명할 수 있어요', '이수'];
+const GOALS = ['읽기', '설명 듣기', '설명할 수 있게'];
+const rPages = () => mPages().filter((p) => p.id !== COURSE && p.group !== '부록');
+const rGroups = () => { const l = rPages(); return [...new Set([...(mcache.tree.groups || []).map((g) => g.name), ...l.map((p) => p.group)])].map((g) => ({ g, ps: l.filter((p) => p.group === g).sort(mSort) })).filter((x) => x.ps.length); };
+const pLv = (d, id) => { const s = d.st['m_' + id]?.status; if (s === '수강 완료') return 4; if (s === '확인 요청') return 3; return d.logs.reduce((a, l) => (l.page === id ? Math.max(a, L_STAGES.indexOf(l.stage) + 1 || 1) : a), 0); };
+const hwSt = (d, h) => { const ps = (h.pages || []).filter((x) => !mcache || mcache.pages[x]), left = ps.filter((x) => pLv(d, x) < num(h.goal) + 1); return { n: ps.length, left, ok: ps.length - left.length }; };
+const hwDue = (h, fin) => { if (fin) return '<span class="stTag st-ok">✅ 다 했어요</span>'; if (!h.due) return ''; const n = ddayOf(h.due); return `<span class="ddTag ${n < 0 ? 'dd-red' : n <= 2 ? 'dd-yellow' : ''}">${n < 0 ? `${-n}일 지남` : ddayTxt(n)}</span>`; };
+const md2 = (s) => (s || '').slice(5).replace('-', '/');
+let teachC = null;
+async function loadTeach(force) { if (!teachC || force) { const d = await getDoc(doc(db, 'eduPrograms', '_teach')).catch(() => null); teachC = { g: {}, p: {}, rg: {}, r: {}, n: {}, ...(d?.exists() ? d.data() : {}) }; } return teachC; }
+const tchPage = (id) => teachC?.p[id] || teachC?.g[mcache?.pages[id]?.group] || '';
+const tchProg = (p) => teachC?.r[p.id] || teachC?.rg[p.grp || p.category || '기타'] || '';
+const tchName = (uid) => (uid && teachC?.n[uid]) || '';
+const tchTag = (uid) => tchName(uid) ? `<em class="tT">담당 ${esc(tchName(uid))}</em>` : '';
+// 직원 본인 화면의 과제 카드
+function hwCards(d, mine) {
+  const l = (d.hw || []).map((h) => ({ h, s: hwSt(d, h) })).filter((x) => x.s.n).sort((a, b) => (a.h.due || '9').localeCompare(b.h.due || '9'));
+  const on = l.filter((x) => x.s.left.length), fin = l.filter((x) => !x.s.left.length);
+  if (!l.length) return '';
+  const li = (x) => `<li><button class="tRow" data-rd="${esc(x)}"><i class="tDot eL${pLv(d, x)}"></i><span>${esc(mcache.pages[x].title)}</span>${tchTag(tchPage(x))}</button></li>`;
+  return `<section class="card hwMy"><h3>📖 ${mine ? '읽어 올 과제' : '받은 과제'}</h3>${on.map(({ h, s }) => `<div class="hwI"><div class="row between"><div><b>${esc(h.memo || '매뉴얼 읽기')}</b><br><small class="muted">${md2(h.due)}까지 · 목표: ${GOALS[num(h.goal)]} · ${esc(h.by || '')}님</small></div>${hwDue(h)}</div>
+      <div class="hwB"><span class="tProg"><i class="m" style="width:${Math.round(s.ok / s.n * 100)}%"></i></span><small>${s.ok} / ${s.n}쪽</small>${mine ? `<button class="primary sm" data-rd="${esc(s.left[0])}">이어서 읽기</button>` : ''}</div>
+      <ul class="tList">${s.left.slice(0, 4).map(li).join('')}</ul>${s.left.length > 4 ? `<details class="tMore"><summary>남은 것 ${s.left.length - 4}쪽 더 보기</summary><ul class="tList">${s.left.slice(4).map(li).join('')}</ul></details>` : ''}</div>`).join('') || '<p>지금 할 과제를 모두 했어요 👍</p>'}
+    ${fin.length ? `<details class="tMore"><summary>끝낸 과제 ${fin.length}개</summary>${fin.map(({ h, s }) => `<p class="sm">✅ ${esc(h.memo || '매뉴얼 읽기')} · ${s.n}쪽 · ${md2(h.due)}까지</p>`).join('')}</details>` : ''}</section>`;
+}
+// 매뉴얼 전체를 파트별로, 어디까지 배웠는지 색으로
+function readBoard(d) {
+  const gs = rGroups(), all = gs.flatMap((x) => x.ps), cnt = [0, 0, 0, 0, 0]; all.forEach((p) => { cnt[pLv(d, p.id)]++; });
+  const bar = (ps) => { const c = [0, 0, 0, 0, 0]; ps.forEach((p) => { c[pLv(d, p.id)]++; }); return `<span class="eBar">${[4, 3, 2, 1].map((k) => c[k] ? `<i class="eL${k}" style="width:${c[k] / ps.length * 100}%"></i>` : '').join('')}</span>`; };
+  return `<section class="card rTop"><div class="row between"><h3>매뉴얼 ${all.length}쪽 중 ${all.length - cnt[0]}쪽을 읽었어요</h3><label class="chk sm"><input type="checkbox" id="rOnly"> 안 읽은 것만 보기</label></div>${bar(all)}
+      <div class="eLeg">${LV_TXT.map((t, k) => `<span><i class="eL${k}"></i>${t} <b>${cnt[k]}</b></span>`).join('')}</div></section>
+    <div class="tGrid rGrid">${gs.map(({ g, ps }) => { const r = ps.filter((p) => pLv(d, p.id)).length; return `<details class="card rG" ${isSmall() ? '' : 'open'}><summary><b>${esc(g)}</b><small>${r} / ${ps.length}쪽</small>${bar(ps)}</summary><div class="tChips">${ps.map((p) => { const k = pLv(d, p.id); return `<button class="tChip eL${k}" data-rd="${esc(p.id)}" title="${LV_TXT[k]}">${k === 4 ? '✓ ' : ''}${esc(p.title)}</button>`; }).join('')}</div></details>`; }).join('')}</div>`;
+}
+const bindBoard = () => document.getElementById('rOnly')?.addEventListener('change', (e) => { $app.querySelector('.rGrid').classList.toggle('only0', e.target.checked); });
+// 내가 가르칠 내용 (교육 담당자로 정해진 사람에게만)
+function myTeach(progs) {
+  const ps = rPages().filter((p) => tchPage(p.id) === me.uid).sort(mSort), pr = progs.filter((p) => tchProg(p) === me.uid); if (!ps.length && !pr.length) return '';
+  return `<details class="card tMore"><summary><b>👩‍🏫 내가 가르칠 내용</b> 매뉴얼 ${ps.length}쪽 · 실습 ${pr.length}가지</summary><p class="muted sm">신규·경력 직원이 오면 이 내용을 설명해 주세요. 가르친 뒤에는 배운 직원이 매뉴얼 아래에 기록을 남겨요.</p><div class="tChips">${ps.map((p) => `<button class="tChip" data-rd="${esc(p.id)}">${esc(p.title)}</button>`).join('')}${pr.map((p) => `<button class="tChip pr" data-pr="${p.id}">🧤 ${esc(p.title)}</button>`).join('')}</div></details>`;
+}
+const meSeg = (v) => `<div class="tSeg meSeg" role="group"><button data-mv="" class="${v ? '' : 'on'}">과제 · 과정</button><button data-mv="read" class="${v ? 'on' : ''}">매뉴얼 읽은 현황</button></div>`;
+const bindMeSeg = () => $app.querySelectorAll('[data-mv]').forEach((b) => b.onclick = () => go('train', { tab: 'me', ...(b.dataset.mv ? { v: 'read' } : {}) }));
+// 교육 담당 화면의 작은 탭
+const mtSeg = (m) => `<div class="tSeg meSeg" role="group">${[['', '확인 · 과제'], ['read', '읽은 현황'], ...(isBoss() ? [['teach', '담당자 정하기']] : [])].map(([k, t]) => `<button data-mm="${k}" class="${m === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+const bindMtSeg = () => $app.querySelectorAll('[data-mm]').forEach((b) => b.onclick = () => go('train', { tab: 'mentor', ...(b.dataset.mm ? { m: b.dataset.mm } : {}) }));
+const mtHead = (m) => `<div class="tHead"><p class="eyebrow">교육</p><h1>교육 담당</h1><p class="muted">${me.role === 'leader' ? '우리 팀 직원의' : '전체 직원의'} 교육을 확인해요. 팀장은 자기 팀원만 보여요.</p></div>${openBar()}${mtSeg(m)}`;
+const learners = (people) => people.filter((p) => !['admin', 'doctor'].includes(p.role) && !isPart(p));
+// 매뉴얼을 누구까지 열지 (관리자만 바꿔요)
+const OPENS = [['boss', '관리자·총괄실장만'], ['lead', '팀장까지'], ['all', '전 직원']];
+function openBar() {
+  if (me.role !== 'admin') return mOpen === 'all' ? '' : '<p class="box warn sm">매뉴얼이 아직 일반 직원에게 열려 있지 않아요. 직원이 과제를 읽으려면 원장님이 열어 주셔야 해요.</p>';
+  return `<section class="card opBar ${mOpen === 'all' ? '' : 'need'}"><div><b>매뉴얼을 볼 수 있는 사람</b><br><small class="muted">${mOpen === 'all' ? '직원 모두 매뉴얼을 읽고 기록을 남길 수 있어요.' : '직원에게 과제를 주려면 ‘전 직원’으로 바꿔 주세요. 언제든 되돌릴 수 있어요.'}</small></div><div class="tSeg" role="group">${OPENS.map(([k, t]) => `<button data-op="${k}" class="${mOpen === k ? 'on' : ''}">${t}</button>`).join('')}</div></section>`;
+}
+const bindOpen = () => $app.querySelectorAll('[data-op]').forEach((b) => b.onclick = async () => {
+  const k = b.dataset.op; if (k === mOpen) return; if (k === 'all' && !confirm('전 직원이 매뉴얼과 교육 메뉴를 볼 수 있게 할까요?')) return;
+  try { await setDoc(doc(db, 'settings', 'manualOpen'), { lv: k, at: serverTimestamp(), by: me.name }); mOpen = k; toast('바꿨어요. 직원은 새로고침하면 적용돼요'); go('train', { ...(sub || {}) }); } catch (e) { console.warn(e); toast('저장하지 못했어요'); } });
+// 과제 목록 (교육 담당): 한 번에 준 것끼리 묶어서 사람별 진행을 봐요
+function hwList(data, people) {
+  const nm = Object.fromEntries(people.map((p) => [p.uid, p.name])), by = {};
+  people.forEach((p) => (data[p.uid].hw || []).forEach((h) => (by[h.b || h.id] ||= []).push({ h, u: p.uid, s: hwSt(data[p.uid], h) })));
+  const l = Object.values(by).map((x) => ({ x, h: x[0].h, open: x.some((y) => y.s.left.length) })).sort((a, b) => b.open - a.open || (a.h.due || '').localeCompare(b.h.due || ''));
+  const one = ({ x, h, open }) => `<div class="hwI"><div class="row between"><div><b>${esc(h.memo || '매뉴얼 읽기')}</b> ${hwDue(h, !open)}<br><small class="muted">${h.pages.length}쪽 · 목표: ${GOALS[num(h.goal)]} · ${md2(h.date)}에 ${esc(h.by || '')}님이 줌 · ${md2(h.due)}까지</small></div>
+      ${isBoss() || h.byUid === me.uid ? `<div class="row"><button class="ghost sm" data-hd="${esc(h.b)}">기한 바꾸기</button><button class="ghost sm danger" data-hx="${esc(h.b)}">지우기</button></div>` : ''}</div>
+      ${x.sort((a, b) => a.s.ok / a.s.n - b.s.ok / b.s.n).map(({ u, s }) => `<details class="hwP"><summary><b>${esc(nm[u])}</b><span class="tProg"><i class="${s.left.length ? 'm' : 'p'}" style="width:${s.n ? Math.round(s.ok / s.n * 100) : 0}%"></i></span><small>${s.ok} / ${s.n}쪽${s.left.length ? '' : ' ✅'}</small></summary>${s.left.length ? `<p class="sm">아직: ${s.left.map((i) => esc(mcache.pages[i].title)).join(' · ')}</p>` : '<p class="sm">모두 했어요.</p>'}</details>`).join('')}</div>`;
+  const on = l.filter((x) => x.open), fin = l.filter((x) => !x.open);
+  return `<section class="card"><div class="row between"><h3>📖 과제 ${on.length ? `<small class="muted">진행 중 ${on.length}개</small>` : ''}</h3><button class="primary sm" id="hwNew">+ 과제 주기</button></div>${on.map(one).join('') || '<p class="muted">진행 중인 과제가 없어요. 직원과 읽을 매뉴얼을 골라 과제를 줄 수 있어요.</p>'}${fin.length ? `<details class="tMore"><summary>모두 끝낸 과제 ${fin.length}개</summary>${fin.map(one).join('')}</details>` : ''}</section>`;
+}
+function bindHwList(data, people) {
+  const all = people.flatMap((p) => data[p.uid].hw || []), again = () => go('train', { tab: 'mentor' });
+  document.getElementById('hwNew')?.addEventListener('click', () => hwForm(people, data, {}));
+  $app.querySelectorAll('[data-hx]').forEach((b) => b.onclick = async () => { const l = all.filter((h) => h.b === b.dataset.hx); if (!confirm(`이 과제를 ${l.length}명에게서 지울까요? 직원이 읽은 기록은 남아요.`)) return;
+    try { await Promise.all(l.map((h) => deleteDoc(doc(db, 'eduStatus', h.id)))); toast('지웠어요'); } catch (e) { console.warn(e); toast('지우지 못했어요'); } again(); });
+  $app.querySelectorAll('[data-hd]').forEach((b) => b.onclick = () => { const l = all.filter((h) => h.b === b.dataset.hd), w = document.createElement('div'); w.className = 'modal';
+    w.innerHTML = `<div class="modalBox form" style="max-width:360px"><h3>언제까지로 바꿀까요?</h3><label>마감일<input type="date" id="hdD" value="${esc(l[0].due || today())}"></label><div class="row"><button class="primary" id="hdS">저장</button><button class="ghost" id="hdX">취소</button></div></div>`; document.body.appendChild(w);
+    w.querySelector('#hdX').onclick = () => w.remove(); w.querySelector('#hdS').onclick = async () => { const due = w.querySelector('#hdD').value; if (!due) return; try { await Promise.all(l.map((h) => updateDoc(doc(db, 'eduStatus', h.id), { due }))); toast('바꿨어요'); } catch (e) { console.warn(e); toast('저장하지 못했어요'); } w.remove(); again(); }; });
+}
+// 과제 주기: 사람 고르기 → 매뉴얼 고르기(파트째로도) → 목표·마감일
+function hwForm(people, data, pre) {
+  const ps = learners(people).filter((p) => p.status === 'active' || p.status === undefined), teams = [...new Set(ps.map((p) => p.team).filter(Boolean))], who = new Set(pre.uids || []), sel = new Set(pre.pages || []), gs = rGroups();
+  const w = document.createElement('div'); w.className = 'modal'; const due0 = new Date(); due0.setDate(due0.getDate() + 7);
+  w.innerHTML = `<div class="modalBox form hwF"><h2>과제 주기</h2>
+    <h3>1. 누구에게</h3><div class="chips"><button type="button" class="chip" data-ht="*">전체</button>${teams.map((t) => `<button type="button" class="chip" data-ht="${esc(t)}">${esc(t)}</button>`).join('')}</div><div class="chips hwWho">${ps.map((p) => `<button type="button" class="chip" data-hu="${esc(p.uid)}">${esc(p.name)}</button>`).join('') || '<p class="muted">가입한 직원이 없어요.</p>'}</div>
+    <h3>2. 어디까지 <small class="muted" id="hN"></small></h3><p class="muted sm">파트 옆 네모를 누르면 통째로 골라져요. 파트 이름을 누르면 한 쪽씩 고를 수 있어요.</p>
+    <div class="hwG">${gs.map(({ g, ps: l }, i) => `<details ${l.some((p) => sel.has(p.id)) && sel.size < 30 ? 'open' : ''}><summary><input type="checkbox" data-hg="${i}" aria-label="${esc(g)} 모두 고르기"><b>${esc(g)}</b><small></small></summary>${[...new Set(l.map((p) => p.sub || ''))].map((s) => `<div class="hwS">${s ? `<label class="hwSt"><input type="checkbox" data-hs="${i}|${esc(s)}"> ${esc(s)}</label>` : ''}${l.filter((p) => (p.sub || '') === s).map((p) => `<label><input type="checkbox" data-hp="${esc(p.id)}"> ${esc(p.title)}</label>`).join('')}</div>`).join('')}</details>`).join('')}</div>
+    <h3>3. 목표와 마감일</h3><div class="tSeg" role="group">${GOALS.map((t, i) => `<button type="button" data-go="${i}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
+    <div class="two"><label>언제까지<input type="date" id="hD" value="${ymd(due0)}" min="${today()}"></label><label>과제 이름 (선택)<input id="hM" maxlength="60" placeholder="예: 1주차 감염관리"></label></div>
+    <p class="box tip sm" id="hT"></p><div class="row"><button class="primary" id="hS">과제 주기</button><button class="ghost" id="hX">취소</button></div></div>`;
+  document.body.appendChild(w); const $ = (q) => w.querySelector(q), $$ = (q) => [...w.querySelectorAll(q)]; let goal = 0;
+  const set = (c, l) => { const k = l.filter((p) => sel.has(p.id)).length; c.checked = k === l.length; c.indeterminate = k > 0 && k < l.length; return k; };
+  const draw = () => {
+    $$('[data-hu]').forEach((b) => b.classList.toggle('on', who.has(b.dataset.hu))); $$('[data-ht]').forEach((b) => { const l = ps.filter((p) => b.dataset.ht === '*' || p.team === b.dataset.ht); b.classList.toggle('on', l.length > 0 && l.every((p) => who.has(p.uid))); });
+    $$('[data-hp]').forEach((c) => { c.checked = sel.has(c.dataset.hp); });
+    $$('[data-hg]').forEach((c) => { const l = gs[+c.dataset.hg].ps, k = set(c, l); c.parentElement.querySelector('small').textContent = `${k ? k + ' / ' : ''}${l.length}쪽`; });
+    $$('[data-hs]').forEach((c) => { const [i, s] = c.dataset.hs.split('|'); set(c, gs[+i].ps.filter((p) => p.sub === s)); });
+    const days = Math.max(1, ddayOf($('#hD').value || today())); $('#hN').textContent = sel.size ? `${sel.size}쪽 골랐어요` : '';
+    const per = sel.size / days; $('#hT').textContent = !sel.size ? '한 쪽을 읽는 데 보통 5분쯤 걸려요. 한 주에 5~8쪽이면 진료하면서 읽기 좋아요.' : `${who.size}명에게 ${sel.size}쪽, 하루에 ${per < 1 ? '1쪽이 안 돼요' : `약 ${Math.ceil(per)}쪽이에요`}.${per > 3 ? ' 조금 많아요. 마감일을 늦추거나 나눠서 주세요.' : ''} 이미 읽은 쪽은 저절로 끝난 것으로 계산해요.`; };
+  const tog = (s, l, on) => l.forEach((x) => (on ? s.add(x) : s.delete(x)));
+  $$('[data-hu]').forEach((b) => b.onclick = () => { tog(who, [b.dataset.hu], !who.has(b.dataset.hu)); draw(); });
+  $$('[data-ht]').forEach((b) => b.onclick = () => { tog(who, ps.filter((p) => b.dataset.ht === '*' || p.team === b.dataset.ht).map((p) => p.uid), !b.classList.contains('on')); draw(); });
+  $$('[data-hp]').forEach((c) => c.onchange = () => { tog(sel, [c.dataset.hp], c.checked); draw(); });
+  $$('[data-hg]').forEach((c) => { c.onclick = (e) => e.stopPropagation(); c.onchange = () => { tog(sel, gs[+c.dataset.hg].ps.map((p) => p.id), c.checked); draw(); }; });
+  $$('[data-hs]').forEach((c) => c.onchange = () => { const [i, s] = c.dataset.hs.split('|'); tog(sel, gs[+i].ps.filter((p) => p.sub === s).map((p) => p.id), c.checked); draw(); });
+  $$('[data-go]').forEach((b) => b.onclick = () => { goal = +b.dataset.go; $$('[data-go]').forEach((x) => x.classList.toggle('on', x === b)); });
+  $('#hD').onchange = draw; $('#hX').onclick = () => w.remove(); draw();
+  $('#hS').onclick = async (e) => {
+    if (!who.size) return toast('누구에게 줄지 골라 주세요'); if (!sel.size) return toast('읽을 매뉴얼을 골라 주세요'); const due = $('#hD').value; if (!due) return toast('마감일을 골라 주세요');
+    e.target.disabled = true; const b = 'h' + Date.now(), pages = gs.flatMap((x) => x.ps).filter((p) => sel.has(p.id)).map((p) => p.id);
+    try { await Promise.all(ps.filter((p) => who.has(p.uid)).map((p) => setDoc(doc(db, 'eduStatus', `A_${b}__${p.uid}`), { learn: true, cfg: true, hw: true, b, progId: 'A', uid: p.uid, name: p.name, title: '과제', status: '과제', pages, goal, due, memo: $('#hM').value.trim(), by: me.name, byUid: me.uid, date: today() }))); } catch (x) { console.warn(x); e.target.disabled = false; return toast('저장하지 못했어요. 다시 눌러 주세요'); }
+    w.remove(); toast(`${who.size}명에게 과제를 줬어요`); go('train', { tab: 'mentor' }); };
+}
+// 읽은 현황: 직원 × 파트 표. 칸을 누르면 안 읽은 쪽이 나오고 바로 과제로 줄 수 있어요
+function mentorRead(people, data) {
+  const ps = learners(people), gs = rGroups(), total = gs.reduce((a, x) => a + x.ps.length, 0), L = (u, p) => pLv(data[u], p.id);
+  const gi = sub?.g !== undefined ? gs[+sub.g] : null;
+  const cell = (u, i) => { const l = gs[i].ps, r = l.filter((p) => L(u, p) > 0).length, k = l.filter((p) => L(u, p) > 2).length, q = r / l.length; return `<td><button class="rC q${r ? Math.max(1, Math.ceil(q * 4)) : 0}" data-rc="${esc(u)}|${i}" title="설명할 수 있어요 ${k}쪽"><b>${r}</b>/${l.length}</button></td>`; };
+  shell(`${mtHead('read')}<section class="card"><div class="row between"><h3>${gi ? esc(gi.g) + ' · 쪽마다 보기' : '누가 어디까지 읽었나'}</h3>${gi ? '<button class="ghost sm" id="rAll">← 전체 파트로</button>' : ''}</div>
+    ${!ps.length ? '<p class="muted">볼 직원이 없어요.</p>' : gi ? `<div class="eLeg">${LV_TXT.map((t, k) => `<span><i class="eL${k}"></i>${t}</span>`).join('')}</div><div class="tbl rT"><table><tr><th>매뉴얼</th>${ps.map((p) => `<th>${esc(p.name)}</th>`).join('')}</tr>${gi.ps.map((p) => `<tr><th><a href="#" data-rd="${esc(p.id)}">${esc(p.title)}</a></th>${ps.map((x) => { const k = L(x.uid, p); return `<td><i class="eD eL${k}" title="${esc(x.name)} · ${LV_TXT[k]}" role="img" aria-label="${LV_TXT[k]}">${k === 4 ? '✓' : ''}</i></td>`; }).join('')}</tr>`).join('')}</table></div>`
+    : `<p class="muted sm">숫자는 읽은 쪽 / 전체 쪽이에요. 칸을 누르면 안 읽은 쪽이 나오고, 거기서 바로 과제로 줄 수 있어요. 파트 이름을 누르면 쪽마다 볼 수 있어요.</p>
+      <div class="tbl rT"><table><tr><th>직원</th><th>전체</th>${gs.map((x, i) => `<th><button data-gg="${i}">${esc(x.g)}</button></th>`).join('')}</tr>${ps.map((p) => { const r = gs.flatMap((x) => x.ps).filter((q) => L(p.uid, q) > 0).length; return `<tr><th><a href="#" data-rw="${esc(p.uid)}">${esc(p.name)}</a>${p.team ? `<small>${esc(p.team)}</small>` : ''}</th><td><b>${r ? Math.max(1, Math.round(r / total * 100)) : 0}%</b><small>${r}쪽</small></td>${gs.map((_, i) => cell(p.uid, i)).join('')}</tr>`; }).join('')}</table></div>`}</section>`);
+  bindMtSeg(); bindOpen(); bindTrainLinks($app);
+  $app.querySelectorAll('.rT a[data-rd]').forEach((a) => a.onclick = (e) => { e.preventDefault(); eduWho = null; go('manual', { id: a.dataset.rd }); });
+  document.getElementById('rAll')?.addEventListener('click', () => go('train', { tab: 'mentor', m: 'read' }));
+  $app.querySelectorAll('[data-gg]').forEach((b) => b.onclick = () => go('train', { tab: 'mentor', m: 'read', g: b.dataset.gg }));
+  $app.querySelectorAll('[data-rw]').forEach((a) => a.onclick = (e) => { e.preventDefault(); const p = ps.find((x) => x.uid === a.dataset.rw); eduWho = { uid: p.uid, name: p.name, by: me.uid }; go('train', { tab: 'me', v: 'read' }); });
+  $app.querySelectorAll('[data-rc]').forEach((b) => b.onclick = () => { const [u, i] = b.dataset.rc.split('|'), p = ps.find((x) => x.uid === u), x = gs[+i], left = x.ps.filter((q) => !L(u, q)), w = document.createElement('div'); w.className = 'modal';
+    w.innerHTML = `<div class="modalBox"><h3>${esc(p.name)} · ${esc(x.g)}</h3><ul class="tList">${[...x.ps].sort((a, c) => L(u, a) - L(u, c)).map((q) => `<li class="rLi"><i class="tDot eL${L(u, q)}"></i><span>${esc(q.title)}</span><small>${LV_TXT[L(u, q)]}</small></li>`).join('')}</ul><div class="row">${left.length && p.status === 'active' ? `<button class="primary" id="rH">안 읽은 ${left.length}쪽 과제로 주기</button>` : ''}<button class="ghost" id="rX">닫기</button></div></div>`;
+    document.body.appendChild(w); w.onclick = (e) => { if (e.target === w || e.target.id === 'rX') w.remove(); }; w.querySelector('#rH')?.addEventListener('click', () => { w.remove(); hwForm(people, data, { uids: [u], pages: left.map((q) => q.id) }); }); });
+}
+// 담당자 정하기 (관리자·총괄실장): 파트째로 정하고, 다른 사람이 가르칠 쪽만 따로 바꿔요. 고르면 바로 저장
+async function mentorTeach(progs) {
+  const T = await loadTeach(true), staff = (await loadPeople()).filter((p) => p.status === 'active' && (p.work || '재직') !== '퇴사' && !isPart(p)), gs = rGroups(), rg = [...new Set(progs.map((p) => p.grp || p.category || '기타'))];
+  const opt = (v, none) => `<option value="">${none}</option>${staff.map((p) => `<option value="${esc(p.uid)}" ${v === p.uid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}${v && !staff.some((p) => p.uid === v) ? `<option value="${esc(v)}" selected>${esc(T.n[v] || '명단에 없는 직원')}</option>` : ''}`;
+  const sel = (k, id, v, none) => `<select data-tk="${k}" data-ti="${esc(id)}" class="${v ? 'set' : ''}" aria-label="담당자">${opt(v, none)}</select>`;
+  const box = (k, kk, name, i, items) => `<details class="tcG" data-o="${k}|${i}"><summary><b>${esc(name)}</b><small class="tcN"></small>${sel(k, name, T[k][name], '담당자 정하기')}</summary><div class="tcL"></div></details>`;
+  shell(`${mtHead('teach')}<p class="muted">파트 담당자를 먼저 정하고, 다른 사람이 가르칠 것만 파트를 펼쳐 따로 바꾸세요. 고르면 바로 저장돼요.</p>
+    <div class="tCols tcC"><section class="card"><h3>📘 매뉴얼</h3>${gs.map((x, i) => box('g', 'p', x.g, i, x.ps)).join('')}</section><section class="card"><h3>🧤 실습</h3>${rg.map((g, i) => box('rg', 'r', g, i)).join('')}
+      <p class="box tip sm">정해진 담당자는 신규·경력 직원의 과정표와 매뉴얼 아래에 이름이 보여요. 담당자가 팀장이면 그 내용의 이수 확인 요청도 받아요. 일반 직원이 담당이면 가르치기만 하고, 이수 확인은 관리자·총괄실장이 해요.</p></section></div>`);
+  bindMtSeg(); bindOpen();
+  const items = (k, i) => k === 'g' ? gs[i].ps.map((p) => [p.id, p.title]) : progs.filter((p) => (p.grp || p.category || '기타') === rg[i]).map((p) => [p.id, p.title]);
+  const note = (d) => { const [k, i] = d.dataset.o.split('|'), kk = k === 'g' ? 'p' : 'r', l = items(k, +i), n = l.filter(([id]) => T[kk][id]).length; d.querySelector('.tcN').textContent = `${l.length}${k === 'g' ? '쪽' : '가지'}${n ? ` · 따로 정한 것 ${n}` : ''}`; };
+  const bindS = (root) => root.querySelectorAll('select[data-tk]').forEach((s) => { s.onclick = (e) => e.stopPropagation(); s.onchange = async () => { const k = s.dataset.tk, id = s.dataset.ti, old = T[k][id];
+    if (s.value) { T[k][id] = s.value; T.n[s.value] = staff.find((p) => p.uid === s.value)?.name || T.n[s.value] || ''; } else delete T[k][id];
+    try { await setDoc(doc(db, 'eduPrograms', '_teach'), { type: '설정', g: T.g, p: T.p, rg: T.rg, r: T.r, n: T.n, by: me.name, at: serverTimestamp() }); s.classList.toggle('set', !!s.value); note(s.closest('.tcG')); if (k === 'g' || k === 'rg') { const d = s.closest('.tcG'); d.querySelector('.tcL').innerHTML = ''; if (d.open) fill(d); } toast('저장했어요'); } catch (e) { console.warn(e); if (old) T[k][id] = old; else delete T[k][id]; s.value = old || ''; toast('저장하지 못했어요'); } }; });
+  const fill = (d) => { const el = d.querySelector('.tcL'); if (el.innerHTML) return; const [k, i] = d.dataset.o.split('|'), kk = k === 'g' ? 'p' : 'r', gv = T[k][k === 'g' ? gs[+i].g : rg[+i]]; el.innerHTML = items(k, +i).map(([id, t]) => `<div class="tcI"><span>${esc(t)}</span>${sel(kk, id, T[kk][id], gv ? `파트 담당 (${T.n[gv] || ''})` : '정하지 않음')}</div>`).join(''); bindS(el); };
+  $app.querySelectorAll('.tcG').forEach((d) => { note(d); d.addEventListener('toggle', () => { if (d.open) fill(d); }); bindS(d); });
 }
 
 // 실습 기록 (사진·자가 체크·멘토 피드백, 치아별로 쌓임)
@@ -1682,10 +1857,10 @@ async function renderPractice() {
   if (!pd.exists()) return go('train', { tab: 'prac' });
   const p = { id: pd.id, ...pd.data() };
   const cfg = await getDoc(doc(db, 'eduStatus', `T__${who}`)).then((x) => (x.exists() ? x.data() : null)).catch(() => null); p.target = pTarget(p, cfg);
-  await loadManual();
+  await Promise.all([loadManual(), loadTeach()]);
   const status = sd.exists() ? sd.data() : null;
   const all = rs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => r.progId === pid).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.n || 0) - (a.n || 0));
-  const whoName = who === me.uid ? me.name : people.find((x) => x.uid === who)?.name || '';
+  const whoName = who === me.uid ? me.name : people.find((x) => x.uid === who)?.name || all[0]?.name || '';
   const unitSel = sub?.unit || '';
   const list = unitSel ? all.filter((r) => String(r.unit) === String(unitSel)) : all;
   const stat = (u) => { const rr = all.filter((r) => String(r.unit) === String(u)); return { n: rr.length, pass: rr.some((r) => r.mentor?.result === '통과') }; };
@@ -1696,7 +1871,7 @@ async function renderPractice() {
   const lvNow = pState({ recs: all, st: { [pid]: status || {} } }, p).lv;
   const scoreSel = (rid, c, v) => `<select class="sc" data-r="${rid}" data-c="${esc(c)}"><option value="">-</option>${['상', '중', '하'].map((x) => `<option ${v === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
   shell(`
-    <div class="row between"><div><p class="eyebrow">실습 · ${esc(p.grp || p.category || '')}</p><h1>${esc(p.title)} <small class="muted">${esc(whoName)}</small></h1></div>
+    <div class="row between"><div><p class="eyebrow">실습 · ${esc(p.grp || p.category || '')}</p><h1>${esc(p.title)} <small class="muted">${esc(whoName)}</small></h1>${tchName(tchProg(p)) ? `<p class="muted">교육 담당 · <b>${esc(tchName(tchProg(p)))}</b></p>` : ''}</div>
       <div class="row"><button class="ghost" id="back">← ${sub?.from === 'mentor' ? '교육 담당' : '실습 목록'}</button>${p.manualId && mcache.pages[p.manualId] ? '<button id="toMan">📘 매뉴얼 열기</button>' : ''}${mentor && !mine && status?.status !== '수강 완료' ? '<button class="primary" id="cert">✅ 이수 인정</button>' : ''}${mentor && (!mine || me.role === 'admin') && status?.status === '수강 완료' ? '<button class="ghost" id="uncert">↩ 이수 취소</button>' : ''}</div></div>
     <div class="kpis"><div class="kpi"><span>기록</span><b>${all.length}회</b></div><div class="kpi"><span>통과</span><b class="accent">${all.filter((r) => r.mentor?.result === '통과').length}${p.target ? ' / ' + p.target : ''}회</b></div>
       <div class="kpi"><span>이수</span><b>${status?.status === '수강 완료' ? `✅ ${esc(status.doneDate || '')}` : '아직'}</b></div></div>
@@ -4294,7 +4469,7 @@ const eduMe = () => (isMentor() && eduWho?.by === me.uid && eduWho) || { uid: me
 function eduSplit(all, prac) {
   const st = {}; all.filter((x) => !x.learn).forEach((x) => { st[x.progId] = x; });
   const logs = all.filter((x) => x.learn && !x.cfg).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.ms || 0) - (a.ms || 0));
-  return { st, logs, cfg: all.find((x) => x.cfg && x.track !== undefined), recs: prac.filter((x) => x.progId), self: prac.find((x) => x.skillSelf), checks: Object.fromEntries(prac.filter((x) => x.check).map((x) => [x.page, x.on || []])) };
+  return { st, logs, cfg: all.find((x) => x.cfg && x.track !== undefined), hw: all.filter((x) => x.hw), recs: prac.filter((x) => x.progId), self: prac.find((x) => x.skillSelf), checks: Object.fromEntries(prac.filter((x) => x.check).map((x) => [x.page, x.on || []])) };
 }
 async function eduData(uid) {
   const [a, b] = await Promise.all(['eduStatus', 'practice'].map((c) => getDocs(query(collection(db, c), where('uid', '==', uid)))));
@@ -4309,15 +4484,19 @@ const lLine = (l) => `${esc((l.date || '').slice(5).replace('-', '/'))}${l.teach
 async function eduFoot(id, title) {
   const el = document.getElementById('eduFoot'); if (!el) return;
   const w = eduMe(), other = w.uid !== me.uid, pid = 'm_' + id;
-  let d, staff, progs; try { [d, staff, progs] = await Promise.all([eduData(w.uid), loadStaffList().catch(() => []), loadProgs().catch(() => [])]); } catch (e) { console.warn(e); return; }
+  let d, staff, progs; try { [d, staff, progs] = await Promise.all([eduData(w.uid), loadStaffList().catch(() => []), loadProgs().catch(() => []), loadTeach()]); } catch (e) { console.warn(e); return; }
   if (!el.isConnected) return;
   const s = d.st[pid], mine = d.logs.filter((l) => l.page === id), x = lState(d, id);
   let last = ''; try { last = localStorage.getItem('eduTeacher') || ''; } catch (e) { /* 무시 */ }
   // 가르쳐 준 사람: 직원 목록에서 골라요. 지난번에 고른 사람이 목록에 있으면 미리 골라 둬요
-  const tNames = [...new Set([...staff.map((p) => p.name), ...(other ? [me.name] : [])].filter((n) => n && n !== w.name))], tDef = other ? me.name : last;
+  const tNames = [...new Set([...staff.map((p) => p.name), ...(other ? [me.name] : [])].filter((n) => n && n !== w.name))], tc = tchName(tchPage(id)), tDef = other ? me.name : tNames.includes(tc) ? tc : last;
+  // 과제로 받은 쪽이면 몇 쪽 남았는지, 다음은 무엇인지
+  const hw = d.hw.map((h) => ({ h, s: hwSt(d, h) })).find((y) => (y.h.pages || []).includes(id) && y.s.left.length), nx = hw?.s.left.find((y) => y !== id), lv = pLv(d, id);
   el.innerHTML = `<section class="card"><h3>🎓 ${other ? esc(w.name) + '님' : '내'} 교육 기록 ${x === 'done' ? `<small>✅ 이수 ${esc(s.doneDate || '')} ${esc(s.doneBy || '')}</small>` : x === 'ask' ? '<small>⏳ 이수 확인 기다리는 중</small>' : x === 'ing' && !mustPage(id, d.cfg) ? '<small>✅ 읽었어요</small>' : ''}</h3>
+    ${tc ? `<p class="sm">👩‍🏫 교육 담당 · <b>${esc(tc)}</b>님</p>` : ''}
+    ${other ? '' : `<div class="row eduQ">${lv ? '' : '<button class="primary" id="lQuick">📖 다 읽었어요</button>'}${hw && lv ? (nx ? `<button class="primary" id="lNx">과제 다음 쪽 읽기 →</button>` : '') : ''}${hw ? `<span class="sm muted">과제 ${hw.s.ok} / ${hw.s.n}쪽 · ${md2(hw.h.due)}까지 · 목표: ${GOALS[num(hw.h.goal)]}${nx ? ` · 다음은 ${esc(mcache.pages[nx].title)}` : ''}</span>` : lv ? '' : '<span class="sm muted">읽기만 했다면 이 버튼 하나면 돼요.</span>'}</div>`}
     ${mine.length ? `<ul>${mine.map((l) => `<li>${lLine(l)} <button class="ghost sm" data-lx="${esc(l.id)}" title="이 기록 지우기">✕</button></li>`).join('')}</ul>` : ''}
-    <details class="eduForm"><summary class="primaryLink">✍️ 오늘 배운 것 기록</summary><div class="form">
+    <details class="eduForm"><summary class="primaryLink">✍️ 설명을 들었거나, 설명할 수 있으면 기록하기</summary><div class="form">
       <div class="row wrapRow"><label>어디까지<select id="lStage">${L_STAGES.map((g) => `<option>${g}</option>`).join('')}</select></label><label id="lTBox">가르쳐 준 사람<select id="lTeacher"><option value="">골라 주세요</option>${tNames.map((n) => `<option ${n === tDef ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="*">목록에 없는 사람</option></select><input id="lTeacherX" maxlength="20" placeholder="이름을 적어 주세요" hidden></label>
         <label>날짜<input type="date" id="lDate" value="${today()}" max="${today()}"></label>
         <label>걸린 시간<select id="lMin"><option value="">선택</option>${[10, 20, 30, 40, 60, 90, 120, 180].map((m) => `<option value="${m}">${m}분</option>`).join('')}</select></label></div>
@@ -4331,6 +4510,9 @@ async function eduFoot(id, title) {
     el.querySelector('#lHelp').textContent = !must && i === 0 ? '이 매뉴얼은 읽으면 끝나요. 이수 확인을 받지 않아도 돼요.' : i === 2 && heard && d.cfg?.track !== 1 ? '오늘 설명을 들었네요. 하루 이틀 뒤에 안 보고 말해 보면 더 오래 기억나요. 저장하면 팀장님께 이수 확인을 요청해요.' : L_HELP[i]; el.querySelector('#lTBox').hidden = i === 0; }; lS.onchange = help; help();
   tSel.onchange = () => { tX.hidden = tSel.value !== '*'; if (!tX.hidden) tX.focus(); };
   const again = () => eduFoot(id, title);
+  el.querySelector('#lNx')?.addEventListener('click', () => go('manual', { id: nx, back: '교육 과정' }));
+  el.querySelector('#lQuick')?.addEventListener('click', async (e) => { e.target.disabled = true; const ms = Date.now();
+    try { await setDoc(doc(db, 'eduStatus', `L_${id}__${me.uid}__${ms}`), { learn: true, progId: 'L_' + id, page: id, uid: me.uid, name: me.name, title, status: '신청', date: today(), teacher: '', teacherUid: '', stage: L_STAGES[0], min: 0, next: '', by: me.name, ms }); hcache = null; toast('읽은 것으로 기록했어요'); again(); } catch (x) { console.warn(x); e.target.disabled = false; toast('저장하지 못했어요. 다시 눌러 주세요'); } });
   const prs = progs.filter((p) => p.manualId === id);
   if (prs.length) { el.querySelector('section h3').insertAdjacentHTML('afterend', `<div class="tFoot"><b>이 매뉴얼의 실습</b>${prs.map((p) => `<button class="sm" data-pr="${p.id}">🧤 ${esc(p.title)} <small>${P_TXT[pState(d, p).lv]}</small></button>`).join('')}</div>`); bindTrainLinks(el); }
   // 실습 확인 칸 저장·불러오기
@@ -4449,7 +4631,7 @@ async function renderManual() {
 
 async function renderManualPage(id) {
   const p = mcache.pages[id];
-  if (id === COURSE && !sub?.raw && isBiz() && !isCommon()) { view = 'train'; sub = { tab: 'course' }; return renderTrain(); }
+  if (id === COURSE && !sub?.raw && canTrain()) { view = 'train'; sub = { tab: 'course' }; return renderTrain(); }
   const special = id.startsWith('_');
   if (!p) {
     shell(`<h1>${id === '_home' ? '원내매뉴얼' : MTABS.check}</h1>
@@ -8335,7 +8517,7 @@ async function loadMe(user, rerender = true) {
   applyTheme();
   if (!rerender) return;
   if (me.status !== 'active' || me.work === '퇴사') return renderWaiting();
-  await Promise.all([countDocPending(), countMeetPending(), loadNotices().catch(() => null), loadTasks().catch(() => null), syncStaffList().catch(() => null)]);
+  await Promise.all([getDoc(doc(db, 'settings', 'manualOpen')).then((x) => { mOpen = x.exists() ? x.data().lv || 'lead' : 'lead'; }).catch(() => null), countDocPending(), countMeetPending(), loadNotices().catch(() => null), loadTasks().catch(() => null), syncStaffList().catch(() => null)]);
   const hk = HASH_KEY[location.hash.slice(1)];
   if (hk) history.replaceState(null, '', location.pathname);
   render();
