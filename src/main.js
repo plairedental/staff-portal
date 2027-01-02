@@ -6560,10 +6560,10 @@ async function renderPayroll() {
   const conf = (await getDoc(doc(db, 'settings', 'payrollConf'))).data() || {};
   let accRate = conf.accRate === undefined || conf.accRate === null || conf.accRate === '' ? ACC_DEFAULT : Number(conf.accRate);
   const monthlyOf = (uid) => sal[uid]?.annual ? Math.round(sal[uid].annual / 12) : num(sal[uid]?.monthly);
-  // 입사 전(입사 달보다 이전 달, 또는 이 달 입사 예정인데 아직 급여가 없는 사람)은 퇴직연금을 계산하지 않아요
-  const notYet = (uid) => { const h = all.find((p) => p.uid === uid)?.hireDate || ''; if (!h) return false;
-    return h.slice(0, 7) > month || (h.slice(0, 7) === month && h > ymd(now) && !payOf(rows[uid] || {})); };
-  const retireOf = (uid) => { if (notYet(uid)) return 0; const m = monthlyOf(uid); return m ? Math.round(m / 12) : 0; };   // 퇴직연금: 세전 월급여의 1/12
+  // 퇴직연금: 세전 월급여의 1/12. 입사 달은 실제 지급한 급여의 1/12, 입사 달보다 이전 달은 0원
+  const hireMonth = (uid) => (all.find((p) => p.uid === uid)?.hireDate || '').slice(0, 7);
+  const notYet = (uid) => { const h = all.find((p) => p.uid === uid)?.hireDate || ''; return !!h && (h.slice(0, 7) > month || (h.slice(0, 7) === month && h > ymd(now))); };
+  const retireOf = (uid) => { const h = hireMonth(uid); if (h > month) return 0; if (h === month) return Math.round(payOf(rows[uid] || {}) / 12); const m = monthlyOf(uid); return m ? Math.round(m / 12) : 0; };
   const orgData = await loadOrg();
   const tmap = {}; (orgData.groups || []).forEach((g) => (g.members || []).forEach((m) => { tmap[m.name] = m.title || ''; }));
   const skip = new Set(all.filter((p) => noPay(p, tmap)).map((p) => p.uid));
@@ -6618,7 +6618,7 @@ async function renderPayroll() {
           <td class="hl" data-t="cost"></td><td data-t="net"></td>
           ${payCols.map((k) => inp(p.uid, 'pay', k)).join('')}${detail && anyHidden ? `<td>${hiddenPay(rows[p.uid]) ? comma(hiddenPay(rows[p.uid])) : ''}</td>` : ''}<td class="ga" data-t="pay"></td>
           ${dedCols.map((k) => inp(p.uid, 'ded', k)).join('')}<td class="gb" data-t="ded"></td>
-          <td class="gc"><input class="pin rin" data-u="${p.uid}" data-k="retireManual" inputmode="numeric" value="${rows[p.uid].retireManual === undefined || rows[p.uid].retireManual === null || rows[p.uid].retireManual === '' ? '' : comma(num(rows[p.uid].retireManual))}" title="비워 두면 자동(세전 월급여÷12). 0을 넣으면 이 달은 퇴직연금 없음"></td><td class="gd" data-t="support"></td>
+          <td class="gc"><input class="pin rin" data-u="${p.uid}" data-k="retireManual" inputmode="numeric" value="${rows[p.uid].retireManual === undefined || rows[p.uid].retireManual === null || rows[p.uid].retireManual === '' ? '' : comma(num(rows[p.uid].retireManual))}" title="비워 두면 자동(${hireMonth(p.uid) === month ? '입사 달이라 실제 지급한 급여÷12' : '세전 월급여÷12'}). 0을 넣으면 이 달은 퇴직연금 없음"></td><td class="gd" data-t="support"></td>
           <td><input class="pin memo" data-u="${p.uid}" data-g="" data-k="memo" value="${esc(rows[p.uid].memo || '')}"></td>
           <td><select data-u="${p.uid}" data-g="" data-k="status" class="st">${['작성중', '확정', '지급완료'].map((s) => `<option ${rows[p.uid].status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
         </tr>`).join('')}
@@ -6636,7 +6636,7 @@ async function renderPayroll() {
     <div class="card sm" id="insSum"></div>
     <div class="row"><button id="savePay" class="primary">저장</button><span class="muted sm" id="dirty">${dirty ? '엑셀 내용을 불러왔어요. 확인 후 저장을 눌러 주세요.' : ''}</span></div>
     <p class="muted sm">· 상태가 <b>확정</b> 또는 <b>지급완료</b>인 직원은 저장하면 본인 계정의 <b>급여명세서</b>에 바로 보여요.<br>
-      · 총 인건비 = 지급 계 + <b>퇴직연금(세전 월급여÷12, 자동 — 칸에 직접 숫자를 넣으면 그 달만 바뀌고, 비우면 다시 자동)</b> + <b>4대보험 회사 부담분(자동)</b>. 퇴직연금은 직원 명부에 연봉(세전 월급여)이 있어야 계산되고, <b>입사 전</b>인 직원은 0원이에요.<br>
+      · 총 인건비 = 지급 계 + <b>퇴직연금(세전 월급여÷12, 자동 — 칸에 직접 숫자를 넣으면 그 달만 바뀌고, 비우면 다시 자동)</b> + <b>4대보험 회사 부담분(자동)</b>. 퇴직연금은 직원 명부에 연봉(세전 월급여)이 있어야 계산되고, <b>입사한 달</b>은 실제 지급한 급여(지급 계)÷12, <b>입사 전</b>은 0원이에요.<br>
       · 4대보험 회사분 = 국민연금·건강보험·장기요양은 직원 공제액과 같은 금액, 고용보험은 직원분 + 과세 급여×0.25%, 산재보험은 과세 급여×산재 요율(과세 급여 = 지급 계 − 식대·자가운전보조금 비과세분). 숫자에 마우스를 올리면 항목별 금액이 보여요.<br>
       · 직원 이름을 누르면 명세서를 미리 볼 수 있어요.</p>`);
 
