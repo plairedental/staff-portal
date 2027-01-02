@@ -305,6 +305,8 @@ function categories() {
         ['meet', '회의 자료', '📊', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isCommon]   // 공용 PC는 회의 때 여기서 열어요
       ]],
       ['병원 살림', [
+        ['equip', '고장·수리', '🔧', '고장을 신고하고 수리가 어디까지 됐는지 봐요.'],
+        ['equiplist', '장비 대장', '🧰', '장비별 상태, A/S 연락처, 수리 기록을 봐요.'],
         ['lab', '원내 기공', '🦷', '원내 기공 작업을 올리고 완료를 표시해요.'],
         ['meal', '식사 주문', '🍱', '다음 주 점심 도시락(밥·샐러드)을 고르고 모두의 주문을 봐요.']
       ]]
@@ -376,7 +378,7 @@ function categories() {
 // PIN으로 지키는 화면 (급여·면담·직원 정보). 큰 메뉴가 바뀌어도 이 목록은 그대로예요
 const PIN_KEYS = ['slips', 'mymeet', 'hr', 'payroll', 'parttime', 'slipsAdm', 'meet1'];
 // 메뉴 옆에 붙는 숫자
-const badgeOf = (k) => ({ 'm:log': mcache?.pending, docs: docPending, mymeet: !canMeetAny() && meetPending, meet1: canMeetAny() && meetPending, notice: noticeUnread, log: taskMine }[k]) || 0;
+const badgeOf = (k) => ({ 'm:log': mcache?.pending, docs: docPending, mymeet: !canMeetAny() && meetPending, meet1: canMeetAny() && meetPending, notice: noticeUnread, log: taskMine, equip: eqTodo() }[k]) || 0;
 const badgeSum = (c) => c.items.reduce((n, i) => n + badgeOf(i[0]), 0);
 // 휴대폰·세로 태블릿: 아래 탭을 쓰고, 탭을 누르면 메뉴 목록부터 보여요
 const isSmall = () => window.matchMedia('(max-width: 900px)').matches;
@@ -407,6 +409,7 @@ const catOf = (key) => {
   return cs.find((c) => c.key === lastCat && has(c)) || cs.find(has);
 };
 function goKey(key) {
+  if (key === 'equip:new') return go('equip', { new: 1 });
   if (key === 'work:schedule') return go('work', { tab: 'schedule' });
   if (key === 'work:leave') return go('work', { tab: 'leave' });
   if (key === 'work:all') return go('work', { tab: 'all' });
@@ -542,7 +545,7 @@ window.addEventListener('popstate', (e) => {
 
 function renderHome() {
   const all = [...categories()].reverse().flatMap((c) => c.items);   // 비번은 '승인'보다 내 '신청'이 먼저
-  const quick = ['work:offreq', 'work:leave', 'work:schedule', 'meal', 'notice', 'log', 'routine'].map((k) => all.find((i) => i[0] === k)).filter(Boolean).slice(0, 4);
+  const quick = ['work:offreq', 'work:leave', 'work:schedule', 'equip', 'meal', 'notice', 'log'].map((k) => all.find((i) => i[0] === k)).filter(Boolean).slice(0, 4).map((i) => i[0] === 'equip' ? ['equip:new', '고장 신고', i[2]] : i);
   const now = new Date();
   shell(`
     <div class="welcome sm2"><img class="${theme.logo ? '' : 'mark'}" src="${theme.logo || 'mark.png'}" alt="">
@@ -579,6 +582,8 @@ async function loadToday() {
   if (myLv) bal = balanceOf(me, myLv.docs.map((x) => ({ id: x.id, ...x.data() })));
   // 처리할 일
   const todo = [];
+  await safe(loadEqOpen(true)); paintMeetBadge();
+  if (eqTodo()) todo.push(['equip', '🔧', '고장·수리 · 처리할 일', eqTodo()]);
   const nUnread = isCommon() ? 0 : (nt?.list || []).filter((n) => n.by !== me.uid && !nt.reads['n_' + n.id]).length;
   if (nUnread) todo.push(['notice', '📢', '안 읽은 공지', nUnread]);
   if (taskMine) todo.push(['log', '📋', '업무일지 · 내 확인이 필요해요', taskMine]);
@@ -632,6 +637,7 @@ async function fillToday() {
   box.innerHTML = `
     <section class="card tdCard todo"><h4>✅ 처리할 일</h4>
       ${t.todo.length ? t.todo.map(([k, i, l, n]) => `<button class="todoRow" data-k="${k}"><span>${i} ${l}</span><b>${n}</b></button>`).join('') : '<p class="muted sm">지금 처리할 일이 없어요 👍</p>'}</section>
+    ${eqOpen.some((i) => i.lv !== 'warn') ? `<section class="card eqHome" data-k="equip"><h4>🚫 지금 쓰면 안 되는 장비</h4><div class="offList">${eqOpen.filter((i) => i.lv !== 'warn').map((i) => `<span>${esc(i.eqName)}${i.way === '수리 보냄' ? ' <em>수리 나감</em>' : ''}</span>`).join('')}</div></section>` : ''}
     <section class="card hBox">${head('notice', '📢 공지사항', unread.length)}
       <div class="scrollBox">${t.notices.length ? t.notices.map((n) => { const rd = isCommon() || n.by === me.uid || t.reads['n_' + n.id]; return `<div class="hItem ${rd ? '' : 'unread'}">
         <div class="row between"><b>${n.pin ? '📌 ' : ''}${n.imp ? '<span class="impTag">중요</span> ' : ''}${esc(n.title)}</b>${rd ? '' : '<span class="newDot">NEW</span>'}</div>
@@ -750,6 +756,8 @@ async function render() {
     if (view === 'log') return await renderLog();
     if (view === 'logdone') return await renderLogDone();
     if (view === 'routine') return await renderRoutine();
+    if (view === 'equip') return await renderEquip();
+    if (view === 'equiplist') return await renderEquipList();
     if (view === 'lab') return await renderLab();
     if (view === 'meal') return await renderMeal();
     if (view === 'slips') return await renderMySlips(false);
@@ -8044,6 +8052,271 @@ async function renderLab() {
 }
 
 // ---------- 시작 ----------
+// ---------- 장비: 고장·수리, 장비 대장 ----------
+// equip/{id}: 장비 카드 · equipIssues/{id}: 고장 한 건(신고→접수→완료→승인). 처리 과정이 log에 저절로 쌓여요
+// small: 수리를 보내는 소장비(승인 없이 '돌아옴'에서 끝) · dr: 다시 쓰기 전에 원장이 승인하는 장비
+const EQ_CATS = ['체어', '소장비', '엑스레이', '디지털', '소독·멸균', '수면·응급', '진료 장비', '시설', '전산'];
+const EQ_OWNER = '총괄실장';   // 고장 신고를 받고 업체에 연락하는 담당
+const EQ_SYM = {
+  '체어': ['석션이 약해요', '물이 안 나와요', '의자가 안 움직여요', '라이트가 안 켜져요'],
+  '소장비': ['작동을 안 해요', '힘이 약해요', '소리가 이상해요', '충전이 안 돼요', '물이 안 나와요', '떨어뜨렸어요'],
+  '엑스레이': ['촬영이 안 돼요', '화면에 오류가 떠요', '사진이 흐려요'],
+  '디지털': ['전원이 안 켜져요', '화면에 오류가 떠요', '결과물이 이상해요'],
+  '소독·멸균': ['중간에 멈춰요', '화면에 오류가 떠요', '물이 새요'],
+  '수면·응급': ['전원이 안 켜져요', '경보가 계속 울려요', '수치가 안 나와요'],
+  '시설': ['작동을 안 해요', '물이 새요', '소리가 이상해요'],
+  '전산': ['안 켜져요', '느려요', '연결이 안 돼요', '화면에 오류가 떠요']
+};
+const EQ_SYM0 = ['작동을 안 해요', '소리가 이상해요', '화면에 오류가 떠요'];
+const EQ_LV = { warn: ['써도 되지만 이상해요', '쓸 수는 있는데 평소와 달라요.'], stop: ['못 써요', '애매하면 이걸 고르세요. 바로 사용 금지로 표시돼요.'], urgent: ['환자가 위험할 수 있어요', '바로 사용 금지로 표시하고 급한 건으로 올려요.'] };
+const EQ_RANK = ['warn', 'stop', 'urgent'];
+const EQ_ST = { ok: '사용 가능', warn: '주의해서 사용', stop: '사용 금지' };
+// 처음 넣는 목록: [이름, 분류, 위치, 다시 쓰기 전에 확인할 것, 원장 승인]. 위치를 모르는 것은 비워 둬요 — 화면에서 고쳐요
+const EQ_START = (() => {
+  const ch = ['물·공기가 나오는지', '석션 흡입력', '의자 움직임'], st = ['시험 운전에서 오류 없음', '멸균 확인 지표 통과'];
+  const S = (names, chk) => names.map((n) => [n, '소장비', '', chk]);
+  return [
+    ...['오픈 1번', '오픈 2번', '오픈 3번', '오픈 4번', '오픈 5번', '오픈 6번', '룸3', '룸4', '수술 1번방', '수술 2번방', '예진실'].map((l) => [l + ' 체어', '체어', l, ch]),
+    ...S(['큐어링 라이트 1번', '큐어링 라이트 2번'], ['빛이 제대로 나오는지', '충전 상태']),
+    ...S(['하이스피드 핸드피스 1번', '하이스피드 핸드피스 2번', '로우스피드 핸드피스 1번', '로우스피드 핸드피스 2번'], ['회전과 소리', '버가 단단히 고정되는지', '물이 나오는지']),
+    ...S(['엔도 모터 1번'], ['회전과 멈춤', '충전 상태']), ...S(['임플란트 모터·핸드피스 1번'], ['회전과 힘', '물이 나오는지']),
+    ...S(['배리오스 1번'], ['진동', '물이 나오는지']), ...S(['로토믹스(GI 믹서)', '알지네이트 믹서'], ['시험 작동']),
+    ...S(['카메라', '왕카메라'], ['시험 촬영', '플래시']), ...S(['무전기(나노 N2)'], ['소리', '충전 상태']),
+    ['파노라마 (HDX Dentri)', '엑스레이', '', ['시험 촬영', '오류 표시 없음'], 1], ['포터블 엑스레이', '엑스레이', '', ['시험 촬영', '충전 상태'], 1], ['구강 센서', '엑스레이', '', ['시험 촬영'], 1],
+    ['프라임스캔', '디지털', '', ['시험 스캔', '프로그램 연결']], ['밀링기 (DWX-51D)', '디지털', '', ['시험 가공', '이상한 소리 없음']], ['3D 프린터 (제니스 L2)', '디지털', '', ['시험 출력']], ['3D 프린터 (엘레고)', '디지털', '', ['시험 출력']], ['집진기', '디지털', '', ['흡입력']],
+    ['오토클레이브', '소독·멸균', '', st, 1], ['플라즈마 소독기', '소독·멸균', '', st, 1], ['자외선 소독기', '소독·멸균', '', ['시험 작동'], 1], ['노바케어 (멸균수)', '소독·멸균', '', ['물 공급', '오류 표시 없음'], 1],
+    ['N2O 장비', '수면·응급', '', ['산소 공급', '가스가 새지 않음', '경보 작동'], 1], ['환자감시장치', '수면·응급', '', ['수치 표시', '경보 작동'], 1], ['산소 공급장치', '수면·응급', '', ['산소 공급'], 1], ['AED', '수면·응급', '', ['상태 표시등', '패드 유효기간'], 1],
+    ['옴니백', '진료 장비', '', ['시험 작동']], ['아쿠아케어', '진료 장비', '', ['시험 작동']], ['미백기', '진료 장비', '', ['시험 작동']], ['Actilink 1번', '진료 장비', '', ['시험 작동']], ['Actilink 2번', '진료 장비', '', ['시험 작동']], ['PRF 원심분리기', '진료 장비', '', ['회전과 소리', '뚜껑 잠김']],
+    ['컴프레서', '시설', '', ['압력 정상', '물 빠짐']], ['중앙석션', '시설', '', ['흡입력', '이상한 소리 없음']], ['급배수', '시설', '', ['물이 새지 않음']], ['냉난방', '시설', '', ['시험 작동']],
+    ['덴트웹 서버', '전산', '', ['덴트웹 접속']], ['NAS', '전산', '', ['접속']], ['네트워크(인터넷)', '전산', '', ['접속']]
+  ];
+})();
+let eqCache = null, eqOpen = [], eqOpenAt = 0;   // eqOpen: 아직 안 끝난 고장
+const canEq = () => ['admin', 'chief'].includes(me?.role);                                  // 접수·수리 기록·장비 편집
+const canEqOk = (i) => ['admin', 'doctor'].includes(me?.role) || (me?.role === 'chief' && !i.dr);   // 다시 사용 승인
+const eqNeedOk = (i) => i.lv !== 'warn' && !i.small;
+const eqState = (id) => { const i = eqOpen.find((x) => x.eq === id); return !i ? 'ok' : i.lv === 'warn' ? 'warn' : 'stop'; };
+const eqTag = (s) => `<span class="eqTag ${s}">${EQ_ST[s]}</span>`;
+// '내가 할 일' 숫자: 담당인 총괄실장에게, 원장 승인 장비의 승인만 원장에게 (관리자도 버튼은 모두 쓸 수 있어요)
+const eqMine = (i) => (i.step === 2 && i.dr ? ['admin', 'doctor'].includes(me?.role) : me?.role === 'chief');
+const eqTodo = () => eqOpen.filter(eqMine).length;
+const eqLate = (i) => i.step === 1 && i.due && i.due < ymd(new Date());
+const eqTime = (ms) => { const d = new Date(ms); return `${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '.'}${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+async function loadEqOpen(force = false) {
+  if (!force && Date.now() - eqOpenAt < 60000) return eqOpen;
+  const s = await getDocs(query(collection(db, 'equipIssues'), where('status', '==', 'open')));
+  eqOpen = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.lv === 'urgent') - (a.lv === 'urgent') || (a.lv === 'warn') - (b.lv === 'warn') || num(b.ms) - num(a.ms));
+  eqOpenAt = Date.now(); return eqOpen;
+}
+async function loadEquip(force = false) {
+  if (!force && eqCache && Date.now() - eqCache.at < 300000) return eqCache.list;
+  const s = await getDocs(collection(db, 'equip'));
+  eqCache = { at: Date.now(), list: s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => num(a.ord) - num(b.ord) || (a.name || '').localeCompare(b.name || '', 'ko', { numeric: true })) };
+  return eqCache.list;
+}
+const eqCatsOf = (list) => [...EQ_CATS, ...list.map((e) => e.cat)].filter((c, i, a) => c && a.indexOf(c) === i && list.some((e) => e.cat === c));
+const eqFail = (e) => alert(e.code === 'permission-denied' ? '저장 권한이 없어요. 화면을 새로 열어 보고, 계속되면 관리자에게 알려 주세요.' : '저장하지 못했어요: ' + (e.code || e.message));
+const eqLogs = (l) => `<ul class="eqLog">${[...(l || [])].reverse().map((x) => `<li><span class="muted">${eqTime(x.ms)}</span><span><b>${esc(x.by)}</b> ${esc(x.x)}</span></li>`).join('')}</ul>`;
+// 한 건을 고칠 때는 늘 최신 내용을 다시 읽어서, 그사이 다른 사람이 적은 기록이 지워지지 않게 해요
+async function eqSave(id, step, x, data) {
+  const ref = doc(db, 'equipIssues', id), cur = (await getDoc(ref)).data();
+  if (!cur || cur.step !== step || cur.status !== 'open') { eqOpenAt = 0; toast('그사이 다른 사람이 처리했어요. 새로 불러왔어요'); render(); return false; }
+  await updateDoc(ref, { ...data, lastUid: me.uid, log: [...(cur.log || []), { ms: Date.now(), by: me.name, x }] });
+  eqOpenAt = 0; hcache = null; return true;
+}
+function eqNext(i, e) {
+  const chk = (e?.chk || []);
+  if (i.step === 0) return !canEq() ? `<p class="eqNext">${EQ_OWNER}님이 확인하고 있어요.</p>` : `<details class="eqNext"><summary><span><b>할 일</b> 업체에 연락해요</span><em>수리 접수</em></summary>
+    <div class="chips" data-ways>${['수리 보냄', '업체 방문', '직접 해결'].map((w, n) => `<button type="button" class="chip ${n === (i.small ? 0 : 1) ? 'on' : ''}" data-way="${w}">${w}</button>`).join('')}</div>
+    <label>업체 이름<input data-f="v" value="${esc(e?.vendor || '')}" placeholder="모르면 비워 두세요"></label>
+    <label>돌아올 날 · 방문할 날<input type="date" data-f="d"></label>
+    <button class="primary" data-eqdo="take" data-i="${i.id}">접수하기</button></details>`;
+  if (i.step === 1) { const fin = !eqNeedOk(i);
+    return !canEq() ? `<p class="eqNext">${i.way === '수리 보냄' ? '수리를 보냈어요. 돌아오기를 기다리고 있어요.' : '수리를 기다리고 있어요.'}</p>` : `<details class="eqNext"><summary><span><b>할 일</b> ${i.way === '수리 보냄' ? '돌아오면 내용을 적어요' : '수리가 끝나면 내용을 적어요'}</span><em>${i.way === '수리 보냄' ? '돌아왔어요' : '수리 완료'}</em></summary>
+    <label>무엇을 고쳤나요?<input data-f="x" placeholder="예) 베어링 교체"></label>
+    <label>비용 (원, 없으면 비워 두세요)<input data-f="c" inputmode="numeric"></label>
+    ${fin && chk.length ? `<b class="sm">다시 쓰기 전에 확인해 주세요</b>${chk.map((c) => `<label class="chk"><input type="checkbox" data-ck>${esc(c)}</label>`).join('')}` : ''}
+    <div class="row"><button class="primary" data-eqdo="fixed" data-i="${i.id}">${fin ? '확인하고 다시 쓰기' : '저장하기'}</button><button class="ghost" data-eqdo="scrap" data-i="${i.id}">못 고쳐서 폐기</button></div></details>`; }
+  if (!canEqOk(i)) return `<p class="eqNext">수리는 끝났지만 아직 쓰면 안 돼요. ${i.dr ? '원장님' : '총괄실장님이나 원장님'}의 사용 승인을 기다리고 있어요.</p>`;
+  return `<div class="eqNext"><b>다시 쓰기 전에 확인해 주세요</b>${chk.map((c) => `<label class="chk"><input type="checkbox" data-ck>${esc(c)}</label>`).join('')}
+    <div class="row"><button class="primary" data-eqdo="ok" data-i="${i.id}">다시 사용 승인</button><button class="ghost" data-eqdo="back" data-i="${i.id}">아직 문제가 있어요</button></div></div>`;
+}
+function eqCard(i, e) {
+  const names = eqNeedOk(i) ? ['신고', '수리 접수', '수리 완료', '사용 승인'] : ['신고', i.small ? '수리 보냄' : '수리 접수', i.small ? '돌아옴' : '수리 완료'];
+  return `<section class="card eqC ${eqMine(i) ? 'unread' : ''}" id="eq_${i.id}"><div class="row between"><h3><a href="#" data-eqid="${i.eq}">${esc(i.eqName)}</a></h3>${eqTag(i.lv === 'warn' ? 'warn' : 'stop')}</div>
+    <p>${i.lv === 'urgent' ? '<span class="impTag">긴급</span> ' : ''}${esc(i.x)}</p>
+    ${i.step === 1 && (i.way || i.due) ? `<p class="sm ${eqLate(i) ? 'neg' : 'muted'}">${esc(i.way || '')}${i.vendor ? ' · ' + esc(i.vendor) : ''}${i.due ? ` · ${md(i.due)} ${i.way === '수리 보냄' ? '돌아올 예정' : '예정'}${eqLate(i) ? ' (날짜가 지났어요)' : ''}` : ''}</p>` : ''}
+    ${i.photo ? `<button class="ghost sm" data-eqph="${esc(i.photo)}">📷 사진 보기</button>` : ''}
+    <ol class="eqSteps" style="--n:${names.length}">${names.map((n, k) => `<li class="${k <= i.step ? 'done' : k === i.step + 1 ? 'cur' : ''}">${n}</li>`).join('')}</ol>
+    ${eqNext(i, e)}<details class="mtog"><summary>지금까지 기록 ${(i.log || []).length}건</summary>${eqLogs(i.log)}</details></section>`;
+}
+function bindEq(root, list, equip, again) {
+  root.querySelectorAll('[data-eqid]').forEach((b) => b.onclick = (ev) => { ev.preventDefault(); go('equiplist', { id: b.dataset.eqid }); });
+  root.querySelectorAll('[data-eqph]').forEach((b) => b.onclick = async () => { b.disabled = true; const d = await getDoc(doc(db, 'equipImages', b.dataset.eqph)).catch(() => null); const im = document.createElement('img'); im.className = 'eqPh'; im.alt = '고장 사진'; if (d?.exists()) { im.src = d.data().data; b.replaceWith(im); } else toast('사진을 불러오지 못했어요'); });
+  root.querySelectorAll('[data-way]').forEach((b) => b.onclick = () => b.parentElement.querySelectorAll('[data-way]').forEach((x) => x.classList.toggle('on', x === b)));
+  root.querySelectorAll('[data-eqdo]').forEach((b) => b.onclick = async () => {
+    const i = list.find((x) => x.id === b.dataset.i), box = b.closest('.eqNext'), f = (k) => box.querySelector(`[data-f="${k}"]`)?.value.trim() || '', e = equip.find((x) => x.id === i.eq);
+    const all = [...box.querySelectorAll('[data-ck]')].every((x) => x.checked);
+    let ok = false, msg = '';
+    b.disabled = true;
+    try {
+      if (b.dataset.eqdo === 'take') {
+        const way = box.querySelector('[data-way].on')?.dataset.way || '', v = f('v'), d = f('d');
+        ok = await eqSave(i.id, 0, `수리 접수: ${way}${v ? ', ' + v : ''}${d ? ', ' + md(d) + ' 예정' : ''}`, { step: 1, way, vendor: v, due: d }); msg = '접수했어요';
+      } else if (b.dataset.eqdo === 'fixed') {
+        const x = f('x'), c = num(f('c'));
+        if (!x) { b.disabled = false; return alert('무엇을 고쳤는지 적어 주세요.'); }
+        if (!all) { b.disabled = false; return alert('확인할 것을 모두 체크해 주세요.'); }
+        const fin = !eqNeedOk(i);
+        ok = await eqSave(i.id, 1, `수리 완료: ${x}${c ? ', ' + won(c) : ''}`, { step: 2 + (fin ? 1 : 0), cost: num(i.cost) + c, fix: x, ...(fin ? { status: 'done', doneMs: Date.now() } : {}) });
+        msg = fin ? '이제 다시 쓸 수 있어요' : '저장했어요. 사용 승인을 기다려요';
+        if (ok && !fin) pushReq('equip', i.id);
+      } else if (b.dataset.eqdo === 'scrap') {
+        if (!confirm(`${i.eqName}을(를) 폐기로 처리할까요? 장비 대장에서 빠지고 기록은 남아요.`)) { b.disabled = false; return; }
+        const x = f('x'), c = num(f('c'));
+        ok = await eqSave(i.id, 1, `폐기${x ? ': ' + x : ''}${c ? ', ' + won(c) : ''}`, { step: 1, status: 'done', scrap: true, cost: num(i.cost) + c, doneMs: Date.now() });
+        if (ok && e) { await updateDoc(doc(db, 'equip', e.id), { off: true }); eqCache = null; }
+        msg = '폐기로 처리했어요';
+      } else if (b.dataset.eqdo === 'ok') {
+        if (!all) { b.disabled = false; return alert('확인할 것을 모두 체크해 주세요.'); }
+        ok = await eqSave(i.id, 2, `사용 승인${e?.chk?.length ? ': ' + e.chk.join(', ') + ' 확인' : ''}`, { step: 3, status: 'done', doneMs: Date.now() }); msg = '이제 다시 쓸 수 있어요';
+      } else if (b.dataset.eqdo === 'back') { ok = await eqSave(i.id, 2, '아직 문제가 있어 수리로 되돌림', { step: 1, due: '' }); msg = '수리 단계로 되돌렸어요'; }
+      if (ok) { toast(msg); again(); }
+    } catch (err) { console.error(err); b.disabled = false; eqFail(err); }
+  });
+}
+const eqSetup = (e) => shell(`<h1>🔧 고장·수리</h1><section class="card"><p>아직 준비 중이에요.</p><p class="muted sm">${me.role === 'admin' ? 'Firebase 보안 규칙에 장비(equip) 부분을 넣어야 열려요.' : '관리자가 설정을 마치면 열려요.'} (${esc(e.code || e.message)})</p></section>`);
+async function renderEquip() {
+  let equip; try { [equip] = await Promise.all([loadEquip(), loadEqOpen(true)]); } catch (e) { return eqSetup(e); }
+  if (sub?.new) return renderEqReport(equip);
+  const act = equip.filter((e) => !e.off), cnt = (s) => act.filter((e) => eqState(e.id) === s).length;
+  const f = sub?.f || 'all', out = eqOpen.filter((i) => i.step === 1 && i.way === '수리 보냄'), mine = eqOpen.filter(eqMine);
+  const shown = f === 'out' ? out : f === 'mine' ? mine : eqOpen;
+  shell(`<div class="row between"><h1>🔧 고장·수리</h1>${act.length ? '<button class="primary" id="eqNew">고장 신고</button>' : ''}</div>
+    ${!act.length ? `<section class="card"><p>아직 등록된 장비가 없어요.</p>${canEq() ? '<button class="primary" id="eqGoList">장비 대장에서 시작하기</button>' : `<p class="muted sm">${EQ_OWNER}님이 장비를 등록하면 쓸 수 있어요.</p>`}</section>` : `
+    <div class="eqSum"><div class="stop"><b>${cnt('stop')}</b>사용 금지</div><div class="warn"><b>${cnt('warn')}</b>주의해서 사용</div><div class="ok"><b>${cnt('ok')}</b>사용 가능</div></div>
+    <div class="chips">${[['all', `전체 ${eqOpen.length}`], ...(mine.length ? [['mine', `내가 할 일 ${mine.length}`]] : []), ['out', `수리 나간 것 ${out.length}`]].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-eqf="${k}">${l}</button>`).join('')}</div>
+    ${shown.map((i) => eqCard(i, equip.find((e) => e.id === i.eq))).join('') || `<section class="card"><p class="muted">${f === 'out' ? '수리 나간 장비가 없어요.' : '처리 중인 고장이 없어요 👍'}</p></section>`}`}
+    <details class="mtog" id="eqDone"><summary>끝난 수리 보기</summary><div><p class="muted sm">불러오는 중…</p></div></details>`);
+  document.getElementById('eqNew')?.addEventListener('click', () => go('equip', { new: 1 }));
+  document.getElementById('eqGoList')?.addEventListener('click', () => go('equiplist'));
+  $app.querySelectorAll('[data-eqf]').forEach((b) => b.onclick = () => go('equip', { f: b.dataset.eqf }));
+  bindEq($app, eqOpen, equip, () => render());
+  document.getElementById('eqDone').addEventListener('toggle', async (ev) => {
+    if (!ev.target.open || ev.target.dataset.on) return; ev.target.dataset.on = 1;
+    const s = await getDocs(query(collection(db, 'equipIssues'), orderBy('doneMs', 'desc'), limit(40))).catch(() => null), box = ev.target.querySelector('div');
+    box.innerHTML = s?.docs.length ? s.docs.map((d) => d.data()).map((i) => `<section class="card"><div class="row between"><b>${esc(i.eqName)}</b><span class="muted sm">${i.scrap ? '폐기 · ' : ''}${i.cost ? won(i.cost) : '비용 없음'}</span></div><p>${esc(i.x)}</p>${eqLogs(i.log)}</section>`).join('') : '<p class="muted sm">아직 끝난 수리가 없어요.</p>';
+  });
+}
+async function renderEqReport(equip) {
+  const r = { cat: '', eq: '', x: '', lv: '', ph: '' }, act = equip.filter((e) => !e.off), e0 = act.find((e) => e.id === sub.eq);
+  if (e0) { r.eq = e0.id; r.cat = e0.cat; }
+  const wr = await writerField(); shell('<div id="eqR"></div>');
+  const box = document.getElementById('eqR');
+  const draw = () => {
+    const e = act.find((x) => x.id === r.eq), open = e && eqOpen.find((i) => i.eq === e.id), keepBy = document.getElementById('wrBy')?.value;
+    box.innerHTML = `<h1>고장 신고</h1><section class="card"><b>어떤 장비인가요?</b>
+      <div class="chips eqBig">${eqCatsOf(act).map((c) => `<button class="chip ${c === r.cat ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+      ${r.cat ? `<select id="eqS" aria-label="장비 고르기"><option value="">장비를 고르세요</option>${act.filter((x) => x.cat === r.cat).map((x) => `<option value="${x.id}" ${x.id === r.eq ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}</section>
+      ${e ? `${open ? '<section class="card warn"><p>이미 신고된 장비예요. 지금 쓰는 내용은 그 기록에 이어서 남아요.</p></section>' : ''}
+      <section class="card"><b>어떻게 이상한가요?</b><div class="chips eqBig">${(EQ_SYM[e.cat] || EQ_SYM0).map((s) => `<button class="chip ${r.x === s ? 'on' : ''}" data-s="${s}">${s}</button>`).join('')}</div><input id="eqX" aria-label="증상 직접 쓰기" placeholder="직접 써도 돼요" value="${esc(r.x)}"></section>
+      <section class="card"><b>지금 써도 되나요?</b><div class="eqLv">${Object.entries(EQ_LV).map(([k, v]) => `<button class="${r.lv === k ? 'on' : ''}" data-l="${k}"><b>${v[0]}</b><span class="muted sm">${v[1]}</span></button>`).join('')}</div>${r.lv === 'urgent' ? '<p class="eqAlert">신고보다 먼저, 지금 바로 원장님께 말로 알리세요.</p>' : ''}</section>
+      <section class="card"><label>사진 <small class="muted">(없어도 돼요)</small><input type="file" id="eqP" accept="image/*"></label>${r.ph ? `<img class="eqPh" src="${r.ph}" alt="고른 사진">` : ''}${wr}<button class="primary" id="eqSend" style="width:100%">신고하기</button></section>` : ''}`;
+    if (keepBy && document.getElementById('wrBy')) document.getElementById('wrBy').value = keepBy;
+    box.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => { r.cat = b.dataset.c; r.eq = ''; r.x = ''; draw(); });
+    box.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { r.x = b.dataset.s; draw(); });
+    box.querySelectorAll('[data-l]').forEach((b) => b.onclick = () => { r.lv = b.dataset.l; draw(); });
+    box.querySelector('#eqS')?.addEventListener('change', (ev) => { r.eq = ev.target.value; draw(); });
+    box.querySelector('#eqX')?.addEventListener('input', (ev) => { r.x = ev.target.value; });
+    box.querySelector('#eqP')?.addEventListener('change', async (ev) => { if (ev.target.files[0]) { r.ph = await compressImage(ev.target.files[0]); draw(); } });
+    box.querySelector('#eqSend')?.addEventListener('click', async (ev) => {
+      const x = r.x.trim(); if (!x) return alert('어떻게 이상한지 골라 주세요.'); if (!r.lv) return alert('지금 써도 되는지 골라 주세요.');
+      const by = writerName(); if (by === null) return; ev.target.disabled = true;
+      try {
+        let photo = ''; if (r.ph) photo = (await addDoc(collection(db, 'equipImages'), { data: r.ph, uid: me.uid, at: serverTimestamp() })).id;
+        await loadEqOpen(true); const o = eqOpen.find((i) => i.eq === e.id); let id;
+        if (o) { id = o.id; const cur = (await getDoc(doc(db, 'equipIssues', id))).data();
+          await updateDoc(doc(db, 'equipIssues', id), { log: [...(cur.log || []), { ms: Date.now(), by, x: '추가 신고: ' + x }], lv: EQ_RANK.indexOf(r.lv) > EQ_RANK.indexOf(cur.lv) ? r.lv : cur.lv, step: cur.step === 2 ? 1 : cur.step, reports: num(cur.reports) + 1, lastUid: me.uid, ...(photo ? { photo } : {}) });
+        } else id = (await addDoc(collection(db, 'equipIssues'), { eq: e.id, eqName: e.name, cat: e.cat, small: e.cat === '소장비', dr: !!e.dr, lv: r.lv, step: 0, status: 'open', x, photo, reports: 1, uid: me.uid, byName: by, lastUid: me.uid, ms: Date.now(), at: serverTimestamp(), log: [{ ms: Date.now(), by, x: '고장 신고: ' + x }] })).id;
+        pushReq('equip', id); eqOpenAt = 0; hcache = null; toast('신고했어요'); go('equip');
+      } catch (err) { console.error(err); ev.target.disabled = false; eqFail(err); }
+    });
+  };
+  draw();
+}
+async function renderEquipList() {
+  let list; try { [list] = await Promise.all([loadEquip(), loadEqOpen()]); } catch (e) { return eqSetup(e); }
+  if (sub?.edit !== undefined && canEq()) return renderEqEdit(list);
+  if (sub?.id) return renderEqOne(list);
+  const act = list.filter((e) => !e.off), off = list.filter((e) => e.off), c = sub?.c || '전체';
+  const row = (e) => `<button class="eqRow" data-eqid="${e.id}"><span><b>${esc(e.name)}</b><small>${esc(e.cat)}${e.loc ? ' · ' + esc(e.loc) : ''}</small></span>${e.off ? '<span class="muted sm">폐기</span>' : eqTag(eqState(e.id))}</button>`;
+  const rows = (q = '') => { const l = act.filter((e) => (c === '전체' || e.cat === c) && (!q || `${e.name} ${e.loc || ''} ${e.cat}`.toLowerCase().includes(q.toLowerCase()))); return l.map(row).join('') || '<p class="muted">찾는 장비가 없어요.</p>'; };
+  shell(`<div class="row between"><h1>🧰 장비 대장</h1>${canEq() ? '<button class="primary" id="eqAdd">+ 장비 추가</button>' : ''}</div>
+    ${!act.length ? `<section class="card"><p>아직 등록된 장비가 없어요.</p>${canEq() ? `<button class="primary" id="eqSeed">기본 목록 ${EQ_START.length}개 넣기</button><p class="muted sm">알고 있는 장비로 만든 목록이에요. 넣은 뒤 이름·위치·개수를 고치면 돼요.</p>` : ''}</section>` : `
+    <input type="search" id="eqQ" placeholder="장비 이름이나 위치로 찾기" aria-label="장비 찾기">
+    <div class="chips eqBig">${['전체', ...eqCatsOf(act)].map((x) => `<button class="chip ${x === c ? 'on' : ''}" data-eqc="${esc(x)}">${esc(x)}</button>`).join('')}</div><div id="eqRows">${rows()}</div>`}
+    ${off.length && canEq() ? `<details class="mtog"><summary>폐기한 장비 ${off.length}개</summary>${off.map(row).join('')}</details>` : ''}`);
+  const bind = () => $app.querySelectorAll('.eqRow').forEach((b) => b.onclick = () => go('equiplist', { id: b.dataset.eqid })); bind();
+  document.getElementById('eqAdd')?.addEventListener('click', () => go('equiplist', { edit: null }));
+  $app.querySelectorAll('[data-eqc]').forEach((b) => b.onclick = () => go('equiplist', { c: b.dataset.eqc }));
+  document.getElementById('eqQ')?.addEventListener('input', (ev) => { document.getElementById('eqRows').innerHTML = rows(ev.target.value.trim()); bind(); });
+  document.getElementById('eqSeed')?.addEventListener('click', async (ev) => {
+    ev.target.disabled = true; ev.target.textContent = '넣는 중…';
+    // 번호를 정해 둔 문서라 두 번 눌러도 겹치지 않아요
+    try { await Promise.all(EQ_START.map(([name, cat, loc, chk, dr], i) => setDoc(doc(db, 'equip', 'start-' + i), { name, cat, loc, chk, dr: !!dr, ord: i * 10, at: serverTimestamp() }))); eqCache = null; toast('목록을 넣었어요'); render(); }
+    catch (err) { ev.target.disabled = false; eqFail(err); }
+  });
+}
+async function renderEqOne(list) {
+  const e = list.find((x) => x.id === sub.id); if (!e) return go('equiplist');
+  const s = await getDocs(query(collection(db, 'equipIssues'), where('eq', '==', e.id)));
+  const hist = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => num(b.ms) - num(a.ms)), cur = eqOpen.find((i) => i.eq === e.id), old = hist.filter((i) => i.status === 'done');
+  const yr = Date.now() - 365 * 86400000, yc = hist.filter((i) => num(i.ms) > yr);
+  const dl = [['분류', e.cat], ['위치', e.loc], ['담당', EQ_OWNER], ['A/S 업체', e.vendor], ['A/S 전화', e.tel], ['구입일', e.buy], ['보증 끝나는 날', e.warranty], ['다시 사용 승인', e.cat === '소장비' ? '돌아왔을 때 담당자가 확인' : e.dr ? '원장만' : '총괄실장 또는 원장'], ['메모', e.memo]];
+  shell(`<button class="ghost sm" id="eqBack">← 장비 대장</button><div class="row between"><h1>${esc(e.name)}</h1>${e.off ? '<span class="muted">폐기</span>' : eqTag(eqState(e.id))}</div>
+    <section class="card"><dl class="info eqInfo">${dl.filter(([k, v]) => v || !['메모'].includes(k)).map(([k, v]) => `<dt>${k}</dt><dd>${k === 'A/S 전화' && v ? `<a href="tel:${esc(v.replace(/[^0-9+]/g, ''))}">${esc(v)}</a>` : v ? esc(v) : '<span class="muted">아직 없음</span>'}</dd>`).join('')}</dl>
+      <div class="row">${e.off ? '' : '<button class="primary" id="eqRep">고장 신고</button>'}${canEq() ? '<button class="ghost" id="eqEd">✏️ 수정</button><button class="ghost" id="eqCp">같은 장비 더 넣기</button>' : ''}</div></section>
+    ${cur ? `<h2>지금 처리 중</h2>${eqCard(cur, e)}` : ''}
+    <h2>수리 기록</h2><section class="card">${hist.length ? `<p>최근 1년 고장 <b>${yc.length}번</b>, 수리비 <b>${won(yc.reduce((n, i) => n + num(i.cost), 0))}</b></p>${old.map((i) => `<details class="mtog"><summary>${eqTime(i.ms).split(' ')[0]} · ${esc(i.x)}${i.cost ? ' · ' + won(i.cost) : ''}</summary>${eqLogs(i.log)}</details>`).join('')}` : '<p class="muted">아직 고장 기록이 없어요.</p>'}</section>`);
+  document.getElementById('eqBack').onclick = () => go('equiplist');
+  document.getElementById('eqRep')?.addEventListener('click', () => go('equip', { new: 1, eq: e.id }));
+  document.getElementById('eqEd')?.addEventListener('click', () => go('equiplist', { edit: e.id }));
+  // 핸드피스처럼 같은 것이 여러 개일 때: 번호만 이어서 하나 더
+  document.getElementById('eqCp')?.addEventListener('click', async (ev) => {
+    const base = e.name.replace(/\s*\d+번$/, ''), ns = list.map((x) => x.name === base ? 1 : (x.name.startsWith(base + ' ') && /^\d+번$/.test(x.name.slice(base.length + 1)) ? parseInt(x.name.slice(base.length + 1)) : 0)), name = `${base} ${Math.max(...ns) + 1}번`;
+    ev.target.disabled = true;
+    try { await addDoc(collection(db, 'equip'), { name, cat: e.cat, loc: e.loc || '', chk: e.chk || [], dr: !!e.dr, vendor: e.vendor || '', tel: e.tel || '', ord: num(e.ord) + 1, at: serverTimestamp() }); await loadEquip(true); toast(`${name}을 넣었어요`); ev.target.disabled = false; list = eqCache.list; }
+    catch (err) { ev.target.disabled = false; eqFail(err); }
+  });
+  bindEq($app, cur ? [cur] : [], list, async () => { await loadEqOpen(true); render(); });
+}
+function renderEqEdit(list) {
+  const e = list.find((x) => x.id === sub.edit) || { cat: '소장비' }, isNew = !e.id;
+  const inp = (id, l, v, x = '') => `<label>${l}<input id="${id}" value="${esc(v || '')}" ${x}></label>`;
+  shell(`<h1>${isNew ? '장비 추가' : '장비 수정'}</h1><section class="card">${inp('qN', '이름', e.name, 'placeholder="예) 하이스피드 핸드피스 3번"')}
+    <label>분류<select id="qC">${EQ_CATS.concat(e.cat && !EQ_CATS.includes(e.cat) ? [e.cat] : []).map((c) => `<option ${c === e.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    ${inp('qL', '위치', e.loc)}${inp('qV', 'A/S 업체', e.vendor)}${inp('qT', 'A/S 전화', e.tel, 'inputmode="tel"')}
+    <div class="grid2">${inp('qB', '구입일', e.buy, 'type="date"')}${inp('qW', '보증 끝나는 날', e.warranty, 'type="date"')}</div>
+    <label>다시 쓰기 전에 확인할 것 <small class="muted">(한 줄에 하나씩)</small><textarea id="qK" rows="3">${esc((e.chk || []).join('\n'))}</textarea></label>
+    ${me.role === 'admin' ? `<label class="chk"><input type="checkbox" id="qD" ${e.dr ? 'checked' : ''}>다시 쓰기 전에 원장님만 승인해요</label>` : ''}
+    <label>메모<textarea id="qM" rows="2">${esc(e.memo || '')}</textarea></label>
+    <div class="row"><button class="primary" id="qSave">저장</button><button class="ghost" id="qNo">취소</button>${!isNew ? `<button class="ghost danger" id="qOff">${e.off ? '다시 쓰기' : '대장에서 빼기'}</button>` : ''}</div></section>`);
+  const back = () => go('equiplist', e.id ? { id: e.id } : null);
+  document.getElementById('qNo').onclick = back;
+  document.getElementById('qSave').onclick = async (ev) => {
+    const d = { name: val('qN'), cat: val('qC'), loc: val('qL'), vendor: val('qV'), tel: val('qT'), buy: val('qB'), warranty: val('qW'), chk: val('qK').split('\n').map((x) => x.trim()).filter(Boolean), memo: val('qM'), dr: document.getElementById('qD') ? document.getElementById('qD').checked : !!e.dr };
+    if (!d.name) return alert('장비 이름을 써 주세요.');
+    ev.target.disabled = true;
+    try { if (isNew) { const last = list.filter((x) => x.cat === d.cat).map((x) => num(x.ord)); await addDoc(collection(db, 'equip'), { ...d, ord: last.length ? Math.max(...last) + 1 : 9000, at: serverTimestamp() }); } else await updateDoc(doc(db, 'equip', e.id), d); eqCache = null; toast('저장했어요'); back(); }
+    catch (err) { ev.target.disabled = false; eqFail(err); }
+  };
+  document.getElementById('qOff')?.addEventListener('click', async () => {
+    if (!e.off && eqOpen.some((i) => i.eq === e.id)) return alert('처리 중인 고장이 있어요. 먼저 끝낸 뒤 빼 주세요.');
+    if (!e.off && !confirm(`${e.name}을(를) 장비 대장에서 뺄까요? 수리 기록은 남아요.`)) return;
+    try { await updateDoc(doc(db, 'equip', e.id), { off: !e.off }); eqCache = null; toast(e.off ? '다시 넣었어요' : '대장에서 뺐어요'); go('equiplist'); } catch (err) { eqFail(err); }
+  });
+}
+
 async function loadMe(user, rerender = true) {
   const d = await getDoc(doc(db, 'users', user.uid));
   if (!d.exists()) { await signOut(auth); return renderAuth('login', '직원 정보가 없어요. 관리자에게 문의해 주세요.'); }
@@ -8072,7 +8345,7 @@ async function syncDwMirror() {
   localStorage.setItem(key, '1');
 }
 // 알림을 눌러 이미 열린 포털로 들어올 때
-const HASH_KEY = { notice: 'notice', leave: 'work:all', offreq: 'work:offreq', docs: 'docs', get meet() { return canMeetAny() ? 'meet1' : 'mymeet'; }, ot: 'work:otall' };
+const HASH_KEY = { notice: 'notice', leave: 'work:all', offreq: 'work:offreq', docs: 'docs', get meet() { return canMeetAny() ? 'meet1' : 'mymeet'; }, ot: 'work:otall', equip: 'equip' };
 window.addEventListener('hashchange', () => { const hk = HASH_KEY[location.hash.slice(1)]; if (me && hk) { history.replaceState(null, '', location.pathname); goKey(hk); } });
 
 applyTheme();

@@ -16,6 +16,11 @@ const REQ = {
     body: (x) => `${x.name || ''} · ${String(x.month || '').slice(5).replace(/^0/, '')}월 ${Object.keys(x.days || {}).filter((d) => x.days[d] === '대기').sort((a, b) => a - b).join(', ')}일 승인 대기` },
   doc: { col: 'docReqs', to: ['admin'], hash: 'docs', title: '📨 서류 발급 신청', waiting: (x) => x.status === '신청', key: () => 'new',
     body: (x) => `${x.name || ''} · ${x.type || ''}${x.needDate ? ' (' + x.needDate + '까지)' : ''}` },
+  // 고장 신고 → 총괄실장(급한 건은 원장도) · 수리 완료 → 사용 승인할 사람
+  equip: { col: 'equipIssues', who: (x) => x.lastUid, hash: 'equip', waiting: (x) => x.status === 'open' && x.step !== 1,
+    to: (x) => (x.step === 2 ? (x.dr ? ['admin', 'doctor'] : ['admin', 'chief']) : x.lv === 'urgent' ? ['admin', 'doctor', 'chief'] : ['chief']),
+    title: (x) => (x.step === 2 ? '🔧 사용 승인 요청' : x.lv === 'urgent' ? '🚨 긴급 고장 신고' : '🔧 고장 신고'),
+    key: (x) => x.step + '-' + (x.log || []).length, body: (x) => `${x.eqName || ''} · ${x.step === 2 ? '수리 완료, 확인해 주세요' : String(x.x || '').slice(0, 60)}` },
   ot: { col: 'overtime', to: ['admin', 'chief'], hash: 'ot', title: '⏱️ 오버타임 신청', waiting: (x) => x.status === '대기', key: () => 'new',
     body: (x) => `${x.name || ''} · ${x.date || ''} ${x.kind === 'early' ? '조기퇴근 사용' : '초과근무'} ${Math.floor((x.min || 0) / 60) ? Math.floor(x.min / 60) + '시간 ' : ''}${(x.min || 0) % 60 ? (x.min % 60) + '분' : ''}` },
 };
@@ -69,11 +74,11 @@ functions.http('notify', async (req, res) => {
       if (typeof id !== 'string' || !id || id.includes('/')) return res.status(400).json({ error: 'bad id' });
       const ref = db.doc(R.col + '/' + id);
       const x = (await ref.get()).data();
-      if (!x || x.uid !== u.uid || !R.waiting(x)) return res.json({ sent: 0, skip: true });
+      if (!x || (R.who ? R.who(x) : x.uid) !== u.uid || !R.waiting(x)) return res.json({ sent: 0, skip: true });
       const key = R.key(x);
       if (x.pushedKey === key && (!R.every || Date.now() - (x.pushedAt?.toMillis?.() || 0) < R.every)) return res.json({ sent: 0, already: true });
       await ref.update({ pushedKey: key, pushedAt: admin.firestore.FieldValue.serverTimestamp() });
-      title = R.title; body = R.body(x, me); link = PORTAL + '#' + R.hash; tag = kind + '_' + id; toRoles = R.to;
+      title = typeof R.title === 'function' ? R.title(x) : R.title; body = R.body(x, me); link = PORTAL + '#' + R.hash; tag = kind + '_' + id; toRoles = typeof R.to === 'function' ? R.to(x) : R.to;
     } else if (test) { title = '🔔 알림 시험'; body = '포털 알림이 잘 도착했어요.'; tag = 'test'; }
     else if (kind === 'notice' && typeof id === 'string' && id) {
       const ref = db.doc('notices/' + id);

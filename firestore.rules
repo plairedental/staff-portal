@@ -318,6 +318,42 @@ service cloud.firestore {
         || (staffOnly() && request.resource.data.uid == request.auth.uid && id == request.resource.data.month + '__' + request.auth.uid
             && !('locked' in request.resource.data) && (resource == null || !('locked' in resource.data)));
     }
+    // 장비 대장: 모두 보기, 관리자·총괄실장 편집. '원장만 승인' 표시는 관리자만 바꿔요 (총괄실장은 새로 넣을 때만 정할 수 있어요)
+    match /equip/{id} {
+      allow read: if active();
+      allow create: if hasRole(['admin', 'chief']);
+      allow update: if isAdmin() || (hasRole(['chief']) && request.resource.data.get('dr', false) == resource.data.get('dr', false)
+        && request.resource.data.cat == resource.data.cat || hasRole(['chief']) && resource.data.get('dr', false) == false);
+      allow delete: if isAdmin();
+    }
+    // 고장·수리: 모두 보기·신고. 접수와 수리 기록은 관리자·총괄실장, 원장 승인 장비는 원장만 사용 승인
+    function lvRank(l) { return l == 'urgent' ? 2 : (l == 'stop' ? 1 : 0); }
+    match /equipIssues/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.uid == request.auth.uid && request.resource.data.step == 0 && request.resource.data.status == 'open'
+        && request.resource.data.lv in ['warn', 'stop', 'urgent']
+        && request.resource.data.dr == get(/databases/$(database)/documents/equip/$(request.resource.data.eq)).data.get('dr', false)
+        && request.resource.data.small == (get(/databases/$(database)/documents/equip/$(request.resource.data.eq)).data.cat == '소장비');
+      allow update: if isAdmin()
+        // 총괄실장: 장비·급한 정도는 못 바꾸고, 원장 승인 장비의 마지막 승인은 못 해요
+        || (hasRole(['chief']) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['eq', 'dr', 'small', 'lv', 'uid'])
+            && !(resource.data.dr == true && resource.data.lv != 'warn' && resource.data.small != true && (request.resource.data.step == 3 || resource.data.step == 2
+              || (request.resource.data.status != 'open' && request.resource.data.get('scrap', false) != true))))
+        // 원장: 수리가 끝난 것을 승인하거나 되돌리기
+        || (hasRole(['doctor']) && resource.data.step == 2 && request.resource.data.step in [1, 3]
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['step', 'status', 'log', 'lastUid', 'doneMs', 'due']))
+        // 누구나: 이미 신고된 장비에 추가 신고 (급한 정도는 올리기만)
+        || (active() && resource.data.status == 'open' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['log', 'lv', 'step', 'reports', 'lastUid', 'photo'])
+            && request.resource.data.log.size() == resource.data.log.size() + 1
+            && lvRank(request.resource.data.lv) >= lvRank(resource.data.lv)
+            && request.resource.data.step == (resource.data.step == 2 ? 1 : resource.data.step));
+      allow delete: if isAdmin();
+    }
+    match /equipImages/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.uid == request.auth.uid;
+      allow delete: if hasRole(['admin', 'chief']);
+    }
     // 식사(도시락) 주문: 모두 보기. 직원은 주문 완료 전까지 고칠 수 있고, 주문 완료·명단은 원장·총괄실장·공용 PC(데스크)
     match /meals/{id} {
       allow read: if active();
