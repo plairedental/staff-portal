@@ -1478,3 +1478,15 @@ details.eqNext > summary em { font-style: normal; background: var(--c); color: #
 /* 새로 넣은 곳 */
 section.fnew { border-left: 6px solid #f0b429; background: #fffaeb; border-radius: 0 10px 10px 0; padding: .7rem 1rem; margin: 1.1rem 0; transition: box-shadow .3s; } section.fnew.flash { box-shadow: 0 0 0 4px #f6d488; } .fnewH { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; font-size: .85rem; font-weight: 700; color: #7a5a1e; margin-bottom: .4rem; }
 .fnewBar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; background: #fff5dc; border: 1px solid #f6d488; border-radius: 10px; padding: .6rem .9rem; margin: .6rem 0; } .fnewP { border-top: 1px solid var(--line); padding: .7rem 0; } .fnewP small { margin-left: .4rem; } .nDot { font-style: normal; font-size: .75rem; } .fnInto { background: #e7f5ec; border-radius: 8px; padding: .4rem .7rem; margin: .6rem 0 0; }
+
+/* 편집기: 모양 넣기 */
+.etb .shPt { background: #fff; } .etb .mtag { display: inline-block; font-size: .8rem; font-weight: 700; border-radius: 5px; padding: .05em .45em; } .etb .mtag.only { background: #7c5cc4; color: #fff; } .etb .mtag.cm { background: #eef0f0; color: #6b7676; }
+.etb #shpB { background: #f3effc; border-color: #b9a6e6; font-weight: 700; } .etb #shpB[aria-expanded="true"] { background: #7c5cc4; color: #fff; }
+.shp { flex-basis: 100%; border-top: 1px solid var(--line); padding: .6rem .2rem .2rem; margin-top: .2rem; max-height: 55vh; overflow: auto; }
+.shp[hidden] { display: none; }
+.shpG { display: flex; gap: .6rem; align-items: baseline; margin-bottom: .5rem; } .shpT { flex: 0 0 5.2rem; font-size: .8rem; color: var(--muted); }
+.shpL.mdoc { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0; margin: 0; max-width: none; background: none; border: 0; box-shadow: none; }
+.etb .shpL button { padding: .45rem .7rem; font-weight: 600; } .shp p { margin: .3rem 0 .5rem; line-height: 1.55; }
+.etb .sh-learn { background: #e4effa; } .etb .sh-must { background: #f3effc; border-left: 5px solid #7c5cc4; } .etb .sh-say { background: #e7f5ec; } .etb .sh-stop { background: #fff; border: 2px solid #e5484d; } .etb .sh-dont { background: #fdf6e3; border: 2px solid #f0a33a; } .etb .sh-chart { background: #f6f7f5; border: 1.5px dashed #9aa6a6; } .etb .sh-lv2 { border-left: 4px solid #3b82c4; } .etb .sh-lv3 { border-left: 4px solid #8b5cc4; }
+@media (max-width: 640px) { .shpG { flex-direction: column; gap: .25rem; } .shpT { flex-basis: auto; } .shp { max-height: 45vh; } }
+@media (max-width: 640px) { #ms { width: 100%; min-width: 0; } label:has(> #ms) { min-width: 0; } *:has(> #ms) { min-width: 0; } }

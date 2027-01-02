@@ -4386,8 +4386,23 @@ function cleanHtml(html) {
   d.querySelectorAll('*').forEach((el) => [...el.attributes].forEach((a) => {
     if (/^on/i.test(a.name) || (/^(href|src)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
   }));
-  normSteps(d.body.firstChild);
+  normSteps(d.body.firstChild); normTags(d.body.firstChild);
   return d.body.firstChild.innerHTML;
+}
+// 복사해서 붙여넣으면 ★ 포인트 · 덴트웹 버튼 같은 표시가 색만 남고 모양이 풀려요 → 원래 모양으로 되돌려요
+const TAGBG = { 'rgb(124, 92, 196)': 'mtag only', 'rgb(238, 240, 240)': 'mtag cm', 'rgb(31, 111, 209)': 'dwb' };
+function normTags(root) {
+  const bare = (n) => n.textContent.replace(/[\s\u00a0]+/g, '');
+  for (const sp of [...root.querySelectorAll('span[style]')]) {
+    const cls = TAGBG[sp.style.backgroundColor]; const t = sp.textContent.replace(/\u00a0/g, ' ').trim();
+    if (!cls || !root.contains(sp) || !t || t.length > 40 || sp.querySelector('img') || (cls === 'mtag cm' && t !== '공통')) continue;
+    let top = sp;
+    while (top.parentNode !== root && /^(SPAN|B|STRONG|FONT)$/.test(top.parentNode.tagName) && !top.parentNode.className && bare(top.parentNode) === bare(sp)) top = top.parentNode;
+    const n = root.ownerDocument.createElement('span'); n.className = cls; n.textContent = t;
+    top.replaceWith(n); const nx = n.nextSibling;
+    if (nx?.nodeType === 3) nx.textContent = nx.textContent.replace(/^[\s\u00a0]{2,}/, ' ');
+    if (cls !== 'dwb' && nx && !/^[\s\u00a0]/.test(nx.textContent)) n.after(' ');
+  }
 }
 // 예전 '번호 단계'(<div class="step"><span class="sn">01</span><div>내용</div></div>)를
 // 번호 목록(<ol class="steps"><li>내용</li></ol>)으로 바꿔요. 이어 붙은 단계는 한 목록으로 묶고, 번호는 저절로 매겨져요
@@ -4728,9 +4743,42 @@ function bindSpots(root) {
 }
 
 // ---------- 편집기 ----------
+// 매뉴얼에서 쓰는 모양들. h: 넣을 내용(첫 번째 <i data-ph>를 골라 둬서 바로 고쳐 쓸 수 있어요)
+const ph = (t) => `<span data-ph>${t}</span>`;
+const SHAPES = [
+  ['글자 앞 표시', 'tag', [
+    ['point', '★ 포인트', '<span class="mtag only">★ 포인트</span>'],
+    ['common', '공통', '<span class="mtag cm">공통</span>'],
+    ['dwb', '덴트웹 버튼', '<span class="dwb">덴트웹 버튼</span>'],
+  ]],
+  ['상자', 'block', [
+    ['learn', '이 페이지에서 익힐 것', `<div class="box info"><p><b>이 페이지에서 익힐 것</b></p><p>${ph('내용을 쓰세요')}</p></div>`],
+    ['must', '🎯 꼭 챙길 것', `<div class="box diff"><p><b>🎯 이 진료에서 꼭 챙길 것</b></p><ol><li>${ph('챙길 것')}<br><span class="why">왜? 이유를 쓰세요</span></li></ol></div>`],
+    ['say', '💬 이렇게 말해요', `<div class="box tip"><p><b>💬 이렇게 말해요</b></p><p>“${ph('환자분께 드릴 말')}”</p></div>`],
+    ['stop', '🚨 바로 말씀드려요', `<div class="box alert"><p><b>🚨 멈추고 바로 말씀드려요</b></p><p>${ph('이런 일이 있을 때')}</p></div>`],
+    ['dont', '🚫 이렇게 하지 않아요', `<div class="box warn"><p><b>🚫 이렇게 하지 않아요</b></p><ul><li>${ph('내용을 쓰세요')}</li></ul></div>`],
+    ['chart', '🗂 덴트웹 차팅', `<div class="box chart"><p><b>🗂 덴트웹 차팅</b></p><ol class="dw"><li><span class="dwb">${ph('버튼 이름')}</span></li><li><b>진료메모</b> — 버튼에 없는 것만: <span class="cx">적을 내용</span></li></ol></div>`],
+  ]],
+  ['접는 글', 'block', [
+    ['lv2', '🔵 진료의 이해', `<details class="mtog lv2" open><summary>🔵 진료의 이해 — 왜 그렇게 하나요?</summary><ul><li>${ph('내용을 쓰세요')}</li></ul></details>`],
+    ['lv3', '🟣 숙련자', `<details class="mtog lv3" open><summary>🟣 숙련자 — 어떻게 더 잘할까요?</summary><ul><li>${ph('내용을 쓰세요')}</li></ul></details>`],
+  ]],
+  ['사진 칸', 'block', [
+    ['okno', '✅ ❌ 비교', `<div class="pcs n2 fit"><div class="pcd ok"><p>${ph('여기에 사진')}</p><b>✅ 이렇게 해요</b><p>설명</p></div><div class="pcd no"><p>여기에 사진</p><b>❌ 이러면 안 돼요</b><p>설명</p></div></div>`],
+    ['pic3', '사진 3칸 순서', `<div class="pcs n3 fit">${['①', '②', '③'].map((n, i) => `<div class="pcd"><p>${i ? '여기에 사진' : ph('여기에 사진')}</p><b>${n} 제목</b><p>설명</p></div>`).join('')}</div>`],
+  ]],
+];
+const SHAPE = Object.fromEntries(SHAPES.flatMap(([, kind, a]) => a.map(([k, , h]) => [k, { kind, h }])));
+function shapePanel() {
+  return `<div class="shp" id="shp" hidden>${SHAPES.map(([t, kind, a]) => `<div class="shpG"><span class="shpT">${t}</span><div class="shpL mdoc">${a.map(([k, l, h]) => kind === 'tag' ? `<button type="button" data-x="sh:${k}">${h}</button>` : `<button type="button" data-x="sh:${k}" class="sh-${k}">${l}</button>`).join('')}</div></div>`).join('')}
+    <p class="sm muted">상자 · 접는 글 · 사진 칸은 커서가 있는 글 <b>바로 아래</b>에 들어가요. ★ 포인트와 공통은 <b>그 줄 맨 앞</b>에 붙고, 한 번 더 누르면 없어져요. 덴트웹 버튼은 글자를 <b>고른 뒤</b> 누르세요.</p>
+    <button type="button" class="ghost sm" data-x="shdel">🗑️ 커서가 있는 모양 지우기</button></div>`;
+}
 const EFONTS = [['', '글꼴'], ...Object.values(FONTS).map((f) => [f.family, f.label]), ['"Nanum Myeongjo", serif', '명조']];
 function editorToolbar() {
   return `<div class="etb" id="etb">
+    <button data-x="sh:point" class="shPt" title="커서가 있는 줄 맨 앞에 ★ 포인트 붙이기 · 한 번 더 누르면 없어져요"><span class="mtag only">★ 포인트</span></button><button data-x="shapes" id="shpB" class="bx" title="매뉴얼에서 쓰는 상자 · 표시 · 접는 글 · 사진 칸 넣기" aria-expanded="false">✨ 모양 넣기</button>
+    <span class="sep"></span>
     <select data-cmd="formatBlock" title="문단"><option value="">문단</option><option value="p">본문</option><option value="h2">큰 제목</option><option value="h3">작은 제목</option></select>
     <select data-cmd="fontName" title="글꼴">${EFONTS.map(([v, l]) => `<option value='${v}'>${l}</option>`).join('')}</select>
     <select data-cmd="fontSize" title="글자 크기"><option value="">크기</option><option value="2">작게</option><option value="3">보통</option><option value="4">크게</option><option value="5">아주 크게</option></select>
@@ -4754,6 +4802,7 @@ function editorToolbar() {
     <button data-x="table" title="표 넣기">표</button><button data-x="hr" title="구분선">구분선</button>
     <span class="sep"></span>
     <button data-cmd="removeFormat" title="서식 지우기">서식 지우기</button><button data-cmd="undo" title="되돌리기">↶</button><button data-cmd="redo" title="다시">↷</button>
+    ${shapePanel()}
   </div>`;
 }
 function compressImage(file) {
@@ -4912,6 +4961,46 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
   const blockOf = (n) => { while (n && n !== ed && !(n.nodeType === 1 && /^(P|H2|H3|H4|UL|OL|DIV|TABLE|FIGURE|BLOCKQUOTE)$/.test(n.tagName) && n.parentNode === ed || (n.parentNode?.classList?.contains('box') && n.nodeType === 1))) n = n.parentNode; return n === ed ? null : n; };
   const topBlock = (n) => { while (n && n.parentNode !== ed) n = n.parentNode; return n; };
   const insertHTML = (h) => { restore(); document.execCommand('insertHTML', false, h); keep(); };
+  const elAt = () => { const n = getSelection().anchorNode; const e = n && (n.nodeType === 1 ? n : n.parentNode); return e && ed.contains(e) ? e : null; };
+  const pick = (el) => { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); keep(); };
+  const tagLine = (cls, html) => {   // 줄 맨 앞에 표시 붙이기 · 다시 누르면 떼기
+    const at = elAt(); let ln = at?.closest('li,p,h2,h3,h4,td,th,summary,figcaption'); if (ln && !ed.contains(ln)) ln = null;
+    if (!ln) { insertHTML(`<p>${html}&nbsp;</p>`); return; }
+    const first = ln.querySelector(':scope > .mtag, :scope > b:first-child > .mtag, :scope > p:first-child > .mtag');
+    if (first && first.className === cls) { const nx = first.nextSibling; if (nx?.nodeType === 3) nx.textContent = nx.textContent.replace(/^[\s\u00a0]+/, ''); first.remove(); return; }
+    if (first) first.remove();
+    const host = ln.firstElementChild?.tagName === 'P' && ln.firstChild === ln.firstElementChild ? ln.firstElementChild : ln;
+    if (host.childNodes.length === 1 && host.firstChild.nodeName === 'BR') host.firstChild.remove();
+    const empty = !host.textContent.trim();
+    host.insertAdjacentHTML('afterbegin', html + (empty ? '&nbsp;' : ' '));
+    if (empty) { const r = document.createRange(); r.setStart(host.childNodes[1], 1); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    keep();
+  };
+  const putShape = (k) => {
+    const { kind, h } = SHAPE[k];
+    if (k === 'dwb') {
+      const at = elAt(); const d = at?.closest('.dwb'); if (d) { d.replaceWith(...d.childNodes); return changed(); }
+      const t = getSelection().toString().trim(); if (!t || t.length > 40 || /\n/.test(t)) { alert('버튼 모양으로 바꿀 글자를 먼저 끌어서 골라 주세요. (한 줄, 40자까지)'); return; }
+      insertHTML(`<span class="dwb">${esc(t)}</span>&nbsp;`); return changed();
+    }
+    if (kind === 'tag') { tagLine(k === 'point' ? 'mtag only' : 'mtag cm', h); return changed(); }
+    // 커서가 있는 덩어리 바로 아래에. 상자·사진 칸·표·목록 안에서 눌러도 그 바깥 아래에 들어가요
+    let b = elAt(); while (b && b !== ed && b.parentNode !== ed && !b.parentNode.matches('section.fnew, details')) b = b.parentNode;
+    const box = document.createElement('div'); box.innerHTML = h; const n = box.firstElementChild;
+    if (!b || b === ed) ed.append(n); else if (b.tagName === 'P' && !b.textContent.trim() && !b.querySelector('img')) b.replaceWith(n); else b.after(n);
+    if (!n.nextElementSibling) n.after(Object.assign(document.createElement('p'), { innerHTML: '<br>' }));
+    const t = n.querySelector('[data-ph]'); const host = t.parentNode; const txt = document.createTextNode(t.textContent); t.replaceWith(txt);
+    ed.focus({ preventScroll: true }); const r = document.createRange(); r.selectNode(txt); const s = getSelection(); s.removeAllRanges(); s.addRange(r); keep();
+    host.scrollIntoView({ block: 'center', behavior: 'smooth' }); changed();
+  };
+  const fixCards = () => ed.querySelectorAll('.pcd img').forEach((i) => {   // 사진 칸에 넣은 사진은 칸에 꽉 차게, 맨 위로
+    i.style.width = ''; if (!i.getAttribute('style')) i.removeAttribute('style');
+    const c = i.closest('.pcd'); if (i.parentNode !== c) c.prepend(i);
+    for (const x of [...c.children]) { if (x.tagName === 'B') break; if (x !== i && !x.querySelector('img') && /^(여기에 사진)?$/.test(x.textContent.replace(/\u00a0/g, ' ').trim())) x.remove(); }
+  });
+  ed._fixCards = fixCards;
+  const shpB = document.getElementById('shpB'), shp = document.getElementById('shp');
+  const shpOpen = (on) => { shp.hidden = !on; shpB.setAttribute('aria-expanded', String(on)); if (on && innerWidth < 640) shp.scrollIntoView({ block: 'center' }); };
   document.querySelectorAll('#etb [data-cmd]').forEach((el) => {
     const run = () => {
       restore();
@@ -4926,11 +5015,18 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
   document.querySelectorAll('#etb [data-x]').forEach((el) => {
     const x = el.dataset.x;
     const run = () => {
+      if (x === 'shapes') { shpOpen(shp.hidden); return; }
       if (x === 'imgsize') { if (lastImg && el.value) lastImg.style.width = el.value; el.value = ''; return; }
       restore();
       const sel = getSelection();
       const node = sel.anchorNode;
-      if (x === 'check') {
+      if (x.startsWith('sh:')) { putShape(x.slice(3)); if (el.closest('#shp')) shpOpen(false); }
+      else if (x === 'shdel') {
+        const b = elAt()?.closest('.box, details.mtog, .pcs, section.fnew .box');
+        if (!b || !ed.contains(b)) { alert('지울 상자나 사진 칸 안을 먼저 한 번 눌러 주세요.'); return; }
+        if (!window.confirm(`이 모양을 안의 내용까지 모두 지울까요?\n\n“${b.textContent.trim().slice(0, 40)}…”`)) return;
+        const p2 = Object.assign(document.createElement('p'), { innerHTML: '<br>' }); b.replaceWith(p2); putCaret(p2); changed(); shpOpen(false);
+      } else if (x === 'check') {
         const ul = node && (node.nodeType === 1 ? node : node.parentNode).closest?.('ul');
         if (ul && ed.contains(ul)) ul.classList.toggle('check');
         else insertHTML('<ul class="check"><li>할 일</li></ul><p><br></p>');
@@ -5026,9 +5122,9 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     if (fs.length && !hasHtmlImg) {
       e.preventDefault(); keep(); toast('사진을 줄이는 중…');
       for (const f of fs) { const { id, data } = await addImg(f); insertHTML(`<img data-img="${id}" src="${data}" alt="" style="width:40%">&nbsp;`); }
-      changed(); return;
+      fixCards(); changed(); return;
     }
-    setTimeout(adoptPasted, 50);
+    setTimeout(() => { normTags(ed); adoptPasted(); }, 50);
   });
   ed.addEventListener('drop', async (e) => {
     const fs = imgFiles(e.dataTransfer); if (!fs.length) { setTimeout(adoptPasted, 50); return; }
@@ -5036,7 +5132,7 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     const pos = document.caretRangeFromPoint?.(e.clientX, e.clientY); if (pos) { const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(pos); keep(); }
     toast('사진을 줄이는 중…');
     for (const f of fs) { const { id, data } = await addImg(f); insertHTML(`<img data-img="${id}" src="${data}" alt="" style="width:40%">&nbsp;`); }
-    changed();
+    fixCards(); changed();
   });
   // 사진을 누르면 오른쪽 아래 모서리에 손잡이가 생겨요 — 끌어서 크기 조절
   const ih = document.createElement('div'); ih.className = 'imgH'; ih.title = '끌어서 크기 조절'; ih.style.display = 'none'; document.body.appendChild(ih);
@@ -5072,7 +5168,7 @@ function bindEditor(ed, newImgs, imgPrefix = 'img-') {
     const id = imgPrefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     newImgs[id] = data; mimg[id] = data;
     insertHTML(`<figure><img data-img="${id}" src="${data}" alt="" style="width:55%"><figcaption></figcaption></figure><p><br></p>`);
-    e.target.value = '';
+    fixCards(); e.target.value = '';
   };
   void blockOf;
 }
