@@ -7868,7 +7868,7 @@ function taskCard(t, staff, done = false) {
     <div class="row between"><div><span class="tcat">${esc(t.cat || '업무')}</span> <span class="muted sm">${nDate(t.at)} · ${esc(t.byName || '')} → <b>${esc(toLabel(t))}</b></span></div>
       ${!done && needMe(t) ? '<span class="newDot">내 확인</span>' : done ? `<span class="muted sm">${nDate(t.doneAt)} 완료</span>` : ''}</div>
     <div class="nBody">${linkify(t.text || '')}</div>
-    <div class="row between nFoot"><details class="mtog tProg"><summary>${all ? '확인' : '완료'} ${ok.length}/${tg.length}명</summary>
+    <div class="row between nFoot"><details class="mtog ackD"><summary>${!done && !all && no.length && no.length <= 3 ? `⏳ ${no.map((u) => esc(nm(u))).join(', ')} 님 완료 기다리는 중` : `${all ? '확인' : '완료'} ${ok.length}/${tg.length}명`}</summary>
       <p class="sm">${no.length ? `<b>${all ? '아직 확인 안 함' : '아직 안 함'}</b> ${no.map((u) => esc(nm(u))).join(', ')}<br>` : ''}${ok.length ? `<span class="muted"><b>${all ? '확인' : '완료'}</b> ${ok.map((u) => esc(nm(u))).join(', ')}</span>` : ''}</p></details>
       <div class="row">${btns.join('')}</div></div></section>`;
 }
@@ -7912,9 +7912,8 @@ async function renderLog() {
       ${staff.length ? '' : '<p class="muted sm">직원 이름 목록이 아직 없어요. 원장님이 한 번 접속하면 채워져요.</p>'}
       ${wr}
       <div class="row"><button class="primary" id="tSave">${editing.id ? '저장' : '올리기'}</button><button class="ghost" id="tCancel">취소</button></div></section>` : ''}
-    <div class="chips">${[['all', `전체 ${list.length}`], ['mine', `내가 할 일 ${taskMine}`], ['by', '내가 올린 것']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-tf="${k}">${l}</button>`).join('')}</div>
-    ${shown.length ? shown.map((t) => taskCard(t, staff)).join('') : '<section class="card"><p class="muted">진행 중인 업무가 없어요 👍</p></section>'}
-    ${me.role === 'admin' ? `<details class="mtog"><summary>구글 시트 업무일지 가져오기</summary><p class="sm muted">Claude가 만들어 준 가져오기 파일(.json)을 고르세요. 같은 내용은 두 번 들어가지 않아요.</p><input type="file" id="tImp" accept=".json"></details>` : ''}`);
+    <div class="chips logF">${[['all', `전체 ${list.length}`], ['mine', `내가 할 일 ${taskMine}`], ['by', '내가 올린 것']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-tf="${k}">${l}</button>`).join('')}</div>
+    ${shown.length ? shown.map((t) => taskCard(t, staff)).join('') : '<section class="card"><p class="muted">진행 중인 업무가 없어요 👍</p></section>'}`);
   $app.querySelectorAll('[data-tf]').forEach((b) => b.onclick = () => go('log', { f: b.dataset.tf }));
   bindLogTabs();
   document.getElementById('tCancel')?.addEventListener('click', () => go('log'));
@@ -7934,7 +7933,6 @@ async function renderLog() {
       toast(editing.id ? '저장했어요' : '업무를 올렸어요'); hcache = null; go('log', { fresh: 1 });
     } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)); }
   });
-  document.getElementById('tImp')?.addEventListener('change', async (e) => { const file = e.target.files[0]; if (file) await importBoard(JSON.parse(await file.text())); });
   bindTasks(list, (id) => go('log', { fresh: 1, f, open: id }));
   if (sub?.open) document.getElementById('t_' + sub.open)?.scrollIntoView({ block: 'start' });
 }
@@ -7946,26 +7944,6 @@ async function renderLogDone() {
   bindLogTabs();
   bindTasks(list, () => go('log', { done: 1 }));
 }
-// 구글 시트 업무일지 가져오기 (한 번만 쓰는 기능): 이름을 직원 명부와 맞춰 uid로 바꿔요
-async function importBoard(d) {
-  if (me.role !== 'admin' || d?.type !== 'plaire-board-import') return alert('가져오기 파일이 아니에요.');
-  const people = await loadPeople(); const uidOf = (n) => people.find((p) => p.name === n)?.uid;
-  const [{ list: nl }, { list: tl }] = await Promise.all([loadNotices(true), loadTasks(true)]);
-  let n = 0, t = 0;
-  for (const x of d.notices || []) {
-    if (nl.some((y) => y.body === x.body)) continue;
-    await addDoc(collection(db, 'notices'), { title: x.title, body: x.body, pin: false, imp: false, at: new Date(x.at), by: uidOf(x.byName) || me.uid, byName: x.byName || me.name }); n++;
-  }
-  for (const x of d.tasks || []) {
-    if (tl.some((y) => y.text === x.text)) continue;
-    const all = x.to === 'all'; const to = all ? 'all' : x.to.map(uidOf).filter(Boolean);
-    const targets = all ? [] : to;
-    const checks = {}; (x.checks || []).forEach((nm) => { const u = uidOf(nm); if (u && (all || targets.includes(u))) checks[u] = new Date(); });
-    await addDoc(collection(db, 'tasks'), { cat: x.cat || '업무관련', text: x.text, to, toNames: all ? [] : x.to, targets, checks, status: '진행중', by: uidOf(x.byName) || '', byName: x.byName || '', at: new Date(x.at) }); t++;
-  }
-  toast(`공지 ${n}건, 업무 ${t}건을 가져왔어요`); tcache = null; ncache = null; hcache = null; go('log', { fresh: 1 });
-}
-
 // ---------- 반복 업무 ----------
 // routines/{id}: title, freq(daily/weekly/monthly), dows[0~6](매주), dom(1~31 또는 'last', 매월), who(담당 글자), by
 // routineDone/{YYYY-MM-DD}: { <업무id>: { name, at } } — 그날 누가 했는지
