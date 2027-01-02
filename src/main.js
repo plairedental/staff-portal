@@ -1047,6 +1047,14 @@ async function linkRoster(r, p) {
     ['payIn', 'workPct', 'crossDays', 'doctorRates', 'doctorRatios', 'rows'].forEach((k) => { if (x[k] && r.uid in x[k]) { const o = { ...x[k] }; o[p.uid] = o[r.uid]; delete o[r.uid]; up[k] = o; } });
     if (Object.keys(up).length) await updateDoc(doc(db, 'incentive', d.id), up);
   }
+  // 업무일지 담당자도 새 계정으로 (안 바꾸면 본인 화면에 '완료했어요'가 안 나와요)
+  for (const d of (await getDocs(collection(db, 'tasks'))).docs) {
+    const x = d.data(), sw = (a) => a.map((u) => (u === r.uid ? p.uid : u)), up = {};
+    if ((x.targets || []).includes(r.uid)) up.targets = sw(x.targets);
+    if (Array.isArray(x.to) && x.to.includes(r.uid)) up.to = sw(x.to);
+    if (x.checks && r.uid in x.checks) { up.checks = { ...x.checks, [p.uid]: x.checks[r.uid] }; delete up.checks[r.uid]; }
+    if (Object.keys(up).length) await updateDoc(d.ref, up);
+  }
   const pvr = await getDoc(doc(db, 'privInfo', r.uid));
   if (pvr.exists()) { await setDoc(doc(db, 'privInfo', p.uid), pvr.data()); await deleteDoc(doc(db, 'privInfo', r.uid)); }
   const sch = await getDocs(collection(db, 'schedules'));
@@ -7858,7 +7866,7 @@ async function loadTasks(force = false) {
 }
 const canTaskEdit = (t) => ['admin', 'chief', 'common'].includes(me.role) || t.by === me.uid;
 function taskCard(t, staff, done = false) {
-  const nm = (u) => staff.find((s) => s.uid === u)?.name || t.names?.[u] || '?';
+  const nm = (u) => staff.find((s) => s.uid === u)?.name || t.names?.[u] || (Array.isArray(t.to) ? t.toNames?.[t.to.indexOf(u)] : '') || '?';
   const tg = t.to === 'all' ? staff.map((s) => s.uid) : (t.targets || []); const ok = tg.filter((u) => t.checks?.[u]); const no = tg.filter((u) => !t.checks?.[u]);
   const all = t.to === 'all'; const mine = tg.includes(me.uid) && !isCommon();
   const btns = [];
