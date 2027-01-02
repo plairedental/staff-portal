@@ -289,85 +289,104 @@ function renderWaiting() {
 
 // ---------- 화면 틀: 상단 카테고리 + 좌측 메뉴 ----------
 // 메뉴 항목: [키, 이름, 아이콘, 설명, 보이는 조건]
+// 큰 메뉴 순서: 병원(함께 보는 것) · 매뉴얼 · 관리(승인·직원·경영) · 마이(내 것, 늘 마지막). 묶음(groups)은 [제목, 메뉴들]
 function categories() {
-  const f = (items) => (items || []).filter((i) => !i[4] || i[4]());
+  const isAdmin = () => me.role === 'admin';
+  const ok = (i) => (!i[4] || i[4]()) && (!isCommon() || !PERSONAL.includes(i[0])) && !(isPart(me) && PART_HIDE.includes(i[0]));
   return [
-    { key: 'board', label: '알림판', icon: '📌', items: [
-      ['notice', '공지사항', '📢', '원내 공지를 보고 확인 버튼을 눌러요.'],
-      ['log', '업무일지', '📋', '업무 요청·지시를 올리고 확인·완료를 눌러요.'],
-      ['routine', '반복 업무', '🔁', '매일·매주·매월 하는 일을 정하고 체크해요.'],
-      ['lab', '원내 기공', '🦷', '원내 기공 작업을 올리고 완료를 표시해요.'],
-      ['meal', '식사 주문', '🍱', '다음 주 점심 도시락(밥·샐러드)을 고르고 모두의 주문을 봐요.'],
-      ['logdone', '완료 업무', '🗂️', '끝난 업무 기록을 봐요.']
-    ], admin: [] },
-    { key: 'work', label: '업무·연차', icon: '🗓️', items: [
-      ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
-      ['org', '조직도', '🏥', '부서·팀 구성과 담당 업무를 확인해요.'],
-      ['work:offreq', '비번 신청', '📝', '달력에서 내 비번일을 골라 신청해요.'],
-      ['work:leave', '연차 신청', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
-      ['work:ot', '오버타임 신청', '⏱️', '초과근무를 신청하고 이번 달 누적 시간을 확인해요.'],
-      ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.']
-    ], admin: [
-      ['work:all', '연차 승인·현황', '✅', '직원 연차 신청을 승인하고 사용 현황을 봐요.', canApprove],
-      ['work:otall', '오버타임 승인·현황', '⏱️', '초과근무를 승인하고 이번 달 직원별 누적 시간을 봐요.', canApprove],
-      ['docs', '서류 발급', '🖨️', '근로계약서·재직증명서를 만들어 인쇄해요.', () => me.role === 'admin']
+    { key: 'hosp', label: '병원', icon: '🏥', groups: [
+      ['함께 보는 것', [
+        ['notice', '공지사항', '📢', '원내 공지를 보고 확인 버튼을 눌러요.'],
+        ['log', '업무일지', '📋', '업무 요청·지시를 올리고 확인·완료를 눌러요.'],
+        ['logdone', '완료 업무', '🗂️', '끝난 업무 기록을 봐요.'],
+        ['routine', '반복 업무', '🔁', '매일·매주·매월 하는 일을 정하고 체크해요.'],
+        ['work:schedule', '근무표', '🗓️', '그날 쉬는 사람을 달력으로 확인해요.'],
+        ['org', '조직도', '👥', '부서·팀 구성과 담당 업무를 확인해요.'],
+        ['meet', '회의 자료', '📊', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isCommon]   // 공용 PC는 회의 때 여기서 열어요
+      ]],
+      ['병원 살림', [
+        ['lab', '원내 기공', '🦷', '원내 기공 작업을 올리고 완료를 표시해요.'],
+        ['meal', '식사 주문', '🍱', '다음 주 점심 도시락(밥·샐러드)을 고르고 모두의 주문을 봐요.']
+      ]]
     ] },
-    { key: 'perf', label: '성과', icon: '🏅', show: () => !isCommon() && !isPart(me), items: [   // 역할마다 보이는 내용이 달라요 (관리자·총괄실장 전체, 진료팀 자기 팀, 지원팀 전체+내 몫, 원장 전체+원장별)
-      ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.']
-    ], admin: [
-      ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', () => me.role === 'admin']
+    { key: 'manual', label: '매뉴얼', icon: '📘', show: isBiz, groups: [   // 준비 중: 관리자·총괄실장만
+      ['함께 만들기', [
+        ['manual', '매뉴얼 홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
+        ['m:notes', '직원 성찰노트', '📝', '실수와 개선 계획을 함께 나눠요.'],
+        ['m:req', '개선 요청', '💬', '매뉴얼에 대한 의견을 남겨요.']
+      ]],
+      ['교육', [
+        ['train:course', '교육 과정', '🗺️', '신규·경력·데스크 과정을 봐요.', isBiz],
+        ['train:prac', '실습', '🧤', '실습 방법을 보고 기록을 남겨요.', isBiz],
+        ['train:mentor', '교육 담당', '👩‍🏫', '직원의 교육을 확인하고 이수를 인정해요.', isBiz]
+      ]],
+      ['매뉴얼 편집', [
+        ['m:new', '새 매뉴얼 페이지', '✏️', '새 페이지를 직접 써요.', can.editManual],
+        ['m:log', '매뉴얼 업데이트', '🔄', '언제 무엇이 바뀌었는지 보고 수정 제안을 검토해요.', can.editManual],
+        ['m:ask', '원장님 확인 목록', '❓', '아직 정하지 않은 것을 모아 보고 답을 적어요.', can.editManual],
+        ['m:admin', '목차·가져오기', '🗂️', '목차 순서를 바꾸고 매뉴얼 파일을 가져와요.', can.editManual],
+        ['m:gloss', '용어 설명', '📚', '기본기구·레진카처럼 묶음 이름을 누르면 구성품이 보이게 해요.', can.editManual]
+      ]]
     ] },
-    { key: 'hr', label: '인사·급여', icon: '👥', items: [
-      ['slips', '내 급여명세서', '🧾', '매달 내 급여명세서를 확인하고 인쇄해요.'],
-      ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.']
-    ], admin: [
-      ['hr', '직원 명부', '📇', '직원 정보, 연봉, 가입 승인을 관리해요.', can.hr],
-      ['payroll', '직원 급여 관리', '💰', '전체 직원 급여대장과 총 인건비를 봐요.', () => me.role === 'admin'],
-      ['parttime', '파트타임 직원 관리', '🧽', '파트타임 직원의 근무 요일·출근일을 관리하고 세무사용 엑셀을 받아요.', () => me.role === 'admin'],
-      ['slipsAdm', '급여명세서 관리', '🧾', '직원을 골라 그 직원이 보는 급여명세서를 확인해요.', () => me.role === 'admin'],
-      ['meet1', '면담 기록', '🗣️', '직원 면담 일정·기록·합의 목표를 관리해요.', canMeetAny]
+    { key: 'adm', label: '관리', icon: '🔒', show: () => !isCommon(), groups: [
+      ['승인할 것', [
+        ['work:offreq', '비번 승인', '📝', '직원 비번 신청을 승인해요.', canApprove],   // 화면은 비번 신청과 같아요
+        ['work:all', '연차 승인·현황', '✅', '직원 연차 신청을 승인하고 사용 현황을 봐요.', canApprove],
+        ['work:otall', '오버타임 승인·현황', '⏱️', '초과근무를 승인하고 이번 달 직원별 누적 시간을 봐요.', canApprove],
+        ['docs', '서류 발급', '🖨️', '근로계약서·재직증명서를 만들어 인쇄해요.', isAdmin]
+      ]],
+      ['직원', [
+        ['hr', '직원 명부', '📇', '직원 정보, 연봉, 가입 승인을 관리해요.', can.hr],
+        ['payroll', '직원 급여 관리', '💰', '전체 직원 급여대장과 총 인건비를 봐요.', isAdmin],
+        ['parttime', '파트타임 직원 관리', '🧽', '파트타임 직원의 근무 요일·출근일을 관리하고 세무사용 엑셀을 받아요.', isAdmin],
+        ['slipsAdm', '급여명세서 관리', '🧾', '직원을 골라 그 직원이 보는 급여명세서를 확인해요.', isAdmin],
+        ['meet1', '면담 기록', '🗣️', '직원 면담 일정·기록·합의 목표를 관리해요.', canMeetAny]
+      ]],
+      ['경영', [
+        ['dash', '대시보드', '📊', '이번 달 매출·환자·핵심 진료와 목표 대비 성과를 한눈에 봐요.', isBiz],
+        ['meet', '회의 자료', '🗓️', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', isBiz],
+        ['daily', '일계표', '🧮', '날짜별 수입·지출·구강용품 판매와 마감을 기록해요.', isBiz],
+        ['goods', '구강용품', '🪥', '구강용품 품목·가격·재고·매입·판매를 관리해요.', isBiz],
+        ['perf', '성과 대시보드', '🏅', '이번 달 목표 대비 성과와 인센티브를 확인해요.', isBiz],   // 준비 중: 관리자·총괄실장만
+        ['incentive', '목표매출·인센티브', '🎯', '인건비 비율로 목표 매출을 정하고 팀별 인센티브를 계산해요.', isAdmin]
+      ]]
     ] },
-    { key: 'manual', label: '원내매뉴얼', icon: '📘', show: isBiz, items: [   // 준비 중: 관리자·총괄실장만
-      ['manual', '홈', '🏠', '매뉴얼을 만든 이유와 읽는 법이에요.'],
-      ['m:notes', '직원 성찰노트', '📝', '실수와 개선 계획을 함께 나눠요.'],
-      ['m:req', '개선 요청', '💬', '매뉴얼에 대한 의견을 남겨요.']
-    ], admin: [
-      ['m:new', '새 매뉴얼 페이지', '✏️', '새 페이지를 직접 써요.', can.editManual],
-      ['m:log', '매뉴얼 업데이트', '🔄', '언제 무엇이 바뀌었는지 보고 수정 제안을 검토해요.', can.editManual],
-      ['m:ask', '원장님 확인 목록', '❓', '아직 정하지 않은 것을 모아 보고 답을 적어요.', can.editManual],
-      ['m:admin', '목차·가져오기', '🗂️', '목차 순서를 바꾸고 매뉴얼 파일을 가져와요.', can.editManual],
-      ['m:gloss', '용어 설명', '📚', '기본기구·레진카처럼 묶음 이름을 누르면 구성품이 보이게 해요.', can.editManual]
-    ] },
-    { key: 'train', label: '교육', icon: '🎓', show: () => !isCommon(), items: [   // 교육 과정은 매뉴얼과 같이 준비 중(관리자·총괄실장만). 자기계발 기록은 모두
-      ['train:me', '내 교육', '🙋', '지금 배울 매뉴얼과 실습을 봐요.', isBiz],
-      ['train:course', '교육 과정', '🗺️', '신규·경력·데스크 과정을 봐요.', isBiz],
-      ['train:prac', '실습', '🧤', '실습 방법을 보고 기록을 남겨요.', isBiz],
-      ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.'],
-      ['train:mentor', '교육 담당', '👩‍🏫', '직원의 교육을 확인하고 이수를 인정해요.', isBiz]
-    ], admin: [] },
-    { key: 'biz', label: '경영·통계', icon: '📊', show: canMeetView, items: [
-      ['dash', '대시보드', '📊', '이번 달 매출·환자·핵심 진료와 목표 대비 성과를 한눈에 봐요.', isBiz],
-      ['meet', '회의 자료', '🗓️', '주간·월간 회의용 핵심 지표를 지난 기간과 비교해 봐요.', canMeetView],
-      ['daily', '일계표', '🧮', '날짜별 수입·지출·구강용품 판매와 마감을 기록해요.', isBiz],
-      ['goods', '구강용품', '🪥', '구강용품 품목·가격·재고·매입·판매를 관리해요.', isBiz]
-    ], admin: [] }
+    { key: 'me', label: '마이', icon: '👤', show: () => !isCommon(), groups: [
+      ['신청하기', [
+        ['work:offreq', '비번 신청', '📝', '달력에서 내 비번일을 골라 신청해요.'],
+        ['work:leave', '연차 신청', '🌴', '연차를 신청하고 남은 일수를 확인해요.'],
+        ['work:ot', '오버타임 신청', '⏱️', '초과근무를 신청하고 이번 달 누적 시간을 확인해요.'],
+        ['docreq', '서류 신청', '📨', '재직증명서 발급을 신청해요.']
+      ]],
+      ['내 기록', [
+        ['slips', '내 급여명세서', '🧾', '매달 내 급여명세서를 확인하고 인쇄해요.'],
+        ['mymeet', '내 면담', '🎯', '면담 전 셀프체크를 쓰고, 면담에서 정한 목표를 확인해요.'],
+        ['train:me', '내 교육', '🎓', '지금 배울 매뉴얼과 실습을 봐요.', isBiz],   // 준비 중: 관리자·총괄실장만
+        ['edu', '자기계발 기록', '📚', '내가 들은 강의·교육·세미나를 기록하고 발자취를 봐요.']
+      ]],
+      ['내 계정', [
+        ['my', '내 정보', '👤', '내 기본정보, 비밀번호, 글씨 크기를 확인해요.'],
+        ['security', '보안정책', '🛡️', '내 정보가 어떻게 보호되는지 확인해요.']
+      ]]
+    ] }
   ].filter((c) => !c.show || c.show())
-   .map((c) => ({ ...c, items: f(c.items).filter((i) => (!isCommon() || !PERSONAL.includes(i[0])) && !(isPart(me) && PART_HIDE.includes(i[0]))), admin: f(c.admin) }))
-   .filter((c) => c.items.length || c.admin.length);
+   .map((c) => { const groups = c.groups.map(([t, l]) => [t, l.filter(ok)]).filter((g) => g[1].length); return { ...c, groups, items: groups.flatMap((g) => g[1]) }; })
+   .filter((c) => c.items.length);
 }
-// 좌측 아래: 관리자 메뉴(카테고리마다 다름) → 맨 아래 내 계정
-const GLOBAL_ADMIN = () => [];
+// PIN으로 지키는 화면 (급여·면담·직원 정보). 큰 메뉴가 바뀌어도 이 목록은 그대로예요
+const PIN_KEYS = ['slips', 'mymeet', 'hr', 'payroll', 'parttime', 'slipsAdm', 'meet1'];
+// 메뉴 옆에 붙는 숫자
+const badgeOf = (k) => ({ 'm:log': mcache?.pending, docs: docPending, mymeet: !canMeetAny() && meetPending, meet1: canMeetAny() && meetPending, notice: noticeUnread, log: taskMine }[k]) || 0;
+const badgeSum = (c) => c.items.reduce((n, i) => n + badgeOf(i[0]), 0);
+// 휴대폰·세로 태블릿: 아래 탭을 쓰고, 탭을 누르면 메뉴 목록부터 보여요
+const isSmall = () => window.matchMedia('(max-width: 900px)').matches;
 // 경영·통계: 관리자 + 총괄실장 (목표매출·인센티브는 관리자만)
 const isBiz = () => ['admin', 'chief'].includes(me?.role);
 // 회의 자료: 관리자·총괄실장 + 공용 PC(회의 때 회의실 PC로 띄워 보려고). 공용 PC는 경영·통계 중 회의 자료만 보여요
 const canMeetView = () => isBiz() || isCommon();
 // 진료팀 소속(진료팀1·2 등, 진료지원팀 제외) — 성과 탭에서 자기 팀만 봐요
 const isClinicStaff = () => !!me && me.role !== 'common' && /진료/.test(me.team || '') && !/지원/.test(me.team || '');   // 화면 설정은 오른쪽 위 ⚙️ 버튼으로 옮김 (관리자만)
-const MY_ITEMS = [
-  ['my', '마이페이지', '👤', '내 기본정보, 연봉, 글씨 크기를 확인해요.'],
-  ['security', '보안정책', '🛡️', '내 정보가 어떻게 보호되는지 확인해요.']
-];
-let lastCat = 'board';
+let lastCat = 'hosp';
 const curKey = () => {
   if (view === 'prac') return 'train:prac';
   if (view === 'train') return 'train:' + (sub?.tab === 'self' ? 'me' : sub?.tab || 'me');
@@ -382,7 +401,11 @@ const curKey = () => {
   }
   return view;
 };
-const catOf = (key) => categories().find((c) => (c.key === 'manual' && /^mp?:/.test(key)) || [...c.items, ...c.admin].some((i) => i[0] === key));
+// 같은 화면이 두 곳(비번 신청·승인)에 있으면 지금 보던 큰 메뉴 쪽으로 봐요
+const catOf = (key) => {
+  const has = (c) => (c.key === 'manual' && /^mp?:/.test(key)) || c.items.some((i) => i[0] === key), cs = categories();
+  return cs.find((c) => c.key === lastCat && has(c)) || cs.find(has);
+};
 function goKey(key) {
   if (key === 'work:schedule') return go('work', { tab: 'schedule' });
   if (key === 'work:leave') return go('work', { tab: 'leave' });
@@ -412,18 +435,24 @@ function keepSide(key, k) {
   if (!k?.same && (y() < 0 || y() + b.offsetHeight > a.clientHeight)) a.scrollTop += y() - a.clientHeight / 3;
 }
 
+// PC: 위 큰 메뉴 + 왼쪽 작은 메뉴 / 휴대폰·세로 태블릿: 아래 탭
 function shell(content) {
   const cats = categories();
   const key = curKey();
-  const hit = catOf(key);
+  const hit = view === 'menu' ? cats.find((c) => c.key === sub?.c) : catOf(key);
   if (hit) lastCat = hit.key;
   const cat = hit || cats.find((c) => c.key === lastCat) || cats[0];
-  const btn = ([k, t, i]) => `<button data-k="${k}" class="${key === k ? 'on' : ''}"><i>${i}</i>${t}</button>`;
+  const num2 = (n) => (n ? ` <span class="badgeN">${n}</span>` : '');
+  const btn = ([k, t, i]) => `<button data-k="${k}" class="${key === k ? 'on' : ''}"><i>${i}</i>${t}${num2(badgeOf(k))}</button>`;
+  const group = ([t, l]) => `<div class="sideGroup"><div class="sideTitle">${t}</div>${l.map(btn).join('')}</div>`;
+  const tabs = [{ key: 'home', label: '홈', icon: '🏠', items: [] }, ...cats];
+  const tab = (c) => { const on = view === 'home' ? c.key === 'home' : hit?.key === c.key; return `<button data-cat="${c.key}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''}><i>${c.icon}</i><span>${c.label}</span>${badgeSum(c) ? `<span class="badgeN catB">${badgeSum(c)}</span>` : ''}</button>`; };
   const keep = sideSpot(key, cat.key);
+  const isM = cat.key === 'manual';
   $app.innerHTML = `
     <header class="top">
       <a href="#" id="home" class="homeLink">${brand('small')}</a>
-      <nav class="cats">${cats.map((c) => `<button data-cat="${c.key}" class="${hit?.key === c.key ? 'on' : ''}"><i>${c.icon}</i>${c.label}${c.key === 'hr' && meetPending ? `<span class="badgeN catB" title="면담 답이 필요해요">${meetPending}</span>` : ''}</button>`).join('')}</nav>
+      <nav class="cats" aria-label="큰 메뉴">${tabs.map(tab).join('')}</nav>
       <div class="who">
         ${me.role === 'admin' ? `<button id="setBtn" class="ghost sm ${key === 'settings' ? 'on' : ''}" title="화면 설정 (글씨체·색상·로고)">⚙️<span class="hideM"> 화면 설정</span></button>` : ''}
         <a href="#" id="me">${esc(me.name)} <small>${ROLES[me.role]}</small></a>
@@ -431,27 +460,41 @@ function shell(content) {
       </div>
     </header>
     <div class="body">
-      <aside class="side ${cat.key === 'manual' ? 'mcat' : ''}" data-c="${cat.key}" data-key="${esc(key)}">
-        <div class="sideTop">
-          <div class="sideTitle">${cat.icon} ${cat.label}</div>
-          ${cat.items.map((i) => { const n = { 'm:log': mcache?.pending, mymeet: !canMeetAny() && meetPending, meet1: canMeetAny() && meetPending, notice: noticeUnread, log: taskMine }[i[0]]; return (n ? btn(i).replace('</button>', ` <span class="badgeN">${n}</span></button>`) : btn(i)) + (cat.key === 'work' && i[0] === 'org' ? '<hr class="sideSep">' : ''); }).join('')}
-          ${cat.key === 'manual' ? manualSide(key) : ''}
-        </div>
-        <div class="sideBottom">
-          ${[...cat.admin, ...GLOBAL_ADMIN()].length ? `<div class="sideGroup"><div class="sideTitle">🔒 관리자 메뉴</div>${[...cat.admin, ...GLOBAL_ADMIN()].map((i) => i[0] === 'docs' && docPending ? btn(i).replace('</button>', ` <span class="badgeN">${docPending}</span></button>`) : i[0] === 'meet1' && meetPending && canMeet() ? btn(i).replace('</button>', ` <span class="badgeN">${meetPending}</span></button>`) : btn(i)).join('')}</div>` : ''}
-          <div class="sideGroup"><div class="sideTitle">👤 내 계정</div>${MY_ITEMS.filter((i) => !isCommon() || !PERSONAL.includes(i[0])).map(btn).join('')}</div>
-        </div>
+      <aside class="side ${isM ? 'mcat' : ''}" data-c="${cat.key}" data-key="${esc(key)}">
+        <div class="sideTop">${isM ? group(cat.groups[0]) + manualSide(key) + cat.groups.slice(1).map(group).join('') : cat.groups.map(group).join('')}</div>
       </aside>
-      <main class="${['work:schedule', 'payroll', 'work:all', 'org', 'm:log', 'docs', 'incentive', 'dash', 'meet', 'daily', 'goods', 'perf', 'edu', 'train:me', 'train:course', 'train:prac', 'train:mentor'].includes(key) ? 'wide' : ''}">${content}</main>
-    </div>`;
-  $app.querySelectorAll('[data-cat]').forEach((b) => b.onclick = () => { const c = cats.find((x) => x.key === b.dataset.cat); goKey((c.items[0] || c.admin[0])[0]); });
+      <main class="${['work:schedule', 'payroll', 'work:all', 'org', 'm:log', 'docs', 'incentive', 'dash', 'meet', 'daily', 'goods', 'perf', 'edu', 'train:me', 'train:course', 'train:prac', 'train:mentor'].includes(key) ? 'wide' : ''}">${hit && view !== 'menu' ? `<button class="upBtn" data-up="${hit.key}">‹ ${hit.label} 메뉴</button>` : ''}${content}</main>
+    </div>
+    <nav class="btabs" aria-label="큰 메뉴" style="--n:${tabs.length}">${tabs.map(tab).join('')}</nav>`;
+  $app.querySelectorAll('[data-cat]').forEach((b) => b.onclick = () => {
+    if (b.dataset.cat === 'home') return go('home');
+    const c = cats.find((x) => x.key === b.dataset.cat);
+    if (isSmall()) return go('menu', { c: c.key });
+    lastCat = c.key; goKey(c.items[0][0]);
+  });
+  $app.querySelector('[data-up]')?.addEventListener('click', (e) => go('menu', { c: e.target.dataset.up }));
   $app.querySelectorAll('aside [data-k]').forEach((b) => b.onclick = () => goKey(b.dataset.k));
   document.getElementById('setBtn')?.addEventListener('click', () => go('settings'));
-  if (cat.key === 'manual') bindManualSide();
+  if (isM) bindManualSide();
   keepSide(key, keep);
   document.getElementById('home').onclick = (e) => { e.preventDefault(); go('home'); };
   document.getElementById('me').onclick = (e) => { e.preventDefault(); go('my'); };
   document.getElementById('out').onclick = async () => { await disablePush().catch(() => null); idb.clear(); mcache = null; signOut(auth); };
+}
+// 휴대폰에서 아래 탭을 눌렀을 때 나오는 메뉴 목록. 매뉴얼은 목차가 바로 보여요
+async function renderMenu() {
+  const c = categories().find((x) => x.key === sub?.c);
+  if (!c) { view = 'home'; sub = null; return renderHome(); }
+  const isM = c.key === 'manual';
+  if (isM) await loadManual();
+  const list = ([t, l]) => `<h2 class="mmT">${t}</h2><div class="mmL">${l.map(([k, n, i]) => `<button data-k="${k}"><i>${i}</i><span>${n}</span>${badgeOf(k) ? `<span class="badgeN">${badgeOf(k)}</span>` : ''}<em>›</em></button>`).join('')}</div>`;
+  shell(`<div class="mmenu"><h1>${c.icon} ${c.label}</h1>
+    ${isM ? `<input class="msearch" id="msearch3" type="search" placeholder="🔍 매뉴얼 검색" aria-label="매뉴얼 검색"><div class="mmTree"><div id="mresult3"></div><div id="mgroups3">${manualGroups('menu')}</div></div>` : ''}
+    ${c.groups.map(list).join('')}</div>`);
+  const root = $app.querySelector('.mmenu');
+  const nav = (k) => { lastCat = c.key; goKey(k); };
+  root.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => nav(b.dataset.k));
+  if (isM) bindManualSide(root, '3', nav);
 }
 // 앱 안 이동을 브라우저 기록에 남겨서, 휴대폰·브라우저 '뒤로가기'로 이전 화면에 돌아가게 함
 let navDepth = 0;
@@ -498,18 +541,16 @@ window.addEventListener('popstate', (e) => {
 });
 
 function renderHome() {
-  const cats = [...categories().map((c) => ({ ...c, items: [...c.items, ...c.admin.map((i) => [i[0], '🔒 ' + i[1], i[2], i[3]])] })),
-    { label: '내 계정', icon: '👤', items: [...MY_ITEMS, ...GLOBAL_ADMIN()].filter((i) => !isCommon() || !PERSONAL.includes(i[0])) }];
+  const all = [...categories()].reverse().flatMap((c) => c.items);   // 비번은 '승인'보다 내 '신청'이 먼저
+  const quick = ['work:offreq', 'work:leave', 'work:schedule', 'meal', 'notice', 'log', 'routine'].map((k) => all.find((i) => i[0] === k)).filter(Boolean).slice(0, 4);
   const now = new Date();
   shell(`
     <div class="welcome sm2"><img class="${theme.logo ? '' : 'mark'}" src="${theme.logo || 'mark.png'}" alt="">
       <p>${isCommon() ? `<b>${esc(theme.clinicName || '')}</b> 공용 화면이에요.` : `<b>${esc(me.name)}</b> ${ROLES[me.role]}님, 안녕하세요.`}<br><span class="muted sm">${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일</span></p></div>
+    <div class="quick">${quick.map(([k, t, i]) => `<button data-k="${k}"><i>${i}</i>${t}</button>`).join('')}</div>
     <div id="today"><section class="card"><p class="muted">오늘 소식을 불러오는 중…</p></section></div>
-    <h2 class="catHead">전체 메뉴</h2>
-    ${cats.map((c) => `
-      <h3 class="catHead sub">${c.icon} ${c.label}</h3>
-      <div class="cards">${c.items.map(([k, t, i, d]) => `<button class="hcard" data-k="${k}"><span class="ic">${i}</span><b>${t}</b><small>${d}</small></button>`).join('')}</div>`).join('')}`);
-  $app.querySelectorAll('main [data-k]').forEach((b) => b.onclick = () => goKey(b.dataset.k));
+`);
+  $app.querySelectorAll('main [data-k]').forEach((b) => b.onclick = () => { if (PERSONAL.includes(b.dataset.k)) lastCat = 'me'; goKey(b.dataset.k); });
   fillToday().catch((e) => { console.error(e); const t = document.getElementById('today'); if (t) t.innerHTML = ''; });
 }
 // 홈 '오늘' — 쉬는 사람 · 내 연차 · 공지 · 처리할 일. 1분 안에 다시 오면 저장해 둔 값을 써요 (읽기 줄이기)
@@ -622,11 +663,11 @@ async function fillToday() {
 // 인사·급여 탭은 들어갈 때마다 PIN을 물어요 (다른 탭에 갔다 오거나 5분 지나면 다시). pins/{uid}: { h: 해시 }
 let hrUnlockedAt = 0;   // 마지막으로 손댄 시각 (입력·클릭할 때마다 새로 고쳐요)
 const HR_IDLE = 5 * 60 * 1000;
-['keydown', 'pointerdown', 'input', 'wheel'].forEach((ev) => document.addEventListener(ev, () => { if (hrUnlockedAt && !document.getElementById('pinCover')) hrUnlockedAt = Date.now(); }, { passive: true, capture: true }));
+['keydown', 'pointerdown', 'input', 'wheel'].forEach((ev) => document.addEventListener(ev, () => { if (hrUnlockedAt && view !== 'menu' && !document.getElementById('pinCover')) hrUnlockedAt = Date.now(); }, { passive: true, capture: true }));
 // 5분 동안 아무것도 안 하면 내용 부분에만 잠금막을 덮어요(위·왼쪽 메뉴는 그대로 쓸 수 있어요). 쓰던 글은 그대로 남고, PIN을 넣으면 이어서 써요
 setInterval(() => {
   if (!me || !hrUnlockedAt || document.getElementById('pinCover')) return;
-  if (catOf(curKey())?.key !== 'hr' || Date.now() - hrUnlockedAt < HR_IDLE) return;
+  if (!PIN_KEYS.includes(curKey()) || Date.now() - hrUnlockedAt < HR_IDLE) return;
   const host = document.querySelector('main') || document.body;
   const c = document.createElement('div'); c.id = 'pinCover'; c.className = 'pinCover' + (host === document.body ? '' : ' inMain');
   c.innerHTML = `<div class="pinGate card"><div class="pinIcon">🔒</div><h3>잠시 자리를 비웠나요?</h3><p class="sm">5분 동안 움직임이 없어서 가렸어요. 쓰던 내용은 그대로 있어요.<br><span class="muted">다른 메뉴는 위쪽·왼쪽에서 바로 눌러도 돼요.</span></p>
@@ -645,9 +686,9 @@ async function renderPinGate() {
   const pd = await getDoc(doc(db, 'pins', me.uid)).catch(() => null); const has = !!pd?.exists() && !!pd.data().h;
   const reset = !!sub?.pinReset;
   shell(`<div class="pinGate card">
-    <div class="pinIcon">🔒</div><h2>인사·급여</h2>
+    <div class="pinIcon">🔒</div><h2>급여·면담</h2>
     ${reset ? `<p class="sm">PIN을 다시 정하려면 <b>로그인 비밀번호</b>를 먼저 확인해요.</p><label>로그인 비밀번호<input type="password" id="pwChk" autocomplete="current-password"></label>`
-      : `<p class="sm">${has ? '급여·면담 같은 내 정보를 보호하려고 PIN을 확인해요.' : '처음이에요. 인사·급여를 열 때 쓸 <b>PIN 4~6자리</b>를 정해 주세요.'}</p>`}
+      : `<p class="sm">${has ? '급여·면담 같은 내 정보를 보호하려고 PIN을 확인해요.' : '처음이에요. 급여·면담을 열 때 쓸 <b>PIN 4~6자리</b>를 정해 주세요.'}</p>`}
     ${reset || !has ? `<label>새 PIN (숫자 4~6자리)<input type="password" id="pin1" inputmode="numeric" maxlength="6" autocomplete="off"></label><label>한 번 더<input type="password" id="pin2" inputmode="numeric" maxlength="6" autocomplete="off"></label>`
       : `<input type="password" id="pin1" class="pinIn" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN" autofocus>`}
     <button class="primary" id="pinGo">${reset || !has ? 'PIN 정하고 열기' : '열기'}</button>
@@ -676,14 +717,16 @@ async function renderPinGate() {
 }
 async function render() {
   // 인사·급여: 들어올 때마다 PIN. 다른 탭으로 가면 잠그고, 5분 안 쓰면 다시 물어요
-  const inHr = catOf(curKey())?.key === 'hr';
-  if (!inHr) hrUnlockedAt = 0;
+  const inHr = PIN_KEYS.includes(curKey());
+  if (view === 'menu') { /* 메뉴 목록만 볼 때는 시간만 흘러가요 (5분이 지나면 다시 물어요) */ }
+  else if (!inHr) hrUnlockedAt = 0;
   else if (!hrUnlockedAt || Date.now() - hrUnlockedAt > HR_IDLE || document.getElementById('pinCover')) { document.getElementById('pinCover')?.remove(); hrUnlockedAt = 0; return renderPinGate(); }
   else hrUnlockedAt = Date.now();
   shell('<p class="muted">불러오는 중…</p>');
   if (isCommon() && (PERSONAL.includes(view) || (view === 'work' && sub?.tab && sub.tab !== 'schedule') || (view === 'manual' && sub?.tab === 'notes') || view === 'prac' || view === 'train')) { view = 'home'; sub = null; }
   if (!isBiz() && ['manual', 'train', 'prac'].includes(view)) { view = 'home'; sub = null; }   // 원내매뉴얼 준비 중
   try {
+    if (view === 'menu') return await renderMenu();
     if (view === 'hr' && can.hr()) return await renderHr();
     if (view === 'manual') return await renderManual();
     if (view === 'work') return await renderWork();
@@ -691,7 +734,7 @@ async function render() {
     if (view === 'incentive' && me.role === 'admin') return await renderIncentive();
     if (view === 'dash' && isBiz()) return await renderDash();
     if (view === 'meet' && canMeetView()) return await renderMeet();
-    if (view === 'perf' && !isCommon() && !isPart(me)) return await renderPerfDash();
+    if (view === 'perf' && isBiz()) return await renderPerfDash();
     if (view === 'edu') return await renderEdu();
     if (view === 'train') return await renderTrain();
     if (view === 'prac') return await renderPractice();
@@ -763,7 +806,7 @@ function infoRows(u) {
 async function renderMy() {
   const pv = await loadPriv(me.uid);
   shell(`
-    <p class="eyebrow">MY PAGE</p><h1>마이페이지</h1>
+    <p class="eyebrow">MY PAGE</p><h1>내 정보</h1>
     <section class="card">${infoRows(me)}
       <div class="row"><input id="phone" value="${esc(me.phone)}" placeholder="연락처"><button id="savePhone">연락처 저장</button></div>
     </section>
@@ -778,7 +821,7 @@ async function renderMy() {
         <dt>계약 기간</dt><dd>${pv.contractStart || pv.contractEnd ? `${esc(pv.contractStart || '')} ~ ${esc(pv.contractEnd || '기간 없음')}` : '-'}</dd>
         <dt>급여계좌</dt><dd>${pv.bankAccount ? `${esc(pv.bankName || '')} ${esc(pv.bankAccount)}${pv.bankHolder ? ` (${esc(pv.bankHolder)})` : ''}` : '-'}</dd>
       </dl>
-      <p class="muted sm">본인과 관리자만 볼 수 있어요. 바뀐 내용이 있으면 관리자에게 알려 주세요. 매달 급여명세서는 "인사·급여" 메뉴에서 확인하세요.</p>
+      <p class="muted sm">본인과 관리자만 볼 수 있어요. 바뀐 내용이 있으면 관리자에게 알려 주세요. 매달 급여명세서는 "마이 → 내 급여명세서"에서 확인하세요.</p>
     </section>
     <section class="card">
       <h2>내 글씨 크기</h2>
@@ -2178,13 +2221,16 @@ function mountTrendBoard(root, kpiItems) {
 // ---------- 면담 신청·날짜 조율 ----------
 // meetReqs/{id}: {uid, name, from:'admin'|'staff', topic, options:['YYYY-MM-DDTHH:MM'], turn:'admin'|'staff'(답할 차례), status:'조율 중'|'확정'|'취소'|'완료', chosen, msgs:[{by, text, at}]}
 let meetPending = 0;
-// 면담 답이 필요한 건수를 몇 분마다 다시 세서 위쪽 '인사·급여' 탭에 숫자로 보여요 (내용은 안 보이고, 열 때는 PIN)
+// 면담 답이 필요한 건수를 몇 분마다 다시 세서 큰 메뉴 탭에 숫자로 보여요 (내용은 안 보이고, 열 때는 PIN)
 function paintMeetBadge() {
-  const b = document.querySelector('nav.cats button[data-cat="hr"]'); if (!b) return;
-  let x = b.querySelector('.catB');
-  if (!meetPending) { x?.remove(); return; }
-  if (!x) { x = document.createElement('span'); x.className = 'badgeN catB'; x.title = '면담 답이 필요해요'; b.appendChild(x); }
-  x.textContent = meetPending;
+  const cs = categories();
+  document.querySelectorAll('nav [data-cat]').forEach((b) => {
+    const c = cs.find((x) => x.key === b.dataset.cat); if (!c) return;
+    const n = badgeSum(c); let x = b.querySelector('.catB');
+    if (!n) { x?.remove(); return; }
+    if (!x) { x = document.createElement('span'); x.className = 'badgeN catB'; b.appendChild(x); }
+    x.textContent = n;
+  });
 }
 async function refreshMeetBadge() { if (!me || isCommon()) return; await countMeetPending(); paintMeetBadge(); }
 setInterval(() => { if (document.visibilityState === 'visible') refreshMeetBadge().catch(() => {}); }, 3 * 60 * 1000);
@@ -4042,7 +4088,6 @@ function bindManualSide(root = document, x = '', nav = goKey) {
   }));
   const s = document.getElementById('msearch' + x);
   if (!s) return;
-  if (!x && window.innerWidth <= 760) document.querySelector('.mtreeWrap')?.removeAttribute('open');
   s.oninput = () => {
     const q = s.value.trim().toLowerCase();
     const box = document.getElementById('mresult' + x), gs = document.getElementById('mgroups' + x);
